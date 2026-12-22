@@ -501,7 +501,9 @@ void ARCGameMode::CaptureTick(double RealDt)
 	CaptureTime = 0;
 	bCaptureShot = false;
 	CaptureFrames.Reset();
-	if (CaptureStep >= 4 + Checks)
+	int32 Steps = 4 + Checks;
+	FParse::Value(FCommandLine::Get(), TEXT("RCCaptureSteps="), Steps);
+	if (CaptureStep >= FMath::Min(Steps, 4 + Checks))
 	{
 		UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] fin"));
 		CaptureStep = -1;

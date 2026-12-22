@@ -31,6 +31,7 @@ SRC = os.path.join(PROJECT, "SourceAssets")
 TMP = os.path.join(PROJECT, "Saved", "RCImport")
 EAL = unreal.EditorAssetLibrary
 RIND_TEX, RIND_MAT = "/Game/Textures/T_CheeseRind_BC", "/Game/Materials/M_CheeseRind_Tex"
+BAND_SLOT, BAND_TEX, BAND_MAT = "M_ffffffP_72cef", DEST + "/T_ffffffP_72cef_BC", "/Game/Materials/M_CheeseBand_Tex"
 errors, warned = [], set()
 
 
@@ -281,11 +282,21 @@ def rind_material():
     UNVERIFIED, so the rind uses a texture holding the same colours."""
     if not EAL.does_asset_exist(RIND_TEX):
         import_task(os.path.join(SRC, "Textures", "T_CheeseRind_BC.png"), RIND_TEX.rsplit("/", 1)[0])
-    tex = EAL.load_asset(RIND_TEX)
+    return textured_material(RIND_TEX, RIND_MAT, 0.42, 0.35, 0.40)
+
+
+def band_material():
+    """The printed band has no vertex colours but is merged with the rind, which does. Interchange then multiplies
+    the band by the filled-in colours and the gold letters turn red, so it needs a material without them."""
+    return textured_material(BAND_TEX, BAND_MAT, 0.35, 0.60, 0.0)
+
+
+def textured_material(tex_path, mat_path, roughness, coat_amount, coat_roughness):
+    tex = EAL.load_asset(tex_path) if EAL.does_asset_exist(tex_path) else None
     if tex is None:
-        raise RuntimeError("could not import T_CheeseRind_BC.png to " + RIND_TEX)
-    folder, name = RIND_MAT.rsplit("/", 1)
-    mat = EAL.load_asset(RIND_MAT) if EAL.does_asset_exist(RIND_MAT) else None
+        raise RuntimeError("missing texture " + tex_path)
+    folder, name = mat_path.rsplit("/", 1)
+    mat = EAL.load_asset(mat_path) if EAL.does_asset_exist(mat_path) else None
     if mat is None:
         mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
     mel, mp = unreal.MaterialEditingLibrary, unreal.MaterialProperty
@@ -299,12 +310,12 @@ def rind_material():
         c.set_editor_property("r", value)
         mel.connect_material_property(c, "", prop)
 
-    scalar(0.42, mp.MP_ROUGHNESS, 250)
+    scalar(roughness, mp.MP_ROUGHNESS, 250)
 
     def coat():
         mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_CLEAR_COAT)
-        scalar(0.35, mp.MP_CUSTOM_DATA0, 350)
-        scalar(0.40, mp.MP_CUSTOM_DATA1, 450)
+        scalar(coat_amount, mp.MP_CUSTOM_DATA0, 350)
+        scalar(coat_roughness, mp.MP_CUSTOM_DATA1, 450)
 
     attempt("cheese clear coat", coat)
     attempt("cheese Nanite usage", lambda: mat.set_editor_property("used_with_nanite", True))
@@ -315,14 +326,15 @@ def rind_material():
 
 
 def apply_rind(mesh):
-    mat = rind_material()
+    left = {"CheeseRind": rind_material(), BAND_SLOT: band_material()}
     for i, s in enumerate(slots(mesh)):
         m = s.get_editor_property("material_interface")
         label = str(s.get_editor_property("material_slot_name")) + " " + (m.get_name() if m else "")
-        if "CheeseRind" in label:
-            mesh.set_material(i, mat)
-            return
-    raise RuntimeError("no CheeseRind material slot")
+        for key in list(left):
+            if key in label:
+                mesh.set_material(i, left.pop(key))
+    if left:
+        raise RuntimeError("no material slot for " + ", ".join(left))
 
 
 def check_mesh(info):

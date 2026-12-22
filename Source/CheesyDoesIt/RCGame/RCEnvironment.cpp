@@ -7,7 +7,10 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/VolumetricCloudComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "RCGame/RCAssets.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -72,10 +75,48 @@ void ARCEnvironment::Apply(bool bKitchen)
 	Clouds->SetVisibility(!bKitchen);
 
 	Fog->SetWorldLocation(FVector(0, 0, bKitchen ? -1400 : -1600));
-	Fog->SetFogDensity(bKitchen ? 0.004f : 0.12f);
+	// Sobre las nubes va sin niebla: con ella el mar de nubes queda tapado por una pared gris
+	Fog->SetFogDensity(bKitchen ? 0.004f : 0.f);
 	Fog->SetFogHeightFalloff(bKitchen ? 0.2f : 1.6f);
 	Fog->SetStartDistance(bKitchen ? 6000.f : 1500.f);
 	Fog->SetFogInscatteringColor(bKitchen ? FLinearColor(0.35f, 0.27f, 0.16f) : FLinearColor(0.45f, 0.4f, 0.42f));
+
+	// El material del motor trae muy pocas nubes (cobertura -0.2): aquí hace falta un mar de nubes
+	double Coverage = 0.0, Density = 0.03, Layer = 1.35, Scale = 30;
+#if !UE_BUILD_SHIPPING
+	// Para comparar sin recompilar: -RCClouds=cobertura/densidad/alto de la capa en km/escala del dibujo en km
+	FString CloudText;
+	TArray<FString> CloudPart;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RCClouds="), CloudText) && CloudText.ParseIntoArray(CloudPart, TEXT("/")) == 4)
+	{
+		Coverage = FCString::Atod(*CloudPart[0]);
+		Density = FCString::Atod(*CloudPart[1]);
+		Layer = FCString::Atod(*CloudPart[2]);
+		Scale = FCString::Atod(*CloudPart[3]);
+	}
+#endif
+	if (UMaterialInterface* Base = bKitchen ? nullptr : Clouds->GetMaterial())
+	{
+		UMaterialInstanceDynamic* Sea = Cast<UMaterialInstanceDynamic>(Base);
+		if (!Sea) Sea = UMaterialInstanceDynamic::Create(Base, this);
+		Sea->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), static_cast<float>(Coverage));
+		Sea->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), static_cast<float>(Density));
+		Sea->SetScalarParameterValue(TEXT("Layout_CloudGlobalScale"), static_cast<float>(Scale));
+		Clouds->SetMaterial(Sea);
+		Clouds->SetLayerHeight(static_cast<float>(Layer));
+	}
+#if !UE_BUILD_SHIPPING
+	// Para comparar nieblas sin recompilar: -RCFog=densidad/caida/altura en m/inicio en m
+	FString Text;
+	TArray<FString> Part;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RCFog="), Text) && Text.ParseIntoArray(Part, TEXT("/")) == 4)
+	{
+		Fog->SetFogDensity(FCString::Atof(*Part[0]));
+		Fog->SetFogHeightFalloff(FCString::Atof(*Part[1]));
+		Fog->SetWorldLocation(FVector(0, 0, FCString::Atof(*Part[2]) * 100.f));
+		Fog->SetStartDistance(FCString::Atof(*Part[3]) * 100.f);
+	}
+#endif
 
 	FPostProcessSettings& S = Post->Settings;
 	S.bOverride_AutoExposureBias = true;

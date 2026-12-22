@@ -21,3 +21,9 @@ Problema: no había forma de probar el juego sin manos. Opciones: simular teclas
 Problema: sombras casi negras, ratón a contraluz en el menú y nubes grises. Opciones: 17 variantes de relleno, exposición, sol y nubes con las mismas dos tomas (Tests/barrer_luz.ps1). Resultado: subir solo el relleno o el cielo casi no se nota, porque la exposición automática lo compensa. Ganó relleno 3 con luz desde abajo, exposición +1,05, sol menos naranja y nubes más densas y dispersas; en la cocina, relleno 4. Una luz suave sigue al ratón solo en el menú. Fps en la salida: nubes 107 antes y 111 después; cocina 100 y 100.
 ## Efectos a la mitad del volumen
 Problema: Unreal bajaba los sonidos mono 6 dB más que la música. Opciones: multiplicar por 2 en el código o importar con dos canales iguales. Ganó lo segundo: sigue el mismo camino que la música y no depende de un número medido.
+## Paquete final Shipping y primer arranque (22-12-2026)
+- `F:\CheesyDoesIt\PaqueteFinal`: 471 MB, 29 archivos, 0 `.pdb` (Development: 1079 MB). El juego no abrió ningún puerto TCP ni UDP; el 1985 queda cerrado.
+- Tiempo hasta el menú (Tests/medir_arranque.ps1): en una carpeta nueva, entre 6,9 y 17,6 s; repetido, entre 2,6 y 3,2 s.
+- En el primer arranque el juego gasta 84 s de procesador (12 núcleos ocupados), y 21 s en el repetido. Encaja con preparar efectos gráficos, pero no lo demuestra.
+- El precacheo de PSO ya viene activado en 5.9 (`GPSOPrecaching = 1`), así que no había nada que activar. Se probaron tres ajustes (precacheo apagado, sin shaders globales, modo 1), una vez cada uno. No vale para decidir: el control solo ya varía de 7 a 18 s y no se comprobó que el ajuste llegara al juego. Se deja el valor por defecto.
+- No usar `-clearPSODriverCache` para medir: borra la caché gráfica de otros juegos del PC.

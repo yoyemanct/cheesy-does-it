@@ -31,7 +31,7 @@ SRC = os.path.join(PROJECT, "SourceAssets")
 TMP = os.path.join(PROJECT, "Saved", "RCImport")
 EAL = unreal.EditorAssetLibrary
 RIND_TEX, RIND_MAT = "/Game/Textures/T_CheeseRind_BC", "/Game/Materials/M_CheeseRind_Tex"
-BAND_SLOT, BAND_TEX, BAND_MAT = "M_ffffffP_72cef", DEST + "/T_ffffffP_72cef_BC", "/Game/Materials/M_CheeseBand_Tex"
+BAND_SLOT, BAND_TEX, BAND_MAT = "M_ffffffP_72cef", "/Game/Textures/T_CheeseBand_BC", "/Game/Materials/M_CheeseBand_Tex"
 errors, warned = [], set()
 
 
@@ -280,18 +280,20 @@ def slots(mesh):
 def rind_material():
     """Cheese colour. Whether Interchange's glTF materials read vertex colours, and in which colour space, is
     UNVERIFIED, so the rind uses a texture holding the same colours."""
-    if not EAL.does_asset_exist(RIND_TEX):
-        import_task(os.path.join(SRC, "Textures", "T_CheeseRind_BC.png"), RIND_TEX.rsplit("/", 1)[0])
     return textured_material(RIND_TEX, RIND_MAT, 0.42, 0.35, 0.40)
 
 
 def band_material():
     """The printed band has no vertex colours but is merged with the rind, which does. Interchange then multiplies
-    the band by the filled-in colours and the gold letters turn red, so it needs a material without them."""
+    the band by the filled-in colours and the gold letters turn red, so it needs a material without them.
+    Its texture is SourceAssets/Textures/T_CheeseBand_BC.png (upside down, as the UVs expect); the one inside the
+    .glb has overlapping letters and is not used."""
     return textured_material(BAND_TEX, BAND_MAT, 0.35, 0.60, 0.0)
 
 
 def textured_material(tex_path, mat_path, roughness, coat_amount, coat_roughness):
+    folder, name = tex_path.rsplit("/", 1)
+    import_task(os.path.join(SRC, "Textures", name + ".png"), folder)  # always, so a changed .png gets in
     tex = EAL.load_asset(tex_path) if EAL.does_asset_exist(tex_path) else None
     if tex is None:
         raise RuntimeError("missing texture " + tex_path)

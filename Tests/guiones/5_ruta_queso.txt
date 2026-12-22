@@ -1,0 +1,36 @@
+rueda queso
+# Partida completa, de la salida a la meta, sin reapariciones
+fin 120
+foto 9 ruta_a
+foto 20 ruta_b
+ir 0 -8 4.5
+salto 0 -13.7 5 0.3
+ir 0 -19 4.5
+salto 0 -23.7 5 0.35
+salto 0 -32.7 5 0.35
+ir 0 -40 4
+salto 0 -45.6 4 0.35
+salto 0 -50.6 3 0.35
+salto 0 -55.6 3 0.35
+ir 0 -59.5 2.5
+parar
+mirar 0.9
+ir 2.2 -61.3 1.5
+ir 14 -61.3 3
+ir 19.5 -60 2.5
+parar
+mirar 0
+esperar 0 -3.7 -3.2 1
+salto 19.5 -65.7 3.2 0.5
+parar
+mirar 0
+esperar 0 -7.8 -7.4 -1
+salto 19.5 -79.1 4 0.6
+parar
+esperar 1 -0.6 -0.15 -1
+ir 19.5 -89 5
+parar
+esperar 2 -0.6 -0.15 -1
+ir 19.5 -96 5
+salto 19.5 -99.7 5 0.3
+ir 19.5 -110.5 3

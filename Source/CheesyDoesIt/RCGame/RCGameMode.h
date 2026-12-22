@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "RCCore/RCScript.h"
 #include "RCCore/RCSim.h"
 #include "RCGame/RCAudioSubsystem.h"
 #include "RCGameMode.generated.h"
@@ -124,5 +125,19 @@ private:
 	rc::Input CaptureInput;
 	FString CaptureDir;
 	TArray<double> CaptureFrames;
+
+	// Partidas por guion: -RCScript=archivo o carpeta [-RCScriptOut=carpeta] [-RCSpeed=1]. Ver RCCore/RCScript.h
+	void ScriptStart();
+	void ScriptFrame(double RealDt);
+	void ScriptEnd();
+	bool bUnattended = false; // prueba automática: ni guarda la partida ni se pausa al perder el foco
+	TArray<FString> ScriptFiles;
+	int32 ScriptIndex = -1;
+	TUniquePtr<rc::Script> Script;
+	FString ScriptOut;
+	std::string ScriptRows;
+	int64 ScriptStep = 0, ScriptFrameIndex = 0;
+	double ScriptSpeed = 1, ScriptAfter = 0, ScriptSettle = 0;
+	bool bScriptPhoto = false;
 #endif
 };

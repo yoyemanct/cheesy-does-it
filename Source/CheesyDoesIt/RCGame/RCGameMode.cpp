@@ -16,7 +16,9 @@
 #include "RCGame/RCSaveGame.h"
 #include "RCUI/SRCRoot.h"
 #include "CheesyDoesIt.h"
+#include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UObject/ConstructorHelpers.h"
@@ -124,8 +126,24 @@ bool ARCGameMode::Prepare()
 	if (FParse::Value(FCommandLine::Get(), TEXT("RCCapture="), CaptureLevel))
 	{
 		CaptureStep = 0;
+		bUnattended = true;
 		Save->LevelIndex = FMath::Clamp(CaptureLevel, 0, RCNames::LevelCount - 1); // solo en memoria
 		if (!FParse::Value(FCommandLine::Get(), TEXT("RCCaptureDir="), CaptureDir)) CaptureDir = FPaths::ProjectSavedDir() / TEXT("Capturas");
+	}
+	FString ScriptPath;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RCScript="), ScriptPath))
+	{
+		bUnattended = true;
+		if (IFileManager::Get().DirectoryExists(*ScriptPath))
+		{
+			IFileManager::Get().FindFiles(ScriptFiles, *(ScriptPath / TEXT("*.txt")), true, false);
+			ScriptFiles.Sort();
+			for (FString& File : ScriptFiles) File = ScriptPath / File;
+		}
+		else ScriptFiles.Add(ScriptPath);
+		if (!FParse::Value(FCommandLine::Get(), TEXT("RCScriptOut="), ScriptOut)) ScriptOut = FPaths::ProjectSavedDir() / TEXT("Guiones/motor");
+		CaptureDir = ScriptOut;
+		FParse::Value(FCommandLine::Get(), TEXT("RCSpeed="), ScriptSpeed);
 	}
 #endif
 
@@ -173,7 +191,7 @@ void ARCGameMode::EndPlay(const EEndPlayReason::Type Reason)
 void ARCGameMode::OnAppActive(bool bActive)
 {
 #if !UE_BUILD_SHIPPING
-	if (CaptureStep >= 0) return;
+	if (bUnattended) return;
 #endif
 	if (!bActive) PauseRun();
 }
@@ -328,6 +346,9 @@ void ARCGameMode::TurnMenuCamera(double Amount)
 
 void ARCGameMode::SaveNow()
 {
+#if !UE_BUILD_SHIPPING
+	if (bUnattended) return;
+#endif
 	if (Save && !UGameplayStatics::SaveGameToSlot(Save, RCSaveSlot, 0)) UE_LOG(LogCheesyDoesIt, Warning, TEXT("No se pudo guardar la partida."));
 }
 
@@ -473,6 +494,90 @@ void ARCGameMode::CaptureShot(const FString& Name)
 	FScreenshotRequest::RequestScreenshot(CaptureDir / Full + TEXT(".png"), true, false);
 }
 
+void ARCGameMode::ScriptStart()
+{
+	const FString& File = ScriptFiles[ScriptIndex];
+	FString Text;
+	std::string Error = "no se pudo leer";
+	Script = MakeUnique<rc::Script>();
+	if (!FFileHelper::LoadFileToString(Text, *File) || !Script->Load(TCHAR_TO_UTF8(*Text), Error))
+	{
+		UE_LOG(LogCheesyDoesIt, Error, TEXT("[Guion] %s: %s"), *File, UTF8_TO_TCHAR(Error.c_str()));
+		Script.Reset();
+		return;
+	}
+	Save->LevelIndex = Script->Level == "cocina" ? 1 : 0;
+	Save->WheelIndex = static_cast<int32>(Script->Wheel);
+	Save->bEasy = Script->bEasy;
+	FMath::RandInit(Script->Seed); // solo afecta a partículas: la física no usa azar
+	FMath::SRandInit(Script->Seed);
+	LoadLevel(); // mundo recién cargado: las piezas móviles parten siempre igual
+	BuildRig();
+	StartRun();
+	Sim->T = Script->Phase;
+	if (Script->bSpawn) Sim->Spawn(Script->SpawnAt);
+	Pawn->Follow.Reset(Sim->Yaw);
+	ScriptRows = rc::Script::Header();
+	ScriptStep = ScriptFrameIndex = 0;
+	ScriptAfter = 0;
+	bScriptPhoto = false;
+	CaptureFrames.Reset();
+}
+
+void ARCGameMode::ScriptEnd()
+{
+	const FString Name = FPaths::GetBaseFilename(ScriptFiles[ScriptIndex]);
+	const bool bSaved = FFileHelper::SaveStringToFile(FString(UTF8_TO_TCHAR(ScriptRows.c_str())), *(ScriptOut / Name + TEXT(".csv")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	double Total = 0;
+	for (double Frame : CaptureFrames) Total += Frame;
+	CaptureFrames.Sort();
+	const int32 Count = CaptureFrames.Num();
+	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guion] %s t=%.2f meta=%d caidas=%d quesitos=%d fps=%.1f fps1%%=%.1f cuadros=%d guardado=%d"), *Name, ScriptStep * rc::FixedDt, Sim->bDone ? 1 : 0, Sim->Falls,
+		BitsTaken(), Total > 0 ? Count / Total : 0.0, Count > 0 ? 1.0 / CaptureFrames[FMath::Min(Count - 1, Count * 99 / 100)] : 0.0, Count, bSaved ? 1 : 0);
+	Script.Reset();
+}
+
+// Antes de los pasos de cada cuadro: empieza, fotografía y cierra los guiones
+void ARCGameMode::ScriptFrame(double RealDt)
+{
+	if (ScriptSettle < 3)
+	{
+#if WITH_EDITOR
+		if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) { ScriptSettle = 0; return; }
+#endif
+		ScriptSettle += RealDt;
+		return;
+	}
+	if (!Script)
+	{
+		if (++ScriptIndex < ScriptFiles.Num()) { ScriptStart(); return; }
+		UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guion] fin"));
+		ScriptFiles.Reset();
+		UKismetSystemLibrary::QuitGame(this, GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
+		return;
+	}
+	++ScriptFrameIndex;
+	const FString Name = FPaths::GetBaseFilename(ScriptFiles[ScriptIndex]);
+	if (!Script->Finished(*Sim))
+	{
+		if (Script->Clock > 1) CaptureFrames.Add(RealDt);
+		if (!Script->Photos.empty() && Script->Clock >= Script->Photos.front().At)
+		{
+			FScreenshotRequest::RequestScreenshot(CaptureDir / Name + TEXT("_") + UTF8_TO_TCHAR(Script->Photos.front().Name.c_str()) + TEXT(".png"), true, false);
+			Script->Photos.erase(Script->Photos.begin());
+		}
+		return;
+	}
+	// tras la meta deja ver el confeti y la pantalla final antes de cerrar
+	ScriptAfter += RealDt;
+	if (Sim->bDone && !bScriptPhoto && ScriptAfter > 3.5)
+	{
+		bScriptPhoto = true;
+		FScreenshotRequest::RequestScreenshot(CaptureDir / Name + TEXT("_final.png"), true, false);
+	}
+	if (ScriptAfter > (Sim->bDone ? 4.0 : 0.0)) ScriptEnd();
+}
+
 // Pasos: 0 menú, 1 salida, 2 frente del ratón, 3 rodar, luego un paso por punto de control y salir
 void ARCGameMode::CaptureTick(double RealDt)
 {
@@ -529,6 +634,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
 
 #if !UE_BUILD_SHIPPING
 	if (CaptureStep >= 0) CaptureTick(DeltaSeconds);
+	if (ScriptFiles.Num() > 0) ScriptFrame(DeltaSeconds);
 #endif
 	double Dt = FMath::Min(static_cast<double>(DeltaSeconds), 0.05);
 	Clock += Dt;
@@ -537,10 +643,25 @@ void ARCGameMode::Tick(float DeltaSeconds)
 		rc::Input In = Mode == ERCMode::Play && !Sim->bDone ? Pawn->ReadInput() : rc::Input();
 #if !UE_BUILD_SHIPPING
 		if (CaptureStep >= 0) In = CaptureInput;
+		const double Speed120 = Script ? ScriptSpeed : 1.0;
+#else
+		constexpr double Speed120 = 1.0;
 #endif
-		Accumulator += Dt;
+		Accumulator += Dt * Speed120;
 		while (Accumulator >= rc::FixedDt)
 		{
+#if !UE_BUILD_SHIPPING
+			if (Script && ScriptAfter == 0)
+			{
+				if (Script->Finished(*Sim)) break;
+				In = Script->Next(*Sim, rc::FixedDt);
+				const size_t First = Sim->Events.size();
+				Sim->Step(rc::FixedDt, In);
+				ScriptRows += rc::Script::Row(*Sim, static_cast<long>(ScriptFrameIndex), static_cast<long>(ScriptStep++), First, In);
+				Accumulator -= rc::FixedDt;
+				continue;
+			}
+#endif
 			Sim->Step(rc::FixedDt, In);
 			Accumulator -= rc::FixedDt;
 		}

@@ -10,6 +10,7 @@ class UPostProcessComponent;
 class USceneComponent;
 class USkyAtmosphereComponent;
 class USkyLightComponent;
+class UStaticMeshComponent;
 class UVolumetricCloudComponent;
 
 // Ajustes de luz con su valor final en el código. Fuera de Shipping se pueden cambiar con -RCLight=clave=valor,clave=valor
@@ -24,6 +25,8 @@ namespace RCLight
 #endif
 }
 
+enum class ERCAmbience : uint8 { Clouds, Kitchen, Paris };
+
 // Sol, cielo, nubes, niebla y postproceso, ajustados por nivel.
 UCLASS()
 class ARCEnvironment : public AActor
@@ -32,7 +35,7 @@ class ARCEnvironment : public AActor
 
 public:
 	ARCEnvironment();
-	void Apply(bool bKitchen);
+	void Apply(ERCAmbience Ambience);
 
 private:
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
@@ -42,4 +45,7 @@ private:
 	UPROPERTY() TObjectPtr<USkyLightComponent> SkyLight;
 	UPROPERTY() TObjectPtr<UExponentialHeightFogComponent> Fog;
 	UPROPERTY() TObjectPtr<UPostProcessComponent> Post;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Dome; // cielo pintado de París; los otros niveles usan la atmósfera
+
+	void ApplyParis();
 };

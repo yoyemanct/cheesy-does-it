@@ -1,0 +1,4 @@
+nivel paris
+salida 27 1.4 -80.5 0
+foto 2.2 a
+fin 2.6

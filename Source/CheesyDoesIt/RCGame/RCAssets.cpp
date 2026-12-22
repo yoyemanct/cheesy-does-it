@@ -1,5 +1,6 @@
 #include "RCGame/RCAssets.h"
 
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -75,8 +76,24 @@ namespace RCAssets
 		USceneComponent* Joint = AddJoint(Owner, Parent);
 		UStaticMeshComponent* Component = AddMesh(Owner, Joint, LoadBasic(Shape.Shape));
 		Component->SetRelativeTransform(FTransform(Shape.Rotation, Shape.Offset, Shape.Size / 100.0));
-		if (UMaterialInterface* Material = Tinted(Owner, Shape.Color)) Component->SetMaterial(0, Material);
+		if (UMaterialInterface* Material = Shape.Material ? Shape.Material : Tinted(Owner, Shape.Color)) Component->SetMaterial(0, Material);
+		Component->SetCastShadow(Shape.bShadow);
 		return Joint;
+	}
+
+	void AddInstances(AActor* Owner, USceneComponent* Parent, const FRCFallback& Shape, const TArray<FTransform>& Copies)
+	{
+		UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(Owner);
+		Component->SetMobility(EComponentMobility::Movable);
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component->SetGenerateOverlapEvents(false);
+		Component->SetCastShadow(Shape.bShadow);
+		Component->SetupAttachment(Parent);
+		Component->SetStaticMesh(LoadBasic(Shape.Shape));
+		if (Shape.Material) Component->SetMaterial(0, Shape.Material);
+		Owner->AddInstanceComponent(Component);
+		Component->RegisterComponent();
+		Component->AddInstances(Copies, false);
 	}
 
 	USceneComponent* AddPart(AActor* Owner, USceneComponent* Parent, const FString& MeshName, const FRCFallback& Fallback)

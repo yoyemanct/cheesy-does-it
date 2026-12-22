@@ -230,7 +230,7 @@ void ARCGameMode::LoadLevel()
 {
 	Sim.Reset(); // apunta al mundo del nivel que se va a borrar
 	LevelActor->Load(RCNames::LevelId(Save->LevelIndex));
-	Environment->Apply(Save->LevelIndex == 1);
+	Environment->Apply(Save->LevelIndex == 2 ? ERCAmbience::Paris : Save->LevelIndex == 1 ? ERCAmbience::Kitchen : ERCAmbience::Clouds);
 }
 
 void ARCGameMode::BuildRig()
@@ -613,8 +613,8 @@ void ARCGameMode::ScriptEnd()
 	for (double Frame : CaptureFrames) Total += Frame;
 	CaptureFrames.Sort();
 	const int32 Count = CaptureFrames.Num();
-	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guion] %s t=%.2f meta=%d caidas=%d quesitos=%d fps=%.1f fps1%%=%.1f cuadros=%d guardado=%d"), *Name, ScriptStep * rc::FixedDt, Sim->bDone ? 1 : 0, Sim->Falls,
-		BitsTaken(), Total > 0 ? Count / Total : 0.0, Count > 0 ? 1.0 / CaptureFrames[FMath::Min(Count - 1, Count * 99 / 100)] : 0.0, Count, bSaved ? 1 : 0);
+	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guion] %s t=%.2f meta=%d caidas=%d quesitos=%d fps=%.1f fps1%%=%.1f fpsmin=%.1f cuadros=%d guardado=%d"), *Name, ScriptStep * rc::FixedDt, Sim->bDone ? 1 : 0, Sim->Falls,
+		BitsTaken(), Total > 0 ? Count / Total : 0.0, Count > 0 ? 1.0 / CaptureFrames[FMath::Min(Count - 1, Count * 99 / 100)] : 0.0, Count > 0 ? 1.0 / CaptureFrames.Last() : 0.0, Count, bSaved ? 1 : 0);
 	Script.Reset();
 }
 
@@ -650,7 +650,7 @@ void ARCGameMode::LightSweep(double RealDt)
 	FString Name, Pairs;
 	SweepLines[SweepIndex % SweepLines.Num()].Split(TEXT(" "), &Name, &Pairs);
 	RCLight::Set(Pairs);
-	Environment->Apply(Save->LevelIndex == 1);
+	Environment->Apply(Save->LevelIndex == 2 ? ERCAmbience::Paris : Save->LevelIndex == 1 ? ERCAmbience::Kitchen : ERCAmbience::Clouds);
 }
 
 void ARCGameMode::PauseTest(double RealDt)

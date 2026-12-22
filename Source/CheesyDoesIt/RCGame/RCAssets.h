@@ -17,6 +17,8 @@ struct FRCFallback
 	FVector Offset = FVector::ZeroVector;  // cm
 	FRotator Rotation = FRotator::ZeroRotator;
 	FLinearColor Color = FLinearColor(0.8f, 0.5f, 0.1f);
+	UMaterialInterface* Material = nullptr; // si es nulo, se tiñe el material básico con Color
+	bool bShadow = true;
 };
 
 namespace RCAssets
@@ -27,6 +29,8 @@ namespace RCAssets
 	USceneComponent* AddBasic(AActor* Owner, USceneComponent* Parent, const FRCFallback& Shape);
 	UMaterialInterface* Tinted(UObject* Outer, const FLinearColor& Color);
 	bool MeshExists(const FString& MeshName);
+	// Muchas copias de una forma básica en un solo dibujo
+	void AddInstances(AActor* Owner, USceneComponent* Parent, const FRCFallback& Shape, const TArray<FTransform>& Copies);
 }
 
 namespace RCConv

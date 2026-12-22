@@ -1,0 +1,6 @@
+nivel paris
+salida 28.5 4.4 -103 0
+foto 2.2 orilla
+foto 8 a
+ir 28.5 -109 3
+fin 8.4

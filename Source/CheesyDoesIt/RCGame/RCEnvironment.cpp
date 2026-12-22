@@ -6,6 +6,8 @@
 #include "Components/SceneComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -82,6 +84,19 @@ ARCEnvironment::ARCEnvironment()
 	Fog = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("Fog"));
 	Fog->SetupAttachment(Root);
 
+	Dome = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Dome"));
+	Dome->SetupAttachment(Root);
+	Dome->SetMobility(EComponentMobility::Movable);
+	Dome->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Dome->SetCastShadow(false);
+	Dome->bAffectDynamicIndirectLighting = false;
+	Dome->bAffectDistanceFieldLighting = false;
+	Dome->bVisibleInRayTracing = false;
+	Dome->SetRelativeScale3D(FVector(10000.0)); // 5 km de radio
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Ball(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	if (Ball.Succeeded()) Dome->SetStaticMesh(Ball.Object);
+	Dome->SetVisibility(false);
+
 	Post = CreateDefaultSubobject<UPostProcessComponent>(TEXT("Post"));
 	Post->SetupAttachment(Root);
 	Post->bUnbound = true;
@@ -98,8 +113,65 @@ ARCEnvironment::ARCEnvironment()
 	S.AutoExposureSpeedDown = 8.f;
 }
 
-void ARCEnvironment::Apply(bool bKitchen)
+void ARCEnvironment::ApplyParis()
 {
+	// Atardecer: el disco se ve bajo, delante a la izquierda; la luz cae desde algo más arriba para que las sombras no crucen toda la pista
+	const FVector Disc = RCConv::Position(-0.50, RCLight::Get(TEXT("disco"), 0.15f), -1).GetSafeNormal();
+	const FVector ToSun = RCConv::Position(-0.62, RCLight::Get(TEXT("alto"), 0.42f), -1).GetSafeNormal();
+	Sun->SetWorldRotation((-ToSun).Rotation());
+	Sun->SetIntensity(RCLight::Get(TEXT("sol"), 5.f));
+	Sun->SetLightColor(FLinearColor(1.f, RCLight::Get(TEXT("solv"), 0.62f), RCLight::Get(TEXT("sola"), 0.34f)));
+	SkyLight->SetIntensity(RCLight::Get(TEXT("relleno"), 2.5f));
+	const float Below = RCLight::Get(TEXT("abajo"), 0.35f);
+	SkyLight->bLowerHemisphereIsBlack = Below <= 0.f;
+	SkyLight->SetLowerHemisphereColor(FLinearColor(1.f, 0.72f, 0.72f) * Below);
+	SkyLight->MarkRenderStateDirty();
+
+	UMaterialInstanceDynamic* Paint = Cast<UMaterialInstanceDynamic>(Dome->GetMaterial(0));
+	if (!Paint)
+	{
+		if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RCSunset.M_RCSunset")))
+		{
+			Paint = UMaterialInstanceDynamic::Create(Base, this);
+			Dome->SetMaterial(0, Paint);
+		}
+		else UE_LOG(LogCheesyDoesIt, Error, TEXT("Falta M_RCSunset: ejecuta Content/Python/make_paris_materials.py."));
+	}
+	if (Paint)
+	{
+		Paint->SetVectorParameterValue(TEXT("Sun"), FLinearColor(Disc));
+		Paint->SetScalarParameterValue(TEXT("Gain"), RCLight::Get(TEXT("cielo"), 1.f));
+	}
+
+	Fog->SetWorldLocation(FVector::ZeroVector);
+	Fog->SetFogDensity(RCLight::Get(TEXT("niebla"), 0.008f));
+	Fog->SetFogHeightFalloff(0.01f);
+	Fog->SetStartDistance(12000.f);
+	Fog->SetFogInscatteringColor(FLinearColor(0.42f, 0.17f, 0.21f));
+
+	// Exposición fija: el globo rojo y las sombras largas harían bombear a la automática
+	FPostProcessSettings& S = Post->Settings;
+	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
+	S.AutoExposureBias = RCLight::Get(TEXT("expo"), 0.5f);
+	S.ColorSaturation = FVector4(1.05, 1.05, 1.05, 1.0);
+}
+
+void ARCEnvironment::Apply(ERCAmbience Ambience)
+{
+	// Lo que solo cambia París se fija siempre aquí, para que al volver a otro nivel no quede nada suyo
+	const bool bParis = Ambience == ERCAmbience::Paris, bKitchen = Ambience == ERCAmbience::Kitchen;
+	Dome->SetVisibility(bParis);
+	Atmosphere->SetVisibility(!bParis);
+	Clouds->SetVisibility(Ambience == ERCAmbience::Clouds);
+	FPostProcessSettings& Exposure = Post->Settings;
+	Exposure.bOverride_AutoExposureMinBrightness = Exposure.bOverride_AutoExposureMaxBrightness = bParis;
+	Exposure.bOverride_AutoExposureBias = Exposure.bOverride_ColorSaturation = true;
+	if (bParis)
+	{
+		ApplyParis();
+		return;
+	}
+
 	// Dirección hacia el sol, en los ejes del prototipo
 	const FVector ToSun = (bKitchen ? RCConv::Position(0.55, 0.95, -0.42) : RCConv::Position(-0.62, 0.5, 0.36)).GetSafeNormal();
 	Sun->SetWorldRotation((-ToSun).Rotation());
@@ -115,7 +187,6 @@ void ARCEnvironment::Apply(bool bKitchen)
 	Atmosphere->SetSkyLuminanceFactor(FLinearColor(1.f + Warm, 1.f + Warm * 0.45f, 1.f) * Glow);
 	Atmosphere->SetMultiScatteringFactor(RCLight::Get(TEXT("multi"), bKitchen ? 1.f : 2.f));
 	Clouds->SetSkyLightCloudBottomOcclusion(RCLight::Get(TEXT("nubeocc"), 0.f));
-	Clouds->SetVisibility(!bKitchen);
 
 	Fog->SetWorldLocation(FVector(0, 0, bKitchen ? -1400 : -1600));
 	// Sobre las nubes va sin niebla: con ella el mar de nubes queda tapado por una pared gris
@@ -177,8 +248,6 @@ void ARCEnvironment::Apply(bool bKitchen)
 #endif
 
 	FPostProcessSettings& S = Post->Settings;
-	S.bOverride_AutoExposureBias = true;
 	S.AutoExposureBias = RCLight::Get(TEXT("expo"), bKitchen ? 0.5f : 1.05f);
-	S.bOverride_ColorSaturation = true;
 	S.ColorSaturation = FVector4(1.08, 1.08, 1.08, 1.0);
 }

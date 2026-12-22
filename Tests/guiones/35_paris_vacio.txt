@@ -1,0 +1,5 @@
+# París: sale rodando por el lado del primer tejado y debe reaparecer al bajar 6 m
+nivel paris
+t 0.2 1.4 girar 1
+t 0.5 5 rodar
+fin 8

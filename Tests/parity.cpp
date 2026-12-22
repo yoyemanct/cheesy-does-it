@@ -15,7 +15,7 @@ static World Load(const std::string& File)
 	while (std::getline(In, Line))
 	{
 		std::istringstream S(Line); S >> K; Collider C; Mover M;
-		if (K == "floor") S >> W.Floor;
+		if (K == "floor") S >> W.Floor >> W.Drop;
 		else if (K == "start") S >> W.Start.X >> W.Start.Y >> W.Start.Z >> W.Start.Yaw;
 		else if (K == "goal") { W.Finish.bValid = true; S >> W.Finish.X >> W.Finish.Y >> W.Finish.Z >> W.Finish.R; }
 		else if (K == "box") { S >> C.X0 >> C.X1 >> C.Z0 >> C.Z1 >> C.Y0 >> C.Y1 >> C.Bot >> C.bLost >> C.Mover; W.Cols.push_back(C); }
@@ -23,6 +23,9 @@ static World Load(const std::string& File)
 		else if (K == "sph") { C.Shape = EShape::Sphere; S >> C.CX >> C.CY >> C.CZ >> C.R >> C.Mover; W.Cols.push_back(C); }
 		else if (K == "slide") { S >> M.Axis >> M.Amp >> M.W; W.Movers.push_back(M); }
 		else if (K == "pend") { M.Kind = EMover::Pendulum; S >> M.X >> M.Y >> M.Z >> M.L >> M.Amp >> M.W >> M.Ph; W.Movers.push_back(M); }
+		else if (K == "pulley") { M.Kind = EMover::Pulley; S >> M.Range >> M.VMax >> M.Acc >> M.Wait >> M.bSack; W.Movers.push_back(M); }
+		else if (K == "mate") { M.Kind = EMover::PulleyMate; W.Movers.push_back(M); }
+		else if (K == "balloon") { M.Kind = EMover::Balloon; S >> M.Range >> M.VMax >> M.Acc >> M.Wait; W.Movers.push_back(M); }
 		else if (K == "check") { Respawn R; S >> R.X >> R.Y >> R.Z >> R.Yaw >> R.R; W.Checks.push_back(R); }
 		else if (K == "bit") { Bit B; S >> B.X >> B.Y >> B.Z; W.Bits.push_back(B); }
 		if (!S) { std::cerr << "línea mala: " << Line << "\n"; std::exit(2); }
@@ -34,7 +37,7 @@ int main(int Argc, char** Argv)
 {
 	if (Argc < 2) return 2;
 	const std::string Dir = std::string(Argv[1]) + "/";
-	std::map<std::string, World> Worlds{{"nubes", Load(Dir + "nubes.txt")}, {"cocina", Load(Dir + "cocina.txt")}};
+	std::map<std::string, World> Worlds{{"nubes", Load(Dir + "nubes.txt")}, {"cocina", Load(Dir + "cocina.txt")}, {"paris", Load(Dir + "paris.txt")}};
 	const std::map<std::string, EWheel> Wheels{{"queso", EWheel::Queso}, {"chapa", EWheel::Chapa}, {"ficha", EWheel::Ficha}, {"dona", EWheel::Dona}};
 	constexpr int N = 31;
 	const char* Names[] = {"x", "y", "z", "yaw", "vx", "vy", "vz", "phi", "dphi", "yawR", "charge", "spin", "time", "coyote", "air"};

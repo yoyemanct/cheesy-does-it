@@ -40,7 +40,8 @@ namespace rc
 		double VX = 0, VY = 0, VZ = 0;
 	};
 
-	enum class EMover { Slide, Pendulum };
+	// Pulley y PulleyMate son las dos cestas de una polea: van seguidas en la lista (A y luego B).
+	enum class EMover { Slide, Pendulum, Pulley, PulleyMate, Balloon };
 
 	struct Mover
 	{
@@ -51,14 +52,24 @@ namespace rc
 		// estado
 		double OX = 0, OY = 0, OZ = 0;           // desplazamiento actual
 		double Angle = 0;                        // péndulo: giro en Z
+		// polea y globo: reaccionan a quien se sube. Pos es la altura ganada por A, o lo avanzado por el globo
+		double Range = 0, VMax = 0, Acc = 0;     // recorrido, velocidad máxima, aceleración
+		double Wait = 0;                         // segundos vacío antes de volver a su sitio
+		bool bSack = true;                       // la polea usa un saco como segundo jugador
+		double Pos = 0, Vel = 0, Empty = 0;
+		bool bSackDown = false;
+		int Dir = 0;
 	};
 
 	struct Bit { double X = 0, Y = 0, Z = 0; bool bGot = false; };
 	struct Respawn { double X = 0, Y = 0, Z = 0, Yaw = 0, R = 3.2; };
 	struct Goal { bool bValid = false; double X = 0, Y = 0, Z = 0, R = 0; };
 
+	class Sim;
+
 	struct World
 	{
+		std::vector<Sim*> Sims;                  // quienes comparten el mundo; vacío = un solo jugador
 		std::vector<Collider> Cols;
 		std::vector<Mover> Movers;
 		std::vector<Bit> Bits;
@@ -66,6 +77,7 @@ namespace rc
 		Goal Finish;
 		Respawn Start;
 		double Floor = -7;
+		double Drop = 0;                         // si no es 0, se pierde al caer Drop metros bajo el último control
 	};
 
 	struct Input
@@ -74,7 +86,7 @@ namespace rc
 		double Steer = 0, Bal = 0;
 	};
 
-	enum class EEvent { Charge, Jump, Land, Bump, Fall, Thud, Lost, Void, Respawn, GetUp, Bit, Check, Goal };
+	enum class EEvent { Charge, Jump, Land, Bump, Fall, Thud, Lost, Void, Respawn, GetUp, Bit, Check, Goal, Launch };
 	struct Event
 	{
 		EEvent Type;
@@ -120,12 +132,19 @@ namespace rc
 
 	private:
 		void Emit(EEvent Type, double Value = 0) { Events.push_back(Event{Type, Value}); }
+		void Assist(double Dt);
+		void ResetReactive();
+		void StepReactive(double Dt);
+		void LandReactive(double Impact);
+		int Riders(int MoverIndex) const;
 		void Walls();
 		void Push(double NX, double NZ, double P) { X += NX * P; Z += NZ * P; }
 		void Triggers();
 
 		int SupportIndex = -1;
 		bool bJumpHeld = false;
+		bool bPressed = true;      // había algún botón apretado en el paso anterior
+		bool bNeedRelease = true;  // el salto no carga hasta soltar el botón que reapareció
 		double VYSmooth = 0;
 		double StepDt = 0;
 		double HitUntil = -1e9;

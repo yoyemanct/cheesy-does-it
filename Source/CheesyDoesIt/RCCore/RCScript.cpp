@@ -49,6 +49,7 @@ namespace rc
 			}
 			else if (K == "ir") { O.Kind = EOrder::Go; S >> O.A >> O.B >> O.C; Orders.push_back(O); }
 			else if (K == "salto") { O.Kind = EOrder::Jump; S >> O.A >> O.B >> O.C >> O.D; Orders.push_back(O); }
+			else if (K == "brinco") { O.Kind = EOrder::Hop; S >> O.A; Orders.push_back(O); }
 			else if (K == "parar") { O.Kind = EOrder::Stop; Orders.push_back(O); }
 			else if (K == "mirar") { O.Kind = EOrder::Look; S >> O.A; Orders.push_back(O); }
 			else if (K == "esperar") { O.Kind = EOrder::Wait; S >> O.A >> O.B >> O.C >> O.D; Orders.push_back(O); }
@@ -93,6 +94,18 @@ namespace rc
 				else if (Stage == 1) Stage = S.bGround ? 1 : 2; // soltado: espera a despegar
 				else bNext = S.bGround;
 			}
+			else if (O.Kind == EOrder::Hop)
+			{
+				In.bBrake = S.V > 0.1;
+				In.bGo = S.V < -0.1;
+				if (Stage == 0)
+				{
+					In.bJump = S.bGround && S.Charge < O.A;
+					if (S.bCharging && !In.bJump) Stage = 1;
+				}
+				else if (Stage == 1) Stage = S.bGround ? 1 : 2;
+				else bNext = S.bGround;
+			}
 			else if (O.Kind == EOrder::Stop)
 			{
 				In.bBrake = S.V > 0.15;
@@ -108,7 +121,7 @@ namespace rc
 			else
 			{
 				const Mover& M = S.W->Movers.at(static_cast<size_t>(O.A));
-				const double At = M.Kind == EMover::Pendulum ? M.Angle : M.Axis == 0 ? M.OX : M.Axis == 1 ? M.OY : M.OZ;
+				const double At = M.Kind == EMover::Pendulum ? M.Angle : M.Kind == EMover::Balloon ? M.OZ : M.Kind >= EMover::Pulley ? M.OY : M.Axis == 0 ? M.OX : M.Axis == 1 ? M.OY : M.OZ;
 				In.bBrake = S.V > 0.15;
 				In.bGo = S.V < -0.15;
 				bNext = bHasLast && At >= O.B && At <= O.C && (O.D == 0 || (At - Last) * O.D > 0);

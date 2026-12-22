@@ -48,3 +48,7 @@ Only original art from this repo. No third-party assets, no "ROLLY" name or mark
     loaded by path string, cook them (DirectoriesToAlwaysCook /Game/Meshes, /Game/Materials, /Game/Textures). Plugins needed: PythonScriptPlugin,
     EditorScriptingUtilities, Interchange, InterchangeEditor (editor only).
 11. Asset names chosen here: SM_Mover_Plataforma, SM_Mover_Balanza, SM_Mover_Saco (pendulum), SM_Spinner_Aspas_22|24|26|30. Always take them from the JSON.
+12. REACTIVE MOVERS (rider-driven, stepped by Sim::StepReactive; ported from level_gadgets.js):
+    {"kind":"pulley","range":3,"vmax":2.4,"acc":4.5,"wait":2.5,"sack":true} followed IMMEDIATELY by {"kind":"pulleyMate"}: baskets A and B, vertical, opposite.
+    {"kind":"balloon","range":14,"vmax":4.6,"acc":3,"wait":1.6}: waits at its dock, crosses towards -z (forward) when boarded, returns when empty.
+    cols hold the REST position. moverMeshes work as for slides (OX/OY/OZ offset). Shared world: fill World::Sims.

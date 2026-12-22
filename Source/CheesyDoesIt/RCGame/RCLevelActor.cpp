@@ -103,7 +103,7 @@ void ARCLevelActor::Load(const FString& LevelId)
 		SimWorld.Finish.R = 1.5;
 	}
 
-	const FString StaticMesh = LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : TEXT("SM_Nubes_Static");
+	const FString StaticMesh = LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : TEXT("SM_Nubes_Static");
 	if (SimWorld.Cols.size() > 1 && RCAssets::MeshExists(StaticMesh)) RCAssets::AddPart(this, Root, StaticMesh, FRCFallback());
 	else
 	{
@@ -144,6 +144,7 @@ bool ARCLevelActor::ReadJson(const FString& LevelId)
 	if (!FJsonSerializer::Deserialize(Reader, Json) || !Json.IsValid()) return false;
 
 	SimWorld.Floor = Num(Json, TEXT("floor"), -7);
+	SimWorld.Drop = Num(Json, TEXT("drop"), 0);
 	if (const FObj Start = Child(Json, TEXT("start")); Start.IsValid()) SimWorld.Start = Spot(Start);
 	if (const FObj Finish = Child(Json, TEXT("goal")); Finish.IsValid())
 	{
@@ -176,6 +177,17 @@ bool ARCLevelActor::ReadJson(const FString& LevelId)
 			Mover.L = FMath::Max(Num(Item, TEXT("L"), 5), FMath::Max(0.1, FMath::Abs(Mover.Amp)));
 			Mover.Ph = Num(Item, TEXT("ph"));
 		}
+		else if (Str(Item, TEXT("kind")) == TEXT("pulley") || Str(Item, TEXT("kind")) == TEXT("balloon"))
+		{
+			const bool bPulley = Str(Item, TEXT("kind")) == TEXT("pulley");
+			Mover.Kind = bPulley ? rc::EMover::Pulley : rc::EMover::Balloon;
+			Mover.Range = Num(Item, TEXT("range"), bPulley ? 3 : 14);
+			Mover.VMax = Num(Item, TEXT("vmax"), bPulley ? 2.4 : 4.6);
+			Mover.Acc = Num(Item, TEXT("acc"), bPulley ? 4.5 : 3);
+			Mover.Wait = Num(Item, TEXT("wait"), bPulley ? 2.5 : 1.6);
+			Item->TryGetBoolField(TEXT("sack"), Mover.bSack);
+		}
+		else if (Str(Item, TEXT("kind")) == TEXT("pulleyMate")) Mover.Kind = rc::EMover::PulleyMate;
 		else
 		{
 			const FString Axis = Str(Item, TEXT("axis"));
@@ -184,6 +196,11 @@ bool ARCLevelActor::ReadJson(const FString& LevelId)
 		SimWorld.Movers.push_back(Mover);
 	}
 	const int32 MoverCount = static_cast<int32>(SimWorld.Movers.size());
+	// una polea necesita su segunda cesta justo detrás en la lista
+	for (int32 I = 0; I < MoverCount; ++I)
+	{
+		if (SimWorld.Movers[I].Kind == rc::EMover::Pulley && (I + 1 >= MoverCount || SimWorld.Movers[I + 1].Kind != rc::EMover::PulleyMate)) return false;
+	}
 	for (const FObj& Item : List(Json, TEXT("cols")))
 	{
 		rc::Collider Col;

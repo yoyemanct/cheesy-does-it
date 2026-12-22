@@ -57,6 +57,7 @@ namespace rc
 	{
 		Spawn(CP);
 		MoveWorld(0);
+		ResetReactive();
 	}
 
 	void Sim::Spawn(const Respawn& At)
@@ -73,6 +74,8 @@ namespace rc
 		Coyote = 0;
 		Air = 0;
 		Grace = 1.2;
+		bPressed = true;
+		bNeedRelease = true;
 	}
 
 	void Sim::MoveWorld(double Dt)
@@ -80,6 +83,7 @@ namespace rc
 		for (size_t I = 0; I < W->Movers.size(); ++I)
 		{
 			Mover& M = W->Movers[I];
+			if (M.Kind >= EMover::Pulley) continue; // los mueve StepReactive
 			if (M.Kind == EMover::Pendulum)
 			{
 				const double A = std::sin(T * M.W + M.Ph) * std::asin(M.Amp / M.L);
@@ -121,6 +125,132 @@ namespace rc
 		}
 	}
 
+	/* Plataformas que reaccionan a quien se sube: la polea de dos cestas y el globo.
+	   Traducción de level_gadgets.js; se prueban con Tests/parity.cpp. */
+	constexpr double PulleyBrake = 7.0;    // frenado cuando pesan igual
+	constexpr double PulleyKick = 0.06;    // cuánto cede la cesta al caer encima
+	constexpr double PulleyThrow = 1.1;    // cuánto lanza al de la otra cesta
+
+	static void ShiftColliders(World& W, int Index, double DY, double DZ, double VelY, double VelZ)
+	{
+		for (Collider& C : W.Cols)
+		{
+			if (C.Mover != Index) continue;
+			C.Y0 += DY; C.Y1 += DY; C.Bot += DY;
+			C.Z0 += DZ; C.Z1 += DZ;
+			C.VY = VelY;
+			C.VZ = VelZ;
+		}
+	}
+
+	int Sim::Riders(int MoverIndex) const
+	{
+		int Count = 0;
+		const auto Rides = [&](const Sim& S)
+		{
+			return S.State == EState::Play && S.bGround && S.On >= 0 && W->Cols[S.On].Mover == MoverIndex;
+		};
+		if (W->Sims.empty()) return Rides(*this) ? 1 : 0;
+		for (const Sim* S : W->Sims) Count += Rides(*S) ? 1 : 0;
+		return Count;
+	}
+
+	void Sim::ResetReactive()
+	{
+		for (int I = 0; I < static_cast<int>(W->Movers.size()); ++I)
+		{
+			Mover& M = W->Movers[I];
+			if (M.Kind == EMover::Pulley)
+			{
+				ShiftColliders(*W, I, -M.Pos, 0, 0, 0);
+				ShiftColliders(*W, I + 1, M.Pos, 0, 0, 0);
+				W->Movers[I + 1].OY = 0;
+			}
+			else if (M.Kind == EMover::Balloon) ShiftColliders(*W, I, 0, M.Pos, 0, 0);
+			else continue;
+			M.Pos = M.Vel = M.Empty = M.OY = M.OZ = 0;
+			M.bSackDown = false;
+			M.Dir = 0;
+		}
+	}
+
+	void Sim::StepReactive(double Dt)
+	{
+		for (int I = 0; I < static_cast<int>(W->Movers.size()); ++I)
+		{
+			Mover& M = W->Movers[I];
+			if (M.Kind == EMover::Pulley)
+			{
+				const int A = Riders(I), B = Riders(I + 1);
+				// el saco cae en B cuando alguien sube a A; si A queda vacía un rato, todo vuelve a su sitio
+				if (M.bSack)
+				{
+					if (A > 0) { M.bSackDown = true; M.Empty = 0; }
+					else if (M.bSackDown && (M.Empty += Dt) > M.Wait) M.bSackDown = false;
+				}
+				const bool bSackOnB = M.bSack && M.bSackDown;
+				int Weight = B + (bSackOnB ? 1 : 0) - A;
+				if (A == 0 && B == 0 && !bSackOnB) Weight = M.Pos > 0 ? -1 : 0;
+				if (Weight != 0) M.Vel = std::max(-M.VMax, std::min(M.VMax, M.Vel + Weight * M.Acc * Dt));
+				else
+				{
+					const double Brake = PulleyBrake * Dt;
+					M.Vel = std::fabs(M.Vel) < Brake ? 0 : M.Vel - Sign(M.Vel) * Brake;
+				}
+				double Next = M.Pos + M.Vel * Dt;
+				if (Next < 0) { Next = 0; M.Vel = 0; }
+				if (Next > M.Range) { Next = M.Range; M.Vel = 0; }
+				const double Delta = Next - M.Pos;
+				M.Pos = Next;
+				M.OY = Next;
+				W->Movers[I + 1].OY = -Next;
+				ShiftColliders(*W, I, Delta, 0, Delta / Dt, 0);
+				ShiftColliders(*W, I + 1, -Delta, 0, -Delta / Dt, 0);
+			}
+			else if (M.Kind == EMover::Balloon)
+			{
+				if (Riders(I) > 0) { M.Empty = 0; M.Dir = 1; }
+				else if ((M.Empty += Dt) > M.Wait) M.Dir = -1;
+				const double End = M.Dir > 0 ? M.Range : 0, Left = std::fabs(End - M.Pos);
+				const double Goal = Sign(End - M.Pos) * std::min(M.VMax, std::sqrt(2 * M.Acc * Left)); // frena justo al llegar
+				M.Vel += std::max(-M.Acc * Dt, std::min(M.Acc * Dt, Goal - M.Vel));
+				double Next = M.Pos + M.Vel * Dt;
+				if (Next > M.Range || Next < 0 || Left < 0.004)
+				{
+					Next = Left < 0.004 ? End : std::max(0.0, std::min(M.Range, Next));
+					M.Vel = 0;
+				}
+				const double Delta = Next - M.Pos;
+				M.Pos = Next;
+				M.OZ = -Next;
+				ShiftColliders(*W, I, 0, -Delta, 0, -Delta / Dt);
+			}
+		}
+	}
+
+	// Al aterrizar con fuerza tu cesta cede, y quien esté quieto en la otra sale despedido.
+	void Sim::LandReactive(double Impact)
+	{
+		if (Impact < 1.5 || On < 0) return;
+		const int Index = W->Cols[On].Mover;
+		if (Index < 0) return;
+		const EMover Kind = W->Movers[Index].Kind;
+		if (Kind != EMover::Pulley && Kind != EMover::PulleyMate) return;
+		const bool bOnA = Kind == EMover::Pulley;
+		W->Movers[bOnA ? Index : Index - 1].Vel = (bOnA ? -1 : 1) * Impact * PulleyKick;
+		if (Impact <= 3.5) return;
+		const int Other = bOnA ? Index + 1 : Index - 1;
+		for (Sim* S : W->Sims)
+		{
+			if (S == this || !S->bGround || S->On < 0 || W->Cols[S->On].Mover != Other) continue;
+			S->VY = Impact * PulleyThrow;
+			S->bGround = false;
+			S->Y += 0.02;
+			S->bJumped = true;
+			S->Emit(EEvent::Launch, S->VY);
+		}
+	}
+
 	double Sim::Support(double PX, double PZ, double Limit)
 	{
 		double Best = NoSupport;
@@ -159,11 +289,69 @@ namespace rc
 		Emit(EEvent::Fall);
 	}
 
+	// Ayuda de aterrizaje, solo en Asistido: si al caer va a errar por poco una plataforma que tiene delante,
+	// empuja un poco hacia ella. Nunca tira hacia atrás ni hacia plataformas móviles. Copia de assist() en p4.js.
+	void Sim::Assist(double Dt)
+	{
+		constexpr double Reach = 1.1, Inset = 0.45, Accel = 9;
+		if (!bEasy || State != EState::Play || bDone || bGround || VY > 1.5) return;
+		double Best = 1e9, AX = 0, AZ = 0;
+		for (int I = 0; I < 21; ++I)
+		{
+			const double Ahead = 0.04 + I * 0.06, FallV = VY - Gravity * Ahead;
+			if (FallV > 0) continue;
+			const double PY = Y + VY * Ahead - Gravity * Ahead * Ahead / 2, NextY = PY + FallV * 0.06;
+			const double PX = X + VX * Ahead, PZ = Z + VZ * Ahead;
+			for (const Collider& C : W->Cols)
+			{
+				if (C.Shape == EShape::Sphere || C.bLost || C.Mover >= 0 || C.Y1 > PY + 0.03 || C.Y1 < NextY) continue;
+				double TX, TZ;
+				if (C.Shape == EShape::Box)
+				{
+					const double Width = C.X1 - C.X0, Depth = C.Z1 - C.Z0;
+					if (Width < 1 || Depth < 1) continue;
+					const double MX = std::min(Inset, Width / 2), MZ = std::min(Inset, Depth / 2);
+					TX = Clamp(PX, C.X0 + MX, C.X1 - MX);
+					TZ = Clamp(PZ, C.Z0 + MZ, C.Z1 - MZ);
+				}
+				else
+				{
+					if (C.R < 0.8) continue;
+					const double DX = PX - C.CX, DZ = PZ - C.CZ, D = Hypot(DX, DZ), R = C.R - Inset, S = D > R ? R / D : 1;
+					TX = C.CX + DX * S;
+					TZ = C.CZ + DZ * S;
+				}
+				const double D = Hypot(TX - PX, TZ - PZ);
+				if (D < 1e-3) return;
+				if (D < Reach + Inset && D < Best - 1e-6)
+				{
+					Best = D;
+					AX = (TX - PX) / Ahead;
+					AZ = (TZ - PZ) / Ahead;
+				}
+			}
+		}
+		if (Best > 1e8 || AX * VX + AZ * VZ < -1e-6) return;
+		const double S = std::min(1.0, Accel * Dt / Hypot(AX, AZ));
+		VX += AX * S;
+		VZ += AZ * S;
+	}
+
 	void Sim::Step(double Dt, Input In)
 	{
+		// Tras una caída de lado se vuelve solo a los .95 s, o desde .3 s con una pulsación nueva.
+		const bool bPress = In.bJump || std::fabs(In.Steer) > 0.5 || In.bGo || In.bBrake;
+		if (State == EState::Fall && ((bPress && !bPressed && StT >= 0.3) || StT >= 0.95)) StT = 1.71;
+		bPressed = bPress;
+		if (bNeedRelease)
+		{
+			if (In.bJump) In.bJump = false;
+			else bNeedRelease = false;
+		}
 		StepDt = Dt;
 		T += Dt;
 		MoveWorld(Dt);
+		StepReactive(Dt);
 		if (!bStarted && (In.bGo || In.bBrake || In.Steer != 0 || In.bJump || In.Bal != 0)) bStarted = true;
 		if (bStarted && !bDone) Time += Dt;
 		const double SX = std::sin(Yaw), SZ = -std::cos(Yaw), RX = -SZ, RZ = SX;
@@ -285,6 +473,7 @@ namespace rc
 			Z += (VZ + (Carry ? Carry->VZ : 0)) * Dt;
 			if (Carry && Carry->VY != 0) Y += Carry->VY * Dt;
 		}
+		Assist(Dt);
 		Walls();
 
 		// apoyo
@@ -338,6 +527,7 @@ namespace rc
 					if (Imp > 12.5) DPhi += (Phi < 0 ? -1 : 1) * (Imp - 12) * 0.8;
 				}
 				if (Imp > 1.5) Emit(EEvent::Land, Imp);
+				LandReactive(Imp);
 				if (On >= 0 && W->Cols[On].bLost && bPlay) Emit(EEvent::Lost);
 			}
 		}
@@ -346,7 +536,7 @@ namespace rc
 		if (bGround || !bPlay) Spin += V * Dt / Radius;
 		else Spin += V * Dt / Radius * 0.9;
 		if (bPlay && !bDone) Triggers();
-		if (State != EState::Void && Y < W->Floor)
+		if (State != EState::Void && Y < (W->Drop > 0 ? std::max(W->Floor, CP.Y - W->Drop) : W->Floor))
 		{
 			Emit(EEvent::Void);
 			if (bPlay && !bDone) ++Falls;

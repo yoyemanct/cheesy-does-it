@@ -31,7 +31,11 @@
 // ---------- nombres ----------
 namespace RCNames
 {
-	const TCHAR* LevelId(int32 Index) { return Index == 1 ? TEXT("cocina") : TEXT("nubes"); }
+	const TCHAR* LevelId(int32 Index)
+	{
+		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris")};
+		return Ids[FMath::Clamp(Index, 0, LevelCount - 1)];
+	}
 
 	const TCHAR* WheelId(int32 Index)
 	{
@@ -47,11 +51,13 @@ namespace RCNames
 
 	FText LevelName(int32 Index)
 	{
+		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParis", "París sobre los tejados");
 		return Index == 1 ? NSLOCTEXT("CheesyDoesIt", "LevelKitchen", "La cocina") : NSLOCTEXT("CheesyDoesIt", "LevelClouds", "Sobre las nubes");
 	}
 
 	FText LevelHint(int32 Index)
 	{
+		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParisHint", "Dos cestas, un globo y un gato");
 		return Index == 1 ? NSLOCTEXT("CheesyDoesIt", "LevelKitchenHint", "Libros, ollas y una torta") : NSLOCTEXT("CheesyDoesIt", "LevelCloudsHint", "Tablones, saltos y péndulos");
 	}
 
@@ -581,7 +587,7 @@ void ARCGameMode::ScriptStart()
 		Script.Reset();
 		return;
 	}
-	Save->LevelIndex = Script->Level == "cocina" ? 1 : 0;
+	Save->LevelIndex = Script->Level == "paris" ? 2 : Script->Level == "cocina" ? 1 : 0;
 	Save->WheelIndex = static_cast<int32>(Script->Wheel);
 	Save->bEasy = Script->bEasy;
 	FMath::RandInit(Script->Seed); // solo afecta a partículas: la física no usa azar

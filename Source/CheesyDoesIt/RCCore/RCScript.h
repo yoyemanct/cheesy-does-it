@@ -11,6 +11,7 @@
 // Piloto (órdenes en fila, cada una espera a la anterior; las entradas por tiempo mandan sobre él):
 //   ir x z v              rodar hacia el punto sin pasar de v m/s
 //   salto x z v c         llegar al punto cargando y soltar ahí con carga c; termina al aterrizar
+//   brinco c              cargar c quieto en el sitio y saltar; termina al aterrizar (cestas de la polea)
 //   parar                 frenar hasta quedar quieto
 //   mirar yaw             girar en el sitio
 //   esperar m a b s       quieto hasta que la pieza móvil m esté entre a y b (m en su eje, o ángulo del péndulo)
@@ -46,7 +47,7 @@ namespace rc
 	private:
 		enum class EKey { Go, Brake, Jump, Steer, Bal };
 		struct Timed { double T0 = 0, T1 = 0, Value = 0; EKey Key = EKey::Go; };
-		enum class EOrder { Go, Jump, Stop, Look, Wait };
+		enum class EOrder { Go, Jump, Stop, Look, Wait, Hop };
 		struct Order { EOrder Kind = EOrder::Go; double A = 0, B = 0, C = 0, D = 0; int Line = 0; };
 		std::vector<Timed> Keys;
 		std::vector<Order> Orders;

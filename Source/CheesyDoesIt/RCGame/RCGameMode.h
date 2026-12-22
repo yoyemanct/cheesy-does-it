@@ -19,7 +19,7 @@ enum class ERCMode : uint8 { Menu, Play, Pause, End };
 // Identificadores internos (archivos y mallas) y textos visibles, por índice
 namespace RCNames
 {
-	constexpr int32 LevelCount = 2, WheelCount = 4, MouseCount = 3;
+	constexpr int32 LevelCount = 3, WheelCount = 4, MouseCount = 3;
 	const TCHAR* LevelId(int32 Index);
 	const TCHAR* WheelId(int32 Index);
 	const TCHAR* MouseId(int32 Index);

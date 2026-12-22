@@ -1,0 +1,116 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameModeBase.h"
+#include "RCCore/RCSim.h"
+#include "RCGame/RCAudioSubsystem.h"
+#include "RCGameMode.generated.h"
+
+class ARCBurst;
+class ARCEnvironment;
+class ARCLevelActor;
+class ARCPawn;
+class SRCRoot;
+class URCSaveGame;
+
+enum class ERCMode : uint8 { Menu, Play, Pause, End };
+
+// Identificadores internos (archivos y mallas) y textos visibles, por índice
+namespace RCNames
+{
+	constexpr int32 LevelCount = 2, WheelCount = 4, MouseCount = 3;
+	const TCHAR* LevelId(int32 Index);
+	const TCHAR* WheelId(int32 Index);
+	const TCHAR* MouseId(int32 Index);
+	FText LevelName(int32 Index);
+	FText LevelHint(int32 Index);
+	FText WheelName(int32 Index);
+	FText WheelHint(int32 Index);
+	FText MouseName(int32 Index);
+	FText Time(double Seconds);
+}
+
+// Gancho para sonidos, efectos o Blueprint. Strength: fuerza en m/s, o carga del salto de 0 a 1. Location en cm.
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FRCGameEventSignature, ERCSound, Event, float, Strength, FVector, Location);
+
+// Lleva la partida: avanza la física a paso fijo, reparte los eventos y cambia entre menú, juego, pausa y final.
+UCLASS()
+class ARCGameMode : public AGameModeBase
+{
+	GENERATED_BODY()
+
+public:
+	ARCGameMode();
+	virtual void Tick(float DeltaSeconds) override;
+
+	UPROPERTY(BlueprintAssignable) FRCGameEventSignature OnGameEvent;
+
+	// --- acciones ---
+	void StartRun();
+	void Restart();
+	void Retry();
+	void PauseRun();
+	void Resume();
+	void ToMenu();
+	void NextLevel();
+	void Quit();
+	void ChooseLevel(int32 Index);
+	void ChooseWheel(int32 Index);
+	void ChooseMouse(int32 Index);
+	void ChooseEasy(bool bEasy);
+	void ChangeVolume(int32 Which, int32 Steps); // 0 general, 1 música, 2 efectos; pasos de 10 %
+	void TurnMenuCamera(double Amount);
+
+	// --- lo que lee la interfaz ---
+	ERCMode GetMode() const { return Mode; }
+	const URCSaveGame* GetSave() const { return Save; }
+	const rc::Sim* GetSim() const { return Sim.Get(); }
+	int32 BitsTaken() const;
+	int32 BitsTotal() const;
+	double BestTime(int32 LevelIndex) const; // negativo si no hay
+	double PreviousBest() const { return OldBest; }
+	bool IsRecord() const { return bRecord; }
+	FText Message() const { return MessageText; }
+	float MessageOpacity() const { return static_cast<float>(FMath::Clamp(MessageTime * 4.0, 0.0, 1.0)); }
+	float FadeOpacity() const { return Fade; }
+	// Centro del anillo de carga como fracción de la pantalla; falso si no toca dibujarlo
+	bool ChargeRing(FVector2D& OutFraction, float& OutCharge) const;
+
+protected:
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
+private:
+	bool Prepare();
+	void LoadLevel();
+	void BuildRig();
+	void NewRun();
+	void MouseHome();
+	void SetMode(ERCMode NewMode);
+	void HandleEvents();
+	void Notify(ERCSound Event, double Strength, const FVector& Location);
+	void Say(const FText& Text, double Seconds);
+	void Finish();
+	void SaveNow();
+	FString BestKey(int32 LevelIndex) const;
+	void OnAppActive(bool bActive);
+
+	UPROPERTY() TObjectPtr<ARCLevelActor> LevelActor;
+	UPROPERTY() TObjectPtr<ARCEnvironment> Environment;
+	UPROPERTY() TObjectPtr<ARCBurst> Burst;
+	UPROPERTY() TObjectPtr<ARCPawn> Pawn;
+	UPROPERTY() TObjectPtr<URCSaveGame> Save;
+	// Referencias duras para que el empaquetado incluya las formas básicas del motor
+	UPROPERTY() TArray<TObjectPtr<UObject>> CookReferences;
+
+	TUniquePtr<rc::Sim> Sim;
+	TSharedPtr<SRCRoot> Interface;
+	FDelegateHandle AppActiveHandle;
+	ERCMode Mode = ERCMode::Menu;
+	bool bReady = false;
+	double Clock = 0, Accumulator = 0, ConfettiTime = 0, FinishIn = -1;
+	FText MessageText;
+	double MessageTime = 0;
+	float Fade = 0.f, FadeTarget = 0.f;
+	bool bRecord = false;
+	double OldBest = -1;
+};

@@ -1,0 +1,85 @@
+#include "RCGame/RCEnvironment.h"
+
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/PostProcessComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/VolumetricCloudComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "RCGame/RCAssets.h"
+#include "UObject/ConstructorHelpers.h"
+
+ARCEnvironment::ARCEnvironment()
+{
+	PrimaryActorTick.bCanEverTick = false;
+
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	Root->SetMobility(EComponentMobility::Movable);
+	RootComponent = Root;
+
+	Sun = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("Sun"));
+	Sun->SetupAttachment(Root);
+	Sun->SetMobility(EComponentMobility::Movable);
+	Sun->bAtmosphereSunLight = true;
+
+	// El "suelo" del planeta queda 3 km abajo: así la capa de nubes pasa por debajo del juego.
+	Atmosphere = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("Atmosphere"));
+	Atmosphere->SetupAttachment(Root);
+	Atmosphere->TransformMode = ESkyAtmosphereTransformMode::PlanetTopAtComponentTransform;
+	Atmosphere->SetRelativeLocation(FVector(0, 0, -300000));
+
+	Clouds = CreateDefaultSubobject<UVolumetricCloudComponent>(TEXT("Clouds"));
+	Clouds->SetupAttachment(Root);
+	Clouds->LayerBottomAltitude = 1.6f;
+	Clouds->LayerHeight = 1.3f; // km: el techo queda unos 100 m bajo la pista
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> CloudMaterial(TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"));
+	if (CloudMaterial.Succeeded()) Clouds->Material = CloudMaterial.Object;
+
+	SkyLight = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyLight"));
+	SkyLight->SetupAttachment(Root);
+	SkyLight->SetMobility(EComponentMobility::Movable);
+	SkyLight->bRealTimeCapture = true;
+
+	Fog = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("Fog"));
+	Fog->SetupAttachment(Root);
+
+	Post = CreateDefaultSubobject<UPostProcessComponent>(TEXT("Post"));
+	Post->SetupAttachment(Root);
+	Post->bUnbound = true;
+	FPostProcessSettings& S = Post->Settings;
+	S.bOverride_BloomIntensity = true;
+	S.BloomIntensity = 0.5f;
+	S.bOverride_VignetteIntensity = true;
+	S.VignetteIntensity = 0.3f;
+	S.bOverride_MotionBlurAmount = true;
+	S.MotionBlurAmount = 0.f;
+	S.bOverride_AutoExposureSpeedUp = true;
+	S.AutoExposureSpeedUp = 8.f;
+	S.bOverride_AutoExposureSpeedDown = true;
+	S.AutoExposureSpeedDown = 8.f;
+}
+
+void ARCEnvironment::Apply(bool bKitchen)
+{
+	// Dirección hacia el sol, en los ejes del prototipo
+	const FVector ToSun = (bKitchen ? RCConv::Position(0.55, 0.95, -0.42) : RCConv::Position(-0.62, 0.5, 0.36)).GetSafeNormal();
+	Sun->SetWorldRotation((-ToSun).Rotation());
+	Sun->SetIntensity(bKitchen ? 6.f : 8.f);
+	Sun->SetLightColor(bKitchen ? FLinearColor(1.f, 0.86f, 0.65f) : FLinearColor(1.f, 0.8f, 0.6f));
+	SkyLight->SetIntensity(bKitchen ? 1.6f : 1.1f);
+	Clouds->SetVisibility(!bKitchen);
+
+	Fog->SetWorldLocation(FVector(0, 0, bKitchen ? -1400 : -1600));
+	Fog->SetFogDensity(bKitchen ? 0.004f : 0.12f);
+	Fog->SetFogHeightFalloff(bKitchen ? 0.2f : 1.6f);
+	Fog->SetStartDistance(bKitchen ? 6000.f : 1500.f);
+	Fog->SetFogInscatteringColor(bKitchen ? FLinearColor(0.35f, 0.27f, 0.16f) : FLinearColor(0.45f, 0.4f, 0.42f));
+
+	FPostProcessSettings& S = Post->Settings;
+	S.bOverride_AutoExposureBias = true;
+	S.AutoExposureBias = bKitchen ? 0.4f : 0.2f;
+	S.bOverride_ColorSaturation = true;
+	S.ColorSaturation = FVector4(1.08, 1.08, 1.08, 1.0);
+}

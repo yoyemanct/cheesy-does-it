@@ -1,0 +1,533 @@
+#include "RCGame/RCGameMode.h"
+
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "RCGame/RCAssets.h"
+#include "RCGame/RCBurst.h"
+#include "RCGame/RCEnvironment.h"
+#include "RCGame/RCLevelActor.h"
+#include "RCGame/RCPawn.h"
+#include "RCGame/RCSaveGame.h"
+#include "RCUI/SRCRoot.h"
+#include "CheesyDoesIt.h"
+#include "UObject/ConstructorHelpers.h"
+
+static const TCHAR* const RCSaveSlot = TEXT("CheesyDoesIt");
+
+// ---------- nombres ----------
+namespace RCNames
+{
+	const TCHAR* LevelId(int32 Index) { return Index == 1 ? TEXT("cocina") : TEXT("nubes"); }
+
+	const TCHAR* WheelId(int32 Index)
+	{
+		static const TCHAR* const Ids[] = {TEXT("queso"), TEXT("chapa"), TEXT("ficha"), TEXT("dona")};
+		return Ids[FMath::Clamp(Index, 0, WheelCount - 1)];
+	}
+
+	const TCHAR* MouseId(int32 Index)
+	{
+		static const TCHAR* const Ids[] = {TEXT("blanco"), TEXT("canela"), TEXT("gris")};
+		return Ids[FMath::Clamp(Index, 0, MouseCount - 1)];
+	}
+
+	FText LevelName(int32 Index)
+	{
+		return Index == 1 ? NSLOCTEXT("CheesyDoesIt", "LevelKitchen", "La cocina") : NSLOCTEXT("CheesyDoesIt", "LevelClouds", "Sobre las nubes");
+	}
+
+	FText LevelHint(int32 Index)
+	{
+		return Index == 1 ? NSLOCTEXT("CheesyDoesIt", "LevelKitchenHint", "Libros, ollas y una torta") : NSLOCTEXT("CheesyDoesIt", "LevelCloudsHint", "Tablones, saltos y péndulos");
+	}
+
+	FText WheelName(int32 Index)
+	{
+		switch (Index)
+		{
+		case 1: return NSLOCTEXT("CheesyDoesIt", "WheelCap", "Chapa");
+		case 2: return NSLOCTEXT("CheesyDoesIt", "WheelChip", "Ficha");
+		case 3: return NSLOCTEXT("CheesyDoesIt", "WheelDonut", "Dona");
+		default: return NSLOCTEXT("CheesyDoesIt", "WheelCheese", "Queso");
+		}
+	}
+
+	FText WheelHint(int32 Index)
+	{
+		switch (Index)
+		{
+		case 1: return NSLOCTEXT("CheesyDoesIt", "WheelCapHint", "Rápida y nerviosa");
+		case 2: return NSLOCTEXT("CheesyDoesIt", "WheelChipHint", "Salta más alto");
+		case 3: return NSLOCTEXT("CheesyDoesIt", "WheelDonutHint", "Lenta y estable");
+		default: return NSLOCTEXT("CheesyDoesIt", "WheelCheeseHint", "Equilibrada");
+		}
+	}
+
+	FText MouseName(int32 Index)
+	{
+		switch (Index)
+		{
+		case 1: return NSLOCTEXT("CheesyDoesIt", "MouseCinnamon", "Canela");
+		case 2: return NSLOCTEXT("CheesyDoesIt", "MouseSmoke", "Humo");
+		default: return NSLOCTEXT("CheesyDoesIt", "MouseCrumb", "Miga");
+		}
+	}
+
+	FText Time(double Seconds)
+	{
+		const int32 Cents = FMath::FloorToInt32(FMath::Max(0.0, Seconds) * 100 + 1e-6);
+		return FText::FromString(FString::Printf(TEXT("%d:%02d.%02d"), Cents / 6000, Cents / 100 % 60, Cents % 100));
+	}
+}
+
+// ---------- arranque ----------
+ARCGameMode::ARCGameMode()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	DefaultPawnClass = ARCPawn::StaticClass();
+
+	static ConstructorHelpers::FObjectFinder<UObject> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UObject> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UObject> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	static ConstructorHelpers::FObjectFinder<UObject> Material(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	CookReferences = {Cube.Object, Sphere.Object, Cylinder.Object, Material.Object};
+}
+
+bool ARCGameMode::Prepare()
+{
+	UWorld* World = GetWorld();
+	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	Pawn = PC ? Cast<ARCPawn>(PC->GetPawn()) : nullptr;
+	if (!Pawn || !World->GetGameViewport()) return false;
+
+	Save = Cast<URCSaveGame>(UGameplayStatics::LoadGameFromSlot(RCSaveSlot, 0));
+	if (!Save) Save = Cast<URCSaveGame>(UGameplayStatics::CreateSaveGameObject(URCSaveGame::StaticClass()));
+	Save->LevelIndex = FMath::Clamp(Save->LevelIndex, 0, RCNames::LevelCount - 1);
+	Save->WheelIndex = FMath::Clamp(Save->WheelIndex, 0, RCNames::WheelCount - 1);
+	Save->MouseIndex = FMath::Clamp(Save->MouseIndex, 0, RCNames::MouseCount - 1);
+
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	LevelActor = World->SpawnActor<ARCLevelActor>(ARCLevelActor::StaticClass(), FTransform::Identity, Spawn);
+	Environment = World->SpawnActor<ARCEnvironment>(ARCEnvironment::StaticClass(), FTransform::Identity, Spawn);
+	Burst = World->SpawnActor<ARCBurst>(ARCBurst::StaticClass(), FTransform::Identity, Spawn);
+	if (!LevelActor || !Environment || !Burst)
+	{
+		UE_LOG(LogCheesyDoesIt, Error, TEXT("No se pudieron crear los actores del juego."));
+		return false;
+	}
+	// los cuadros van en el Tick de este modo de juego, después de leer los controles
+	AddTickPrerequisiteActor(PC);
+
+	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->SetVolumes(Save->MasterVolume, Save->MusicVolume, Save->SfxVolume);
+	LoadLevel();
+	BuildRig();
+	NewRun();
+
+	SAssignNew(Interface, SRCRoot).Game(this);
+	World->GetGameViewport()->AddViewportWidgetContent(Interface.ToSharedRef(), 10);
+	AppActiveHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &ARCGameMode::OnAppActive);
+	bReady = true;
+	SetMode(ERCMode::Menu);
+	return true;
+}
+
+void ARCGameMode::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (AppActiveHandle.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(AppActiveHandle);
+	}
+	if (Interface.IsValid())
+	{
+		if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr) Viewport->RemoveViewportWidgetContent(Interface.ToSharedRef());
+		Interface.Reset();
+	}
+	Sim.Reset();
+	Super::EndPlay(Reason);
+}
+
+void ARCGameMode::OnAppActive(bool bActive)
+{
+	if (!bActive) PauseRun();
+}
+
+// ---------- partida ----------
+void ARCGameMode::LoadLevel()
+{
+	Sim.Reset(); // apunta al mundo del nivel que se va a borrar
+	LevelActor->Load(RCNames::LevelId(Save->LevelIndex));
+	Environment->Apply(Save->LevelIndex == 1);
+	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->SetMusic(RCNames::LevelId(Save->LevelIndex));
+}
+
+void ARCGameMode::BuildRig()
+{
+	Pawn->BuildRig(static_cast<rc::EWheel>(Save->WheelIndex), RCNames::WheelId(Save->WheelIndex), RCNames::MouseId(Save->MouseIndex));
+}
+
+void ARCGameMode::MouseHome()
+{
+	Pawn->Rig.Reset();
+}
+
+void ARCGameMode::NewRun()
+{
+	for (rc::Bit& Bit : LevelActor->SimWorld.Bits) Bit.bGot = false;
+	Sim = MakeUnique<rc::Sim>(LevelActor->SimWorld, static_cast<rc::EWheel>(Save->WheelIndex), Save->bEasy);
+	Accumulator = 0;
+	ConfettiTime = 0;
+	FinishIn = -1;
+	MessageTime = 0;
+	FadeTarget = 0.f;
+	Pawn->Follow.Reset(Sim->Yaw);
+	MouseHome();
+}
+
+void ARCGameMode::SetMode(ERCMode NewMode)
+{
+	Mode = NewMode;
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!PC) return;
+	if (Mode == ERCMode::Play)
+	{
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->SetShowMouseCursor(false);
+	}
+	else if (Interface.IsValid())
+	{
+		FInputModeUIOnly Input;
+		Input.SetWidgetToFocus(Interface);
+		Input.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		PC->SetInputMode(Input);
+		PC->SetShowMouseCursor(true);
+		Interface->FocusFirst(Mode);
+	}
+}
+
+void ARCGameMode::StartRun()
+{
+	Restart();
+	SetMode(ERCMode::Play);
+}
+
+void ARCGameMode::Restart()
+{
+	NewRun();
+	Say(NSLOCTEXT("CheesyDoesIt", "Go", "¡A rodar!"), 1.3);
+}
+
+void ARCGameMode::Retry()
+{
+	if (Mode != ERCMode::Play || !Sim || Sim->bDone) return;
+	if (Sim->State == rc::EState::Play && !Sim->bGround && Sim->Y < Sim->CP.Y - 1) ++Sim->Falls;
+	Sim->Spawn(rc::Respawn(Sim->CP));
+	FadeTarget = 0.f;
+	MouseHome();
+	Pawn->Follow.Reset(Sim->Yaw);
+}
+
+void ARCGameMode::PauseRun()
+{
+	if (bReady && Mode == ERCMode::Play) SetMode(ERCMode::Pause);
+}
+
+void ARCGameMode::Resume()
+{
+	if (Mode == ERCMode::Pause) SetMode(ERCMode::Play);
+}
+
+void ARCGameMode::ToMenu()
+{
+	NewRun();
+	SetMode(ERCMode::Menu);
+}
+
+void ARCGameMode::NextLevel()
+{
+	ChooseLevel((Save->LevelIndex + 1) % RCNames::LevelCount);
+	StartRun();
+}
+
+void ARCGameMode::Quit()
+{
+	SaveNow();
+	UKismetSystemLibrary::QuitGame(this, GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
+}
+
+void ARCGameMode::ChooseLevel(int32 Index)
+{
+	if (Index == Save->LevelIndex) return;
+	Save->LevelIndex = Index;
+	LoadLevel();
+	NewRun();
+	SaveNow();
+}
+
+void ARCGameMode::ChooseWheel(int32 Index)
+{
+	Save->WheelIndex = Index;
+	BuildRig();
+	NewRun();
+	SaveNow();
+}
+
+void ARCGameMode::ChooseMouse(int32 Index)
+{
+	Save->MouseIndex = Index;
+	BuildRig();
+	NewRun();
+	SaveNow();
+}
+
+void ARCGameMode::ChooseEasy(bool bEasy)
+{
+	Save->bEasy = bEasy;
+	NewRun();
+	SaveNow();
+}
+
+void ARCGameMode::ChangeVolume(int32 Which, int32 Steps)
+{
+	float& Volume = Which == 0 ? Save->MasterVolume : Which == 1 ? Save->MusicVolume : Save->SfxVolume;
+	Volume = FMath::Clamp(FMath::RoundToFloat(Volume * 10.f + Steps) / 10.f, 0.f, 1.f);
+	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->SetVolumes(Save->MasterVolume, Save->MusicVolume, Save->SfxVolume);
+	SaveNow();
+}
+
+void ARCGameMode::TurnMenuCamera(double Amount)
+{
+	if (Pawn && Mode == ERCMode::Menu) Pawn->Follow.Drag = rc::Clamp(Pawn->Follow.Drag + Amount, -2.6, 2.6);
+}
+
+void ARCGameMode::SaveNow()
+{
+	if (Save && !UGameplayStatics::SaveGameToSlot(Save, RCSaveSlot, 0)) UE_LOG(LogCheesyDoesIt, Warning, TEXT("No se pudo guardar la partida."));
+}
+
+FString ARCGameMode::BestKey(int32 LevelIndex) const
+{
+	return FString(RCNames::LevelId(LevelIndex)) + (Save->bEasy ? TEXT("") : TEXT(".real"));
+}
+
+double ARCGameMode::BestTime(int32 LevelIndex) const
+{
+	const double* Best = Save ? Save->BestTimes.Find(BestKey(LevelIndex)) : nullptr;
+	return Best ? *Best : -1.0;
+}
+
+int32 ARCGameMode::BitsTotal() const { return LevelActor ? static_cast<int32>(LevelActor->SimWorld.Bits.size()) : 0; }
+
+int32 ARCGameMode::BitsTaken() const
+{
+	int32 Count = 0;
+	if (LevelActor)
+	{
+		for (const rc::Bit& Bit : LevelActor->SimWorld.Bits) Count += Bit.bGot ? 1 : 0;
+	}
+	return Count;
+}
+
+void ARCGameMode::Say(const FText& Text, double Seconds)
+{
+	MessageText = Text;
+	MessageTime = Seconds;
+}
+
+void ARCGameMode::Finish()
+{
+	OldBest = BestTime(Save->LevelIndex);
+	bRecord = OldBest < 0 || Sim->Time < OldBest;
+	if (bRecord)
+	{
+		Save->BestTimes.Add(BestKey(Save->LevelIndex), Sim->Time);
+		SaveNow();
+	}
+	SetMode(ERCMode::End);
+}
+
+void ARCGameMode::Notify(ERCSound Event, double Strength, const FVector& Location)
+{
+	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->Play(Event, static_cast<float>(Strength));
+	OnGameEvent.Broadcast(Event, static_cast<float>(Strength), Location);
+}
+
+void ARCGameMode::HandleEvents()
+{
+	const TArray<rc::Event> Events(Sim->Events.data(), static_cast<int32>(Sim->Events.size()));
+	Sim->Events.clear();
+	const rc::Sim& S = *Sim;
+	const FVector Here = RCConv::Position(S.X, S.Y, S.Z);
+	for (const rc::Event& Event : Events)
+	{
+		switch (Event.Type)
+		{
+		case rc::EEvent::Charge:
+			Notify(ERCSound::Charge, 0, Here);
+			break;
+		case rc::EEvent::Jump:
+			Notify(ERCSound::Jump, Event.Value, Here);
+			break;
+		case rc::EEvent::Land:
+		{
+			FRCBurstParams Dust;
+			Dust.Speed = 1 + Event.Value * 0.12;
+			Dust.Up = 0.9;
+			Burst->Emit(FMath::Min(16, static_cast<int32>(Event.Value * 1.6)), S.X, S.Y + 0.05, S.Z, Dust);
+			Pawn->Follow.Shake = FMath::Min(0.12, Event.Value * 0.01);
+			Notify(ERCSound::Land, Event.Value, Here);
+			break;
+		}
+		case rc::EEvent::Bump:
+			Burst->Emit(6, S.X, S.Y + 0.5, S.Z, FRCBurstParams());
+			Pawn->Follow.Shake = 0.08;
+			Notify(ERCSound::Bump, Event.Value, Here);
+			break;
+		case rc::EEvent::Fall:
+		{
+			Pawn->Rig.BeginFly(S);
+			const int32 Which = S.Falls % 3;
+			Say(Which == 0 ? NSLOCTEXT("CheesyDoesIt", "Ouch1", "¡Ay!") : Which == 1 ? NSLOCTEXT("CheesyDoesIt", "Ouch2", "¡Uy!") : NSLOCTEXT("CheesyDoesIt", "Ouch3", "¡Al suelo!"), 0.9);
+			Notify(ERCSound::Fall, 1, Here);
+			break;
+		}
+		case rc::EEvent::Thud:
+			Notify(ERCSound::Thud, Event.Value, Here);
+			break;
+		case rc::EEvent::Lost:
+			Say(NSLOCTEXT("CheesyDoesIt", "Lost", "Pulsa F (o X en el mando) para volver"), 2.6);
+			break;
+		case rc::EEvent::Void:
+			FadeTarget = 1.f;
+			Notify(ERCSound::Void, 1, Here);
+			break;
+		case rc::EEvent::Respawn:
+		case rc::EEvent::GetUp:
+			FadeTarget = 0.f;
+			MouseHome();
+			if (Event.Type == rc::EEvent::Respawn) Pawn->Follow.Reset(S.Yaw);
+			break;
+		case rc::EEvent::Bit:
+		{
+			const rc::Bit& Bit = LevelActor->SimWorld.Bits[static_cast<size_t>(Event.Value)];
+			FRCBurstParams Gold;
+			Gold.Color = 1;
+			Gold.Speed = 1.8;
+			Gold.Up = 2.4;
+			Gold.Gravity = 7;
+			Gold.Size = 0.05;
+			Burst->Emit(12, Bit.X, Bit.Y, Bit.Z, Gold);
+			Notify(ERCSound::Bit, 1, RCConv::Position(Bit.X, Bit.Y, Bit.Z));
+			break;
+		}
+		case rc::EEvent::Check:
+			if (S.bStarted) Say(NSLOCTEXT("CheesyDoesIt", "Checkpoint", "Punto de control"), 1.1);
+			Notify(ERCSound::Check, 1, Here);
+			break;
+		case rc::EEvent::Goal:
+			ConfettiTime = 2.2;
+			FinishIn = 2.3;
+			Say(NSLOCTEXT("CheesyDoesIt", "GoalReached", "¡Meta!"), 1.8);
+			Notify(ERCSound::Goal, 1, Here);
+			break;
+		}
+	}
+}
+
+void ARCGameMode::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!bReady && !Prepare()) return;
+	if (!Sim || !IsValid(Pawn)) return;
+
+	double Dt = FMath::Min(static_cast<double>(DeltaSeconds), 0.05);
+	Clock += Dt;
+	if (Mode == ERCMode::Play || Mode == ERCMode::End)
+	{
+		const rc::Input In = Mode == ERCMode::Play && !Sim->bDone ? Pawn->ReadInput() : rc::Input();
+		Accumulator += Dt;
+		while (Accumulator >= rc::FixedDt)
+		{
+			Sim->Step(rc::FixedDt, In);
+			Accumulator -= rc::FixedDt;
+		}
+		HandleEvents();
+		const double Speed = FMath::Abs(Sim->V);
+		if (Sim->bGround && Speed > 3 && Sim->State == rc::EState::Play && FMath::FRand() < Dt * Speed * 2.2)
+		{
+			FRCBurstParams Dust;
+			Dust.Speed = 0.5;
+			Dust.Up = 0.7;
+			Dust.Size = 0.05;
+			Burst->Emit(1, Sim->X, Sim->Y + 0.04, Sim->Z, Dust);
+		}
+	}
+	else if (Mode == ERCMode::Menu)
+	{
+		Sim->T += Dt;
+		Sim->MoveWorld(Dt);
+		Sim->Phi = FMath::Sin(Clock * 1.3) * 0.05;
+		Sim->Yaw = -0.12 + FMath::Sin(Clock * 0.5) * 0.1;
+	}
+	else Dt = 0;
+
+	if (ConfettiTime > 0 && Dt > 0)
+	{
+		ConfettiTime -= Dt;
+		if (FMath::FRand() < 0.6f)
+		{
+			const rc::Goal& Goal = LevelActor->SimWorld.Finish;
+			FRCBurstParams Paper;
+			Paper.Color = 2 + FMath::RandRange(0, 4);
+			Paper.Speed = 1.6;
+			Paper.Up = 2;
+			Paper.Gravity = 4;
+			Paper.Life = 1.8;
+			Burst->Emit(3, Goal.X + FMath::FRandRange(-1.5, 1.5), Goal.Y + 3.4, Goal.Z, Paper);
+		}
+	}
+
+	Pawn->UpdateRig(*Sim, Dt, Clock);
+	if (Pawn->Rig.Frame.bMouseHit)
+	{
+		const rc::Vec3& At = Pawn->Rig.Frame.MousePos;
+		Burst->Emit(5, At.X, At.Y + 0.05, At.Z, FRCBurstParams());
+		Notify(ERCSound::Thud, 0.5, RCConv::Position(At));
+	}
+	Burst->Update(Dt);
+	LevelActor->UpdateVisuals(Clock);
+	Pawn->UpdateCamera(*Sim, Mode == ERCMode::Menu, Dt, Clock, ConfettiTime, Interface.IsValid() ? Interface->MenuFraction() : 0.0);
+
+	MessageTime = FMath::Max(0.0, MessageTime - Dt);
+	Fade = FMath::FInterpConstantTo(Fade, FadeTarget, static_cast<float>(Dt), 3.6f);
+	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>())
+	{
+		Audio->UpdateRoll(Mode == ERCMode::Play && Sim->bGround ? static_cast<float>(FMath::Abs(Sim->V)) : 0.f);
+	}
+	if (FinishIn > 0 && Mode == ERCMode::Play)
+	{
+		FinishIn -= Dt;
+		if (FinishIn <= 0) Finish();
+	}
+}
+
+bool ARCGameMode::ChargeRing(FVector2D& OutFraction, float& OutCharge) const
+{
+	if (Mode != ERCMode::Play || !Sim || !Sim->bCharging || !Pawn) return false;
+	const APlayerController* PC = Cast<APlayerController>(Pawn->GetController());
+	if (!PC) return false;
+	const double Yaw = Pawn->Follow.Yaw;
+	FVector2D Screen;
+	int32 Width = 0, Height = 0;
+	PC->GetViewportSize(Width, Height);
+	if (Width <= 0 || Height <= 0 || !PC->ProjectWorldLocationToScreen(RCConv::Position(Sim->X + FMath::Cos(Yaw) * 0.95, Sim->Y + 1.5, Sim->Z + FMath::Sin(Yaw) * 0.95), Screen)) return false;
+	OutFraction = FVector2D(Screen.X / Width, Screen.Y / Height);
+	OutCharge = static_cast<float>(Sim->Charge);
+	return true;
+}

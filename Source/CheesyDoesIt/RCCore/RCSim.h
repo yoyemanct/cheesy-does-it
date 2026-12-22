@@ -1,0 +1,133 @@
+// Física de Cheesy Does It. Traducción literal de la clase Sim del prototipo (p4.js).
+// C++ puro, sin nada de Unreal: se compila y se prueba fuera del motor (ver Tests/).
+// Metros, ejes originales: X a la derecha, Y arriba, el avance es -Z.
+#pragma once
+
+#include <string>
+#include <vector>
+
+namespace rc
+{
+	constexpr double Radius = 0.55;      // radio de la rueda
+	constexpr double Gravity = 17.0;
+	constexpr double StepHeight = 0.3;   // canto más alto que sube rodando
+	constexpr double FixedDt = 1.0 / 120.0;
+	constexpr double NoSupport = -1e9;
+
+	double Clamp(double X, double A, double B);
+	double Lerp(double A, double B, double T);
+	double Damp(double A, double B, double K, double Dt);
+	double Sign(double X);               // Math.sign: 0 si X es 0
+	double Hypot(double A, double B);    // mismo algoritmo que Math.hypot de V8
+
+	struct WheelStats
+	{
+		double V, A, Stab, Jump;
+	};
+	enum class EWheel { Queso, Chapa, Ficha, Dona };
+	const WheelStats& GetWheel(EWheel Wheel);
+
+	enum class EShape { Box, Cylinder, Sphere };
+
+	struct Collider
+	{
+		EShape Shape = EShape::Box;
+		double X0 = 0, X1 = 0, Z0 = 0, Z1 = 0;   // caja
+		double Y0 = 0, Y1 = 0, Bot = 0;          // altura en Z1 y en Z0 (rampa), y fondo
+		double CX = 0, CY = 0, CZ = 0, R = 0;    // cilindro y esfera
+		bool bLost = false;
+		int Mover = -1;
+		double VX = 0, VY = 0, VZ = 0;
+	};
+
+	enum class EMover { Slide, Pendulum };
+
+	struct Mover
+	{
+		EMover Kind = EMover::Slide;
+		int Axis = 0;                            // 0 x, 1 y, 2 z
+		double Amp = 0, W = 0;
+		double X = 0, Y = 0, Z = 0, L = 1, Ph = 0; // pivote, solo péndulo
+		// estado
+		double OX = 0, OY = 0, OZ = 0;           // desplazamiento actual
+		double Angle = 0;                        // péndulo: giro en Z
+	};
+
+	struct Bit { double X = 0, Y = 0, Z = 0; bool bGot = false; };
+	struct Respawn { double X = 0, Y = 0, Z = 0, Yaw = 0, R = 3.2; };
+	struct Goal { bool bValid = false; double X = 0, Y = 0, Z = 0, R = 0; };
+
+	struct World
+	{
+		std::vector<Collider> Cols;
+		std::vector<Mover> Movers;
+		std::vector<Bit> Bits;
+		std::vector<Respawn> Checks;
+		Goal Finish;
+		Respawn Start;
+		double Floor = -7;
+	};
+
+	struct Input
+	{
+		bool bGo = false, bBrake = false, bJump = false;
+		double Steer = 0, Bal = 0;
+	};
+
+	enum class EEvent { Charge, Jump, Land, Bump, Fall, Thud, Lost, Void, Respawn, GetUp, Bit, Check, Goal };
+	struct Event
+	{
+		EEvent Type;
+		double Value = 0;  // fuerza, carga del salto, o índice de quesito / control
+	};
+
+	enum class EState { Play, Fall, Void };
+
+	class Sim
+	{
+	public:
+		Sim(World& InWorld, EWheel InWheel, bool bInEasy);
+
+		void Spawn(const Respawn& At);
+		void MoveWorld(double Dt);
+		void Fall();
+		void Step(double Dt, Input In);
+		// Altura del apoyo bajo la rueda, o NoSupport. Límite = altura máxima aceptada.
+		double Support(double PX, double PZ, double Limit);
+		double LeanLimit() const { return bEasy ? 1.02 : 0.88; }
+
+		World* W;
+		WheelStats K;
+		bool bEasy;
+		double T = 0, Time = 0;
+		bool bStarted = false, bDone = false;
+		int Falls = 0;
+		std::vector<Event> Events;
+		Respawn CP;
+		int CheckIndex = -1;
+
+		double X = 0, Y = 0, Z = 0, Yaw = 0;
+		double VX = 0, VY = 0, VZ = 0, V = 0;
+		double Phi = 0, DPhi = 0, YawR = 0;
+		bool bGround = true;
+		int On = -1;               // índice del apoyo, -1 = ninguno
+		double Charge = 0;
+		bool bCharging = false;
+		EState State = EState::Play;
+		double StT = 0, Spin = 0, Coyote = 0, Air = 0, Grace = 0;
+		bool bJumped = false;
+		double Side = 1;
+
+	private:
+		void Emit(EEvent Type, double Value = 0) { Events.push_back(Event{Type, Value}); }
+		void Walls();
+		void Push(double NX, double NZ, double P) { X += NX * P; Z += NZ * P; }
+		void Triggers();
+
+		int SupportIndex = -1;
+		bool bJumpHeld = false;
+		double VYSmooth = 0;
+		double StepDt = 0;
+		double HitUntil = -1e9;
+	};
+}

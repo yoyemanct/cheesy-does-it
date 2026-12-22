@@ -61,6 +61,7 @@ public:
 	void ChooseEasy(bool bEasy);
 	void ChangeVolume(int32 Which, int32 Steps); // 0 general, 1 música, 2 efectos; pasos de 10 %
 	void TurnMenuCamera(double Amount);
+	void ButtonSound();
 
 	// --- lo que lee la interfaz ---
 	ERCMode GetMode() const { return Mode; }
@@ -88,6 +89,8 @@ private:
 	void MouseHome();
 	void SetMode(ERCMode NewMode);
 	void HandleEvents();
+	void MouseSounds(double RealDt);
+	void UpdateAudio(double RealDt);
 	void Notify(ERCSound Event, double Strength, const FVector& Location);
 	void Say(const FText& Text, double Seconds);
 	void Finish();
@@ -114,6 +117,8 @@ private:
 	float Fade = 0.f, FadeTarget = 0.f;
 	bool bRecord = false;
 	double OldBest = -1;
+	bool bWasBack = false, bAirJump = false, bAirSqueak = false;
+	double SqueakWait = 0;
 
 #if !UE_BUILD_SHIPPING
 	// Recorrido automático para revisar imágenes y medir fps: -RCCapture=0|1 [-RCCaptureDir=carpeta]

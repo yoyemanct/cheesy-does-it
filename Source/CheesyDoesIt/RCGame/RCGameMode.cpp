@@ -160,7 +160,11 @@ bool ARCGameMode::Prepare()
 	// los cuadros van en el Tick de este modo de juego, después de leer los controles
 	AddTickPrerequisiteActor(PC);
 
-	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->SetVolumes(Save->MasterVolume, Save->MusicVolume, Save->SfxVolume);
+	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>())
+	{
+		Audio->SetVolumes(Save->MasterVolume, Save->MusicVolume, Save->SfxVolume);
+		Audio->Start();
+	}
 	LoadLevel();
 	BuildRig();
 	NewRun();
@@ -202,7 +206,6 @@ void ARCGameMode::LoadLevel()
 	Sim.Reset(); // apunta al mundo del nivel que se va a borrar
 	LevelActor->Load(RCNames::LevelId(Save->LevelIndex));
 	Environment->Apply(Save->LevelIndex == 1);
-	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->SetMusic(RCNames::LevelId(Save->LevelIndex));
 }
 
 void ARCGameMode::BuildRig()
@@ -212,6 +215,7 @@ void ARCGameMode::BuildRig()
 
 void ARCGameMode::MouseHome()
 {
+	bWasBack = bAirJump = bAirSqueak = false;
 	Pawn->Rig.Reset();
 }
 
@@ -344,6 +348,11 @@ void ARCGameMode::TurnMenuCamera(double Amount)
 	if (Pawn && Mode == ERCMode::Menu) Pawn->Follow.Drag = rc::Clamp(Pawn->Follow.Drag + Amount, -2.6, 2.6);
 }
 
+void ARCGameMode::ButtonSound()
+{
+	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->Play(ERCSound::Button);
+}
+
 void ARCGameMode::SaveNow()
 {
 #if !UE_BUILD_SHIPPING
@@ -413,6 +422,7 @@ void ARCGameMode::HandleEvents()
 			Notify(ERCSound::Charge, 0, Here);
 			break;
 		case rc::EEvent::Jump:
+			bAirJump = true;
 			Notify(ERCSound::Jump, Event.Value, Here);
 			break;
 		case rc::EEvent::Land:
@@ -479,6 +489,43 @@ void ARCGameMode::HandleEvents()
 			break;
 		}
 	}
+}
+
+// El ratón chilla al darse vuelta y al irse al vacío sin haber saltado
+void ARCGameMode::MouseSounds(double RealDt)
+{
+	SqueakWait -= RealDt;
+	if (Sim->bGround) bAirJump = bAirSqueak = false;
+	if (Mode != ERCMode::Play || Sim->State != rc::EState::Play) return;
+	const FVector Here = RCConv::Position(Sim->X, Sim->Y, Sim->Z);
+	const bool bBack = Sim->V < -0.35; // el mismo límite con el que RCRig gira al ratón
+	if (bBack != bWasBack)
+	{
+		bWasBack = bBack;
+		if (SqueakWait <= 0)
+		{
+			SqueakWait = 0.6;
+			Notify(ERCSound::Mouse, 1, Here);
+		}
+	}
+	if (!Sim->bGround && !bAirJump && !bAirSqueak && Sim->Air > 0.2 && Sim->Support(Sim->X, Sim->Z, Sim->Y) <= rc::NoSupport)
+	{
+		bAirSqueak = true;
+		Notify(ERCSound::Mouse, 1, Here);
+	}
+}
+
+void ARCGameMode::UpdateAudio(double RealDt)
+{
+	URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>();
+	if (!Audio) return;
+	FRCAudioFrame Frame;
+	Frame.bPaused = Mode == ERCMode::Pause;
+	Frame.MaxSpeed = static_cast<float>(Sim->K.V);
+	if (Mode == ERCMode::Play && Sim->bGround) Frame.Speed = static_cast<float>(FMath::Abs(Sim->V));
+	Frame.bCharging = (Mode == ERCMode::Play || Frame.bPaused) && Sim->bCharging;
+	Frame.Charge = static_cast<float>(Sim->Charge);
+	Audio->Update(Frame, static_cast<float>(RealDt));
 }
 
 #if !UE_BUILD_SHIPPING
@@ -666,6 +713,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
 			Accumulator -= rc::FixedDt;
 		}
 		HandleEvents();
+		MouseSounds(Dt);
 		const double Speed = FMath::Abs(Sim->V);
 		if (Sim->bGround && Speed > 3 && Sim->State == rc::EState::Play && FMath::FRand() < Dt * Speed * 2.2)
 		{
@@ -714,10 +762,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
 
 	MessageTime = FMath::Max(0.0, MessageTime - Dt);
 	Fade = FMath::FInterpConstantTo(Fade, FadeTarget, static_cast<float>(Dt), 3.6f);
-	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>())
-	{
-		Audio->UpdateRoll(Mode == ERCMode::Play && Sim->bGround ? static_cast<float>(FMath::Abs(Sim->V)) : 0.f);
-	}
+	UpdateAudio(DeltaSeconds);
 	if (FinishIn > 0 && Mode == ERCMode::Play)
 	{
 		FinishIn -= Dt;

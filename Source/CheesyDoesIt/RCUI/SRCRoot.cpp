@@ -70,8 +70,9 @@ TSharedRef<SWidget> SRCRoot::Button(const TAttribute<FText>& Label, TFunction<vo
 		.ButtonStyle(bMain ? &Style.Main : &Style.Option)
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
-		.OnClicked_Lambda([Action]()
+		.OnClicked_Lambda([this, Action]()
 		{
+			if (Game.IsValid()) Game->ButtonSound();
 			Action();
 			return FReply::Handled();
 		})
@@ -102,8 +103,9 @@ TSharedRef<SWidget> SRCRoot::Choice(TFunction<FText()> Label, TFunction<FText()>
 	return Focusable(SNew(SButton)
 		.ButtonStyle(&Style.Plain)
 		.ButtonColorAndOpacity_Lambda([Selected]() { return FSlateColor(Selected() ? FRCStyle::Get().Cream : FRCStyle::Get().Wax2); })
-		.OnClicked_Lambda([Action]()
+		.OnClicked_Lambda([this, Action]()
 		{
+			if (Game.IsValid()) Game->ButtonSound();
 			Action();
 			return FReply::Handled();
 		})

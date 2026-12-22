@@ -16,7 +16,7 @@ public:
 	UPROPERTY() int32 MouseIndex = 0;
 	UPROPERTY() bool bEasy = true;
 	UPROPERTY() float MasterVolume = 1.f;
-	UPROPERTY() float MusicVolume = 0.6f;
+	UPROPERTY() float MusicVolume = 1.f; // los niveles de docs/sonido.md ya la dejan en su sitio
 	UPROPERTY() float SfxVolume = 1.f;
 	// "nubes" en modo asistido, "nubes.real" en modo real
 	UPROPERTY() TMap<FString, double> BestTimes;

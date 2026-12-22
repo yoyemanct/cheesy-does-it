@@ -1,0 +1,4 @@
+# cargando se le acaba el piso: S_Carga se corta sin salto
+ir 0 -30 5
+t 2.6 4.5 saltar
+fin 5

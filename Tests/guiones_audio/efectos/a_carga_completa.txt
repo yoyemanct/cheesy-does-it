@@ -1,0 +1,3 @@
+# carga completa, sostenida un rato mas, y salto
+t 0.5 2 saltar
+fin 4

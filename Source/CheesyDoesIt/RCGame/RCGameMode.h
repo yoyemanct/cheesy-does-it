@@ -95,6 +95,7 @@ private:
 	void Say(const FText& Text, double Seconds);
 	void Finish();
 	void SaveNow();
+	FString SaveSlot() const;
 	FString BestKey(int32 LevelIndex) const;
 	void OnAppActive(bool bActive);
 
@@ -144,5 +145,9 @@ private:
 	int64 ScriptStep = 0, ScriptFrameIndex = 0;
 	double ScriptSpeed = 1, ScriptAfter = 0, ScriptSettle = 0;
 	bool bScriptPhoto = false;
+	// Prueba de la pausa: -RCPauseAt=T pausa 2 s, sigue pulsando el botón y reintenta
+	void PauseTest(double RealDt);
+	double PauseAt = -1, PauseTime = 0;
+	int32 PauseStep = 0;
 #endif
 };

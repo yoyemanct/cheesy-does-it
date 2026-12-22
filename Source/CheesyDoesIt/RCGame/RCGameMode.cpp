@@ -27,7 +27,6 @@
 #include "ShaderCompiler.h"
 #endif
 
-static const TCHAR* const RCSaveSlot = TEXT("CheesyDoesIt");
 
 // ---------- nombres ----------
 namespace RCNames
@@ -115,7 +114,7 @@ bool ARCGameMode::Prepare()
 	Pawn = PC ? Cast<ARCPawn>(PC->GetPawn()) : nullptr;
 	if (!Pawn || !World->GetGameViewport()) return false;
 
-	Save = Cast<URCSaveGame>(UGameplayStatics::LoadGameFromSlot(RCSaveSlot, 0));
+	Save = Cast<URCSaveGame>(UGameplayStatics::LoadGameFromSlot(SaveSlot(), 0));
 	if (!Save) Save = Cast<URCSaveGame>(UGameplayStatics::CreateSaveGameObject(URCSaveGame::StaticClass()));
 	Save->LevelIndex = FMath::Clamp(Save->LevelIndex, 0, RCNames::LevelCount - 1);
 	Save->WheelIndex = FMath::Clamp(Save->WheelIndex, 0, RCNames::WheelCount - 1);
@@ -144,7 +143,9 @@ bool ARCGameMode::Prepare()
 		if (!FParse::Value(FCommandLine::Get(), TEXT("RCScriptOut="), ScriptOut)) ScriptOut = FPaths::ProjectSavedDir() / TEXT("Guiones/motor");
 		CaptureDir = ScriptOut;
 		FParse::Value(FCommandLine::Get(), TEXT("RCSpeed="), ScriptSpeed);
+		FParse::Value(FCommandLine::Get(), TEXT("RCPauseAt="), PauseAt);
 	}
+	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guardado] volumenes %.1f/%.1f/%.1f"), Save->MasterVolume, Save->MusicVolume, Save->SfxVolume);
 #endif
 
 	FActorSpawnParameters Spawn;
@@ -165,6 +166,14 @@ bool ARCGameMode::Prepare()
 		Audio->SetVolumes(Save->MasterVolume, Save->MusicVolume, Save->SfxVolume);
 		Audio->Start();
 	}
+#if !UE_BUILD_SHIPPING
+	if (FParse::Param(FCommandLine::Get(), TEXT("RCVolStep")))
+	{
+		ChangeVolume(0, -1);
+		ChangeVolume(1, -3);
+		ChangeVolume(2, -2);
+	}
+#endif
 	LoadLevel();
 	BuildRig();
 	NewRun();
@@ -353,12 +362,21 @@ void ARCGameMode::ButtonSound()
 	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->Play(ERCSound::Button);
 }
 
+FString ARCGameMode::SaveSlot() const
+{
+	FString Slot = TEXT("CheesyDoesIt");
+#if !UE_BUILD_SHIPPING
+	FParse::Value(FCommandLine::Get(), TEXT("RCSaveSlot="), Slot); // para probar el guardado sin tocar la partida real
+#endif
+	return Slot;
+}
+
 void ARCGameMode::SaveNow()
 {
 #if !UE_BUILD_SHIPPING
-	if (bUnattended) return;
+	if (bUnattended && SaveSlot() == TEXT("CheesyDoesIt")) return;
 #endif
-	if (Save && !UGameplayStatics::SaveGameToSlot(Save, RCSaveSlot, 0)) UE_LOG(LogCheesyDoesIt, Warning, TEXT("No se pudo guardar la partida."));
+	if (Save && !UGameplayStatics::SaveGameToSlot(Save, SaveSlot(), 0)) UE_LOG(LogCheesyDoesIt, Warning, TEXT("No se pudo guardar la partida."));
 }
 
 FString ARCGameMode::BestKey(int32 LevelIndex) const
@@ -511,7 +529,7 @@ void ARCGameMode::MouseSounds(double RealDt)
 	if (!Sim->bGround && !bAirJump && !bAirSqueak && Sim->Air > 0.2 && Sim->Support(Sim->X, Sim->Z, Sim->Y) <= rc::NoSupport)
 	{
 		bAirSqueak = true;
-		Notify(ERCSound::Mouse, 1, Here);
+		if (SqueakWait <= 0) Notify(ERCSound::Mouse, 1, Here); // si rebotó en el borde ya chilló al girarse
 	}
 }
 
@@ -582,6 +600,22 @@ void ARCGameMode::ScriptEnd()
 	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guion] %s t=%.2f meta=%d caidas=%d quesitos=%d fps=%.1f fps1%%=%.1f cuadros=%d guardado=%d"), *Name, ScriptStep * rc::FixedDt, Sim->bDone ? 1 : 0, Sim->Falls,
 		BitsTaken(), Total > 0 ? Count / Total : 0.0, Count > 0 ? 1.0 / CaptureFrames[FMath::Min(Count - 1, Count * 99 / 100)] : 0.0, Count, bSaved ? 1 : 0);
 	Script.Reset();
+}
+
+void ARCGameMode::PauseTest(double RealDt)
+{
+	if (PauseAt < 0 || !Script || Script->Clock < PauseAt) return;
+	PauseTime += RealDt;
+	if (PauseStep == 0) { PauseStep = 1; PauseTime = 0; PauseRun(); }
+	else if (PauseStep == 1 && PauseTime > 2)
+	{
+		PauseStep = 2;
+		const FKeyEvent Enter(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0);
+		FSlateApplication::Get().ProcessKeyDownEvent(Enter);
+		FSlateApplication::Get().ProcessKeyUpEvent(Enter);
+		UE_LOG(LogCheesyDoesIt, Display, TEXT("[Pausa] tras pulsar el boton: jugando=%d"), Mode == ERCMode::Play ? 1 : 0);
+	}
+	else if (PauseStep == 2 && PauseTime > 4) { PauseStep = 3; Retry(); }
 }
 
 // Antes de los pasos de cada cuadro: empieza, fotografía y cierra los guiones
@@ -682,6 +716,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
 #if !UE_BUILD_SHIPPING
 	if (CaptureStep >= 0) CaptureTick(DeltaSeconds);
 	if (ScriptFiles.Num() > 0) ScriptFrame(DeltaSeconds);
+	PauseTest(DeltaSeconds);
 #endif
 	double Dt = FMath::Min(static_cast<double>(DeltaSeconds), 0.05);
 	Clock += Dt;

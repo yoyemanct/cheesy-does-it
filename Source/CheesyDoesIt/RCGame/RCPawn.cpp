@@ -204,7 +204,7 @@ void ARCPawn::UpdateCamera(const rc::Sim& Sim, bool bMenu, double Dt, double Tim
 		Location -= FRotationMatrix(Rotation).GetScaledAxis(EAxis::Y) * (Distance * HalfWidth * MenuPanel);
 	}
 	Camera->SetWorldLocationAndRotation(Location, Rotation);
-	const float Fill = RCLight::Get(TEXT("menu"), 0.f);
+	const float Fill = RCLight::Get(TEXT("menu"), 15.f);
 	if (MenuLight->IsVisible() != (bMenu && Fill > 0.f)) MenuLight->SetVisibility(bMenu && Fill > 0.f);
 	if (bMenu && Fill > 0.f)
 	{

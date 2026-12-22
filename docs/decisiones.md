@@ -17,3 +17,7 @@ Problema: no había forma de probar el juego sin manos. Opciones: simular teclas
 - "Sobre las nubes", ruta completa con el queso, RTX 3060, sin VSync: 1600x900, 106 fps (1 % bajo 90); 2048x1152, 95 (85). La primera ejecucion dio 75 (45); la causa de esa diferencia no esta comprobada.
 - A 960x540 solo sube a 114 fps: ahi limita el hilo de render (8,8 ms), no la grafica (6,3 ms).
 - Puerto 1985: lo abre el registro de trazas de Unreal (`Writer_ControlListen`, TraceLog/Control.cpp) en todas las interfaces, tanto en el editor como en el paquete Development. `bEnableTrace` lo quita, pero exige un entorno de compilacion propio (motor desde el codigo fuente). En Shipping viene apagado por defecto.
+## Luz clara y cálida (22-12-2026)
+Problema: sombras casi negras, ratón a contraluz en el menú y nubes grises. Opciones: 17 variantes de relleno, exposición, sol y nubes con las mismas dos tomas (Tests/barrer_luz.ps1). Resultado: subir solo el relleno o el cielo casi no se nota, porque la exposición automática lo compensa. Ganó relleno 3 con luz desde abajo, exposición +1,05, sol menos naranja y nubes más densas y dispersas; en la cocina, relleno 4. Una luz suave sigue al ratón solo en el menú. Fps en la salida: nubes 107 antes y 111 después; cocina 100 y 100.
+## Efectos a la mitad del volumen
+Problema: Unreal bajaba los sonidos mono 6 dB más que la música. Opciones: multiplicar por 2 en el código o importar con dos canales iguales. Ganó lo segundo: sigue el mismo camino que la música y no depende de un número medido.

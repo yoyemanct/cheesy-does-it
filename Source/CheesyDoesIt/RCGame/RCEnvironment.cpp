@@ -104,17 +104,17 @@ void ARCEnvironment::Apply(bool bKitchen)
 	const FVector ToSun = (bKitchen ? RCConv::Position(0.55, 0.95, -0.42) : RCConv::Position(-0.62, 0.5, 0.36)).GetSafeNormal();
 	Sun->SetWorldRotation((-ToSun).Rotation());
 	Sun->SetIntensity(RCLight::Get(TEXT("sol"), bKitchen ? 6.f : 8.f));
-	Sun->SetLightColor(bKitchen ? FLinearColor(1.f, 0.86f, 0.65f) : FLinearColor(1.f, 0.8f, 0.6f));
-	SkyLight->SetIntensity(RCLight::Get(TEXT("relleno"), bKitchen ? 1.6f : 1.1f));
+	Sun->SetLightColor(bKitchen ? FLinearColor(1.f, 0.86f, 0.65f) : FLinearColor(1.f, RCLight::Get(TEXT("solv"), 0.88f), RCLight::Get(TEXT("sola"), 0.74f)));
+	SkyLight->SetIntensity(RCLight::Get(TEXT("relleno"), bKitchen ? 4.f : 3.f));
 	// luz que sube desde abajo: por defecto Unreal la deja en negro
-	const float Below = RCLight::Get(TEXT("abajo"), 0.f);
+	const float Below = RCLight::Get(TEXT("abajo"), bKitchen ? 0.7f : 0.6f);
 	SkyLight->bLowerHemisphereIsBlack = Below <= 0.f;
 	SkyLight->SetLowerHemisphereColor(FLinearColor(1.f, 0.82f, 0.62f) * Below);
 	SkyLight->MarkRenderStateDirty();
-	const float Glow = RCLight::Get(TEXT("cielo"), 1.f), Warm = RCLight::Get(TEXT("calido"), 0.f);
+	const float Glow = RCLight::Get(TEXT("cielo"), bKitchen ? 1.f : 1.2f), Warm = RCLight::Get(TEXT("calido"), bKitchen ? 0.f : 0.08f);
 	Atmosphere->SetSkyLuminanceFactor(FLinearColor(1.f + Warm, 1.f + Warm * 0.45f, 1.f) * Glow);
-	Atmosphere->SetMultiScatteringFactor(RCLight::Get(TEXT("multi"), 1.f));
-	Clouds->SetSkyLightCloudBottomOcclusion(RCLight::Get(TEXT("nubeocc"), 0.5f));
+	Atmosphere->SetMultiScatteringFactor(RCLight::Get(TEXT("multi"), bKitchen ? 1.f : 2.f));
+	Clouds->SetSkyLightCloudBottomOcclusion(RCLight::Get(TEXT("nubeocc"), 0.f));
 	Clouds->SetVisibility(!bKitchen);
 
 	Fog->SetWorldLocation(FVector(0, 0, bKitchen ? -1400 : -1600));
@@ -125,7 +125,7 @@ void ARCEnvironment::Apply(bool bKitchen)
 	Fog->SetFogInscatteringColor(bKitchen ? FLinearColor(0.35f, 0.27f, 0.16f) : FLinearColor(0.45f, 0.4f, 0.42f));
 
 	// El material del motor trae muy pocas nubes (cobertura -0.2): aquí hace falta un mar de nubes
-	double Coverage = 0.0, Density = 0.03, Layer = 1.35, Scale = 30;
+	double Coverage = 0.0, Density = 0.08, Layer = 1.35, Scale = 30;
 #if !UE_BUILD_SHIPPING
 	// Para comparar sin recompilar: -RCClouds=cobertura/densidad/alto de la capa en km/escala del dibujo en km
 	FString CloudText;
@@ -143,7 +143,9 @@ void ARCEnvironment::Apply(bool bKitchen)
 		UMaterialInstanceDynamic* Sea = Cast<UMaterialInstanceDynamic>(Base);
 		if (!Sea) Sea = UMaterialInstanceDynamic::Create(Base, this);
 		Sea->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), static_cast<float>(Coverage));
-		Sea->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), static_cast<float>(Density));
+		Sea->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), RCLight::Get(TEXT("dens"), static_cast<float>(Density)));
+		const float Scatter = RCLight::Get(TEXT("disp"), 0.85f); // cuánto se aclara la nube por dentro
+		Sea->SetVectorParameterValue(TEXT("Multiscatter_Controls"), FLinearColor(Scatter, 0.25f, 0.18f, 1.f));
 		Sea->SetScalarParameterValue(TEXT("Layout_CloudGlobalScale"), static_cast<float>(Scale));
 #if !UE_BUILD_SHIPPING
 		static bool bListed = false;
@@ -176,7 +178,7 @@ void ARCEnvironment::Apply(bool bKitchen)
 
 	FPostProcessSettings& S = Post->Settings;
 	S.bOverride_AutoExposureBias = true;
-	S.AutoExposureBias = RCLight::Get(TEXT("expo"), bKitchen ? 0.4f : 0.2f);
+	S.AutoExposureBias = RCLight::Get(TEXT("expo"), bKitchen ? 0.5f : 1.05f);
 	S.bOverride_ColorSaturation = true;
 	S.ColorSaturation = FVector4(1.08, 1.08, 1.08, 1.0);
 }

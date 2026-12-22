@@ -1,6 +1,7 @@
 #include "RCGame/RCPawn.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Dom/JsonObject.h"
@@ -19,6 +20,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "RCGame/RCAssets.h"
+#include "RCGame/RCEnvironment.h"
 #include "RCGame/RCGameMode.h"
 #include "CheesyDoesIt.h"
 #include "Serialization/JsonReader.h"
@@ -41,6 +43,17 @@ ARCPawn::ARCPawn()
 	Camera->SetupAttachment(Root);
 	Camera->bUsePawnControlRotation = false;
 	Camera->bConstrainAspectRatio = false;
+	MenuLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("MenuLight"));
+	MenuLight->SetupAttachment(Root);
+	MenuLight->SetMobility(EComponentMobility::Movable);
+	MenuLight->SetIntensityUnits(ELightUnits::Candelas);
+	MenuLight->SetAttenuationRadius(650.f);
+	MenuLight->SetSourceRadius(45.f); // grande: luz suave
+	MenuLight->SetSoftSourceRadius(60.f);
+	MenuLight->SetSpecularScale(0.3f);
+	MenuLight->SetCastShadows(false);
+	MenuLight->SetLightColor(FLinearColor(1.f, 0.9f, 0.78f));
+	MenuLight->SetVisibility(false);
 }
 
 void ARCPawn::LoadMouseRest()
@@ -191,6 +204,16 @@ void ARCPawn::UpdateCamera(const rc::Sim& Sim, bool bMenu, double Dt, double Tim
 		Location -= FRotationMatrix(Rotation).GetScaledAxis(EAxis::Y) * (Distance * HalfWidth * MenuPanel);
 	}
 	Camera->SetWorldLocationAndRotation(Location, Rotation);
+	const float Fill = RCLight::Get(TEXT("menu"), 0.f);
+	if (MenuLight->IsVisible() != (bMenu && Fill > 0.f)) MenuLight->SetVisibility(bMenu && Fill > 0.f);
+	if (bMenu && Fill > 0.f)
+	{
+		// delante del ratón, del lado de la cámara y algo más arriba: le quita el contraluz mire a donde mire
+		const FVector Mouse = MouseRoot->GetComponentLocation() + FVector(0, 0, 50);
+		const FVector ToCamera = (RCConv::Position(Follow.View.Pos) - Mouse).GetSafeNormal2D();
+		MenuLight->SetWorldLocation(Mouse + ToCamera * 220.0 + FVector(0, 0, 110));
+		MenuLight->SetIntensity(Fill);
+	}
 	Camera->SetFieldOfView(static_cast<float>(FMath::RadiansToDegrees(2 * FMath::Atan(HalfWidth))));
 }
 

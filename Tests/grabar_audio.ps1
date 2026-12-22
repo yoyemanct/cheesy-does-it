@@ -13,7 +13,8 @@ $pruebas=[ordered]@{
 }
 foreach($n in $pruebas.Keys){ if($Solo.Count -and $n -notin $Solo){continue}
  $x=$pruebas[$n]; $arg=@(); if($Exe -like '*UnrealEditor*'){$arg+="$J\CheesyDoesIt.uproject",'-game'}
- $arg+='-nullrhi','-unattended','-nosplash',"-RCScript=$($x[0].Replace('\','/'))","-RCScriptOut=$("$Out\$n".Replace('\','/'))","-RCAudioOut=$("$Out\$n.wav".Replace('\','/'))",'-ini:Engine:[Audio]:UnfocusedVolumeMultiplier=1.0',"-abslog=$Out\$n.log"
+ $arg+=if($n -eq 'pausa'){'-windowed','-ResX=640','-ResY=360'}else{'-nullrhi','-unattended'} # el botón de la pausa necesita ventana y foco
+ $arg+='-nosplash',"-RCScript=$($x[0].Replace('\','/'))","-RCScriptOut=$("$Out\$n".Replace('\','/'))","-RCAudioOut=$("$Out\$n.wav".Replace('\','/'))",'-ini:Engine:[Audio]:UnfocusedVolumeMultiplier=1.0',"-abslog=$Out\$n.log"
  if($x.Count -gt 1){$arg+=$x[1..($x.Count-1)]}
  & "$PSScriptRoot\un_unreal.ps1"; if($LASTEXITCODE){exit 1}
  $p=Start-Process $Exe -PassThru -ArgumentList $arg

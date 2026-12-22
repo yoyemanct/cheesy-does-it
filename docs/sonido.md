@@ -7,3 +7,7 @@ Auditoría (medir en cada versión): rueda al menos 12 dB bajo la música; pico 
 # Origen y licencia (para Steam)
 Todos los S_*.wav: creados desde cero por código (crear_sonidos.py, escrito con Claude); sin muestras de terceros, sin costo. Declarar en Steam como contenido hecho con ayuda de IA.
 Alternativa si alguno no convence: paquetes de audio de Kenney (https://kenney.nl/assets/impact-sounds), CC0; confirmar la licencia en la página de cada paquete antes de usarlo.
+
+# Auditoría del 22-12-2026 (Unreal, Tests/grabar_audio.ps1)
+Música -26,0 dB; rueda sola a velocidad máxima -40,4 dB: 14,4 dB por debajo. Pico de una partida entera con todo: 0,46. Bucle de música sin corte en la unión. S_Carga se corta al soltar. La música no se reinicia con pausa ni reintento, y baja a la mitad en pausa. Los tres volúmenes se guardan entre arranques.
+Los efectos mono se importan en estéreo (import_audio.py): Unreal los bajaba 6 dB más que la música.

@@ -11,8 +11,42 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "CheesyDoesIt.h"
 #include "RCGame/RCAssets.h"
 #include "UObject/ConstructorHelpers.h"
+
+#if !UE_BUILD_SHIPPING
+namespace RCLight
+{
+	static TMap<FString, float> Changed;
+	static bool bRead = false;
+
+	void Set(const FString& Pairs)
+	{
+		bRead = true;
+		Changed.Reset();
+		TArray<FString> Items;
+		Pairs.ParseIntoArray(Items, TEXT(","));
+		for (const FString& Item : Items)
+		{
+			FString Key, Value;
+			if (Item.Split(TEXT("="), &Key, &Value)) Changed.Add(Key.TrimStartAndEnd(), FCString::Atof(*Value));
+		}
+	}
+
+	float Get(const TCHAR* Key, float Default)
+	{
+		if (!bRead)
+		{
+			FString Text;
+			FParse::Value(FCommandLine::Get(), TEXT("RCLight="), Text, false);
+			Set(Text);
+		}
+		const float* Found = Changed.Find(Key);
+		return Found ? *Found : Default;
+	}
+}
+#endif
 
 ARCEnvironment::ARCEnvironment()
 {
@@ -69,9 +103,18 @@ void ARCEnvironment::Apply(bool bKitchen)
 	// Dirección hacia el sol, en los ejes del prototipo
 	const FVector ToSun = (bKitchen ? RCConv::Position(0.55, 0.95, -0.42) : RCConv::Position(-0.62, 0.5, 0.36)).GetSafeNormal();
 	Sun->SetWorldRotation((-ToSun).Rotation());
-	Sun->SetIntensity(bKitchen ? 6.f : 8.f);
+	Sun->SetIntensity(RCLight::Get(TEXT("sol"), bKitchen ? 6.f : 8.f));
 	Sun->SetLightColor(bKitchen ? FLinearColor(1.f, 0.86f, 0.65f) : FLinearColor(1.f, 0.8f, 0.6f));
-	SkyLight->SetIntensity(bKitchen ? 1.6f : 1.1f);
+	SkyLight->SetIntensity(RCLight::Get(TEXT("relleno"), bKitchen ? 1.6f : 1.1f));
+	// luz que sube desde abajo: por defecto Unreal la deja en negro
+	const float Below = RCLight::Get(TEXT("abajo"), 0.f);
+	SkyLight->bLowerHemisphereIsBlack = Below <= 0.f;
+	SkyLight->SetLowerHemisphereColor(FLinearColor(1.f, 0.82f, 0.62f) * Below);
+	SkyLight->MarkRenderStateDirty();
+	const float Glow = RCLight::Get(TEXT("cielo"), 1.f), Warm = RCLight::Get(TEXT("calido"), 0.f);
+	Atmosphere->SetSkyLuminanceFactor(FLinearColor(1.f + Warm, 1.f + Warm * 0.45f, 1.f) * Glow);
+	Atmosphere->SetMultiScatteringFactor(RCLight::Get(TEXT("multi"), 1.f));
+	Clouds->SetSkyLightCloudBottomOcclusion(RCLight::Get(TEXT("nubeocc"), 0.5f));
 	Clouds->SetVisibility(!bKitchen);
 
 	Fog->SetWorldLocation(FVector(0, 0, bKitchen ? -1400 : -1600));
@@ -102,6 +145,19 @@ void ARCEnvironment::Apply(bool bKitchen)
 		Sea->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), static_cast<float>(Coverage));
 		Sea->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), static_cast<float>(Density));
 		Sea->SetScalarParameterValue(TEXT("Layout_CloudGlobalScale"), static_cast<float>(Scale));
+#if !UE_BUILD_SHIPPING
+		static bool bListed = false;
+		if (!bListed)
+		{
+			bListed = true;
+			TArray<FMaterialParameterInfo> Infos;
+			TArray<FGuid> Ids;
+			Sea->GetAllScalarParameterInfo(Infos, Ids);
+			for (const FMaterialParameterInfo& Info : Infos) UE_LOG(LogCheesyDoesIt, Display, TEXT("[Nubes] %s = %.4f"), *Info.Name.ToString(), Sea->K2_GetScalarParameterValueByInfo(Info));
+			Sea->GetAllVectorParameterInfo(Infos, Ids);
+			for (const FMaterialParameterInfo& Info : Infos) UE_LOG(LogCheesyDoesIt, Display, TEXT("[Nubes] %s = %s"), *Info.Name.ToString(), *Sea->K2_GetVectorParameterValueByInfo(Info).ToString());
+		}
+#endif
 		Clouds->SetMaterial(Sea);
 		Clouds->SetLayerHeight(static_cast<float>(Layer));
 	}
@@ -120,7 +176,7 @@ void ARCEnvironment::Apply(bool bKitchen)
 
 	FPostProcessSettings& S = Post->Settings;
 	S.bOverride_AutoExposureBias = true;
-	S.AutoExposureBias = bKitchen ? 0.4f : 0.2f;
+	S.AutoExposureBias = RCLight::Get(TEXT("expo"), bKitchen ? 0.4f : 0.2f);
 	S.bOverride_ColorSaturation = true;
 	S.ColorSaturation = FVector4(1.08, 1.08, 1.08, 1.0);
 }

@@ -6,6 +6,7 @@
 #include "RCPawn.generated.h"
 
 class UCameraComponent;
+class UPointLightComponent;
 class UEnhancedInputComponent;
 class UInputAction;
 class UInputMappingContext;
@@ -47,6 +48,7 @@ private:
 	UPROPERTY() TObjectPtr<USceneComponent> LeanRoot;
 	UPROPERTY() TObjectPtr<USceneComponent> MouseRoot;
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
+	UPROPERTY() TObjectPtr<UPointLightComponent> MenuLight; // solo encendida en el menú
 
 	// Hijos que BuildRig vuelve a crear
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Built;

@@ -145,6 +145,13 @@ private:
 	int64 ScriptStep = 0, ScriptFrameIndex = 0;
 	double ScriptSpeed = 1, ScriptAfter = 0, ScriptSettle = 0;
 	bool bScriptPhoto = false;
+	// Compara luces en un solo arranque: -RCLightSweep=archivo con una línea "nombre clave=valor,..." por variante.
+	// Fotografía cada una en el menú y en la salida, y anota sus fps.
+	void LightSweep(double RealDt);
+	TArray<FString> SweepLines;
+	int32 SweepIndex = -1;
+	double SweepTime = 0;
+	bool bSweepShot = false;
 	// Prueba de la pausa: -RCPauseAt=T pausa 2 s, sigue pulsando el botón y reintenta
 	void PauseTest(double RealDt);
 	double PauseAt = -1, PauseTime = 0;

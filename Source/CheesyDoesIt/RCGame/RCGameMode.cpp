@@ -129,6 +129,16 @@ bool ARCGameMode::Prepare()
 		Save->LevelIndex = FMath::Clamp(CaptureLevel, 0, RCNames::LevelCount - 1); // solo en memoria
 		if (!FParse::Value(FCommandLine::Get(), TEXT("RCCaptureDir="), CaptureDir)) CaptureDir = FPaths::ProjectSavedDir() / TEXT("Capturas");
 	}
+	FString SweepFile;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RCLightSweep="), SweepFile) && FFileHelper::LoadFileToStringArray(SweepLines, *SweepFile))
+	{
+		SweepLines.RemoveAll([](const FString& Line) { return Line.TrimStartAndEnd().IsEmpty(); });
+		bUnattended = true;
+		int32 Level = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("RCLevel="), Level);
+		Save->LevelIndex = FMath::Clamp(Level, 0, RCNames::LevelCount - 1);
+		FParse::Value(FCommandLine::Get(), TEXT("RCCaptureDir="), CaptureDir);
+	}
 	FString ScriptPath;
 	if (FParse::Value(FCommandLine::Get(), TEXT("RCScript="), ScriptPath))
 	{
@@ -602,6 +612,41 @@ void ARCGameMode::ScriptEnd()
 	Script.Reset();
 }
 
+void ARCGameMode::LightSweep(double RealDt)
+{
+#if WITH_EDITOR
+	if (SweepIndex < 0 && GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) { SweepTime = 0; return; }
+#endif
+	SweepTime += RealDt;
+	if (SweepIndex < 0 ? SweepTime < 3 : SweepTime < 3.6)
+	{
+		if (SweepIndex < 0) return;
+		if (SweepTime > 1.5 && !bSweepShot) CaptureFrames.Add(RealDt);
+		if (SweepTime > 3.3 && !bSweepShot)
+		{
+			bSweepShot = true;
+			FString Name, Pairs;
+			SweepLines[SweepIndex % SweepLines.Num()].Split(TEXT(" "), &Name, &Pairs);
+			CaptureShot(FString(SweepIndex < SweepLines.Num() ? TEXT("menu_") : TEXT("salida_")) + Name);
+		}
+		return;
+	}
+	SweepTime = 0;
+	bSweepShot = false;
+	CaptureFrames.Reset();
+	if (++SweepIndex >= SweepLines.Num() * 2)
+	{
+		SweepLines.Reset();
+		UKismetSystemLibrary::QuitGame(this, GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
+		return;
+	}
+	if (SweepIndex == SweepLines.Num()) StartRun();
+	FString Name, Pairs;
+	SweepLines[SweepIndex % SweepLines.Num()].Split(TEXT(" "), &Name, &Pairs);
+	RCLight::Set(Pairs);
+	Environment->Apply(Save->LevelIndex == 1);
+}
+
 void ARCGameMode::PauseTest(double RealDt)
 {
 	if (PauseAt < 0 || !Script || Script->Clock < PauseAt) return;
@@ -717,6 +762,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
 	if (CaptureStep >= 0) CaptureTick(DeltaSeconds);
 	if (ScriptFiles.Num() > 0) ScriptFrame(DeltaSeconds);
 	PauseTest(DeltaSeconds);
+	if (SweepLines.Num() > 0) LightSweep(DeltaSeconds);
 #endif
 	double Dt = FMath::Min(static_cast<double>(DeltaSeconds), 0.05);
 	Clock += Dt;

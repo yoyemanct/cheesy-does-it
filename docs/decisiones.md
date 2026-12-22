@@ -12,3 +12,8 @@ Problema: el nivel de las nubes mostraba una pared gris. Opciones: cambiar la ni
 Problema: las letras doradas de la banda salían rojas. Causa: la banda no tiene colores de vértice y se une a la corteza, que sí los tiene. Se le dio un material propio en import_assets.py. Queda pendiente el dibujo: la textura original trae el texto "ROLLING CHEESE" montado sobre sí mismo.
 ## Partidas por guion
 Problema: no había forma de probar el juego sin manos. Opciones: simular teclas en Unreal o decidir las entradas en C++ puro. Ganó lo segundo (RCCore/RCScript): el mismo guion corre dentro y fuera del motor. Resultado: 18 partidas iguales paso a paso, también a 30 fps, y las 4 ruedas llegan a la meta sin caídas. Uso: Tests/simular.ps1 fuera; -RCScript=archivo o carpeta dentro. No entra en Shipping.
+## Paquete Development y puerto 1985 (22-12-2026)
+- Paquete: `RunUAT.bat BuildCookRun ... -clientconfig=Development -build -cook -stage -pak -archive` en `F:\CheesyDoesIt\Paquete`. Ocupa 1079 MB, de los que 393 MB son el `.pdb` (solo para depurar).
+- "Sobre las nubes", ruta completa con el queso, RTX 3060, sin VSync: 1600x900, 106 fps (1 % bajo 90); 2048x1152, 95 (85). La primera ejecucion dio 75 (45); la causa de esa diferencia no esta comprobada.
+- A 960x540 solo sube a 114 fps: ahi limita el hilo de render (8,8 ms), no la grafica (6,3 ms).
+- Puerto 1985: lo abre el registro de trazas de Unreal (`Writer_ControlListen`, TraceLog/Control.cpp) en todas las interfaces, tanto en el editor como en el paquete Development. `bEnableTrace` lo quita, pero exige un entorno de compilacion propio (motor desde el codigo fuente). En Shipping viene apagado por defecto.

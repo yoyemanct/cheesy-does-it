@@ -161,6 +161,7 @@ void ARCEnvironment::Apply(ERCAmbience Ambience)
 	// Lo que solo cambia París se fija siempre aquí, para que al volver a otro nivel no quede nada suyo
 	const bool bParis = Ambience == ERCAmbience::Paris, bKitchen = Ambience == ERCAmbience::Kitchen;
 	Dome->SetVisibility(bParis);
+	Fog->SetFogCutoffDistance(bParis ? 300000.f : 0.f); // la niebla no debe tapar el cielo pintado, que está a 5 km
 	Atmosphere->SetVisibility(!bParis);
 	Clouds->SetVisibility(Ambience == ERCAmbience::Clouds);
 	FPostProcessSettings& Exposure = Post->Settings;

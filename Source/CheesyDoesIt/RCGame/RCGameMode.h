@@ -113,4 +113,16 @@ private:
 	float Fade = 0.f, FadeTarget = 0.f;
 	bool bRecord = false;
 	double OldBest = -1;
+
+#if !UE_BUILD_SHIPPING
+	// Recorrido automático para revisar imágenes y medir fps: -RCCapture=0|1 [-RCCaptureDir=carpeta]
+	void CaptureTick(double RealDt);
+	void CaptureShot(const FString& Name);
+	int32 CaptureStep = -1; // -1 = apagado
+	double CaptureTime = 0;
+	bool bCaptureShot = false;
+	rc::Input CaptureInput;
+	FString CaptureDir;
+	TArray<double> CaptureFrames;
+#endif
 };

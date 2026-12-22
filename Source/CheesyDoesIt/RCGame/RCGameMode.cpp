@@ -16,7 +16,14 @@
 #include "RCGame/RCSaveGame.h"
 #include "RCUI/SRCRoot.h"
 #include "CheesyDoesIt.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "UObject/ConstructorHelpers.h"
+#include "UnrealClient.h"
+#if WITH_EDITOR
+#include "ShaderCompiler.h"
+#endif
 
 static const TCHAR* const RCSaveSlot = TEXT("CheesyDoesIt");
 
@@ -112,6 +119,16 @@ bool ARCGameMode::Prepare()
 	Save->WheelIndex = FMath::Clamp(Save->WheelIndex, 0, RCNames::WheelCount - 1);
 	Save->MouseIndex = FMath::Clamp(Save->MouseIndex, 0, RCNames::MouseCount - 1);
 
+#if !UE_BUILD_SHIPPING
+	int32 CaptureLevel = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RCCapture="), CaptureLevel))
+	{
+		CaptureStep = 0;
+		Save->LevelIndex = FMath::Clamp(CaptureLevel, 0, RCNames::LevelCount - 1); // solo en memoria
+		if (!FParse::Value(FCommandLine::Get(), TEXT("RCCaptureDir="), CaptureDir)) CaptureDir = FPaths::ProjectSavedDir() / TEXT("Capturas");
+	}
+#endif
+
 	FActorSpawnParameters Spawn;
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	LevelActor = World->SpawnActor<ARCLevelActor>(ARCLevelActor::StaticClass(), FTransform::Identity, Spawn);
@@ -155,6 +172,9 @@ void ARCGameMode::EndPlay(const EEndPlayReason::Type Reason)
 
 void ARCGameMode::OnAppActive(bool bActive)
 {
+#if !UE_BUILD_SHIPPING
+	if (CaptureStep >= 0) return;
+#endif
 	if (!bActive) PauseRun();
 }
 
@@ -440,17 +460,82 @@ void ARCGameMode::HandleEvents()
 	}
 }
 
+#if !UE_BUILD_SHIPPING
+void ARCGameMode::CaptureShot(const FString& Name)
+{
+	double Total = 0, Worst = 0;
+	for (double Frame : CaptureFrames) Total += Frame;
+	CaptureFrames.Sort();
+	if (CaptureFrames.Num() > 0) Worst = CaptureFrames[FMath::Min(CaptureFrames.Num() - 1, CaptureFrames.Num() * 99 / 100)];
+	const FString Full = FString(RCNames::LevelId(Save->LevelIndex)) + TEXT("_") + Name;
+	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] %s fps=%.1f fps1%%=%.1f cuadros=%d pos=(%.1f %.1f %.1f) estado=%d"), *Full,
+		Total > 0 ? CaptureFrames.Num() / Total : 0.0, Worst > 0 ? 1.0 / Worst : 0.0, CaptureFrames.Num(), Sim->X, Sim->Y, Sim->Z, static_cast<int32>(Sim->State));
+	FScreenshotRequest::RequestScreenshot(CaptureDir / Full + TEXT(".png"), true, false);
+}
+
+// Pasos: 0 menú, 1 salida, 2 frente del ratón, 3 rodar, luego un paso por punto de control y salir
+void ARCGameMode::CaptureTick(double RealDt)
+{
+#if WITH_EDITOR
+	if (CaptureTime < 3 && GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) { CaptureTime = 0; return; }
+#endif
+	const int32 Checks = static_cast<int32>(LevelActor->SimWorld.Checks.size());
+	CaptureTime += RealDt;
+	const double Length = CaptureStep < 2 ? 8 : 4;
+	if (CaptureTime > 2 && !bCaptureShot) CaptureFrames.Add(RealDt);
+
+	CaptureInput = rc::Input();
+	CaptureInput.bGo = CaptureStep == 3 && CaptureTime > 2.5;
+	CaptureInput.bJump = CaptureStep > 3 && CaptureTime > Length - 0.5; // para ver el anillo de carga
+	Pawn->Follow.Drag = CaptureStep == 2 ? 2.4 : 0.0;
+
+	if (!bCaptureShot && CaptureTime >= Length)
+	{
+		bCaptureShot = true;
+		CaptureShot(CaptureStep == 0 ? FString(TEXT("0_menu")) : CaptureStep == 1 ? FString(TEXT("1_salida")) : CaptureStep == 2 ? FString(TEXT("2_frente"))
+			: CaptureStep == 3 ? FString(TEXT("3_rodar")) : FString::Printf(TEXT("4_control%d"), CaptureStep - 4));
+	}
+	if (CaptureTime < Length + 1) return;
+
+	++CaptureStep;
+	CaptureTime = 0;
+	bCaptureShot = false;
+	CaptureFrames.Reset();
+	if (CaptureStep >= 4 + Checks)
+	{
+		UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] fin"));
+		CaptureStep = -1;
+		UKismetSystemLibrary::QuitGame(this, GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
+		return;
+	}
+	if (CaptureStep == 1) StartRun();
+	if (CaptureStep >= 4)
+	{
+		Sim->Spawn(LevelActor->SimWorld.Checks[static_cast<size_t>(CaptureStep - 4)]);
+		FadeTarget = 0.f;
+		MouseHome();
+		Pawn->Follow.Reset(Sim->Yaw);
+	}
+}
+#endif
+
 void ARCGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (!bReady && !Prepare()) return;
 	if (!Sim || !IsValid(Pawn)) return;
 
+#if !UE_BUILD_SHIPPING
+	if (CaptureStep >= 0) CaptureTick(DeltaSeconds);
+#endif
 	double Dt = FMath::Min(static_cast<double>(DeltaSeconds), 0.05);
 	Clock += Dt;
 	if (Mode == ERCMode::Play || Mode == ERCMode::End)
 	{
-		const rc::Input In = Mode == ERCMode::Play && !Sim->bDone ? Pawn->ReadInput() : rc::Input();
+		rc::Input In = Mode == ERCMode::Play && !Sim->bDone ? Pawn->ReadInput() : rc::Input();
+#if !UE_BUILD_SHIPPING
+		if (CaptureStep >= 0) In = CaptureInput;
+#endif
 		Accumulator += Dt;
 		while (Accumulator >= rc::FixedDt)
 		{

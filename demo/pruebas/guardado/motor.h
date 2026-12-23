@@ -27,4 +27,5 @@ struct UGameplayStatics
 	static bool SaveGameToSlot(URCSaveGame* G, const FString& Slot, int) { std::ofstream Out(Disk + "/" + Slot.S); Out << G->LevelIndex << "\n"; for (auto& [K, V] : G->BestTimes) Out << K << " " << V << "\n"; return true; }
 };
 struct RCLang { static void Choose(const std::string&) {} };
-struct ARCGameMode { URCSaveGame* Save = nullptr; bool bUnattended = false; void Load(); bool CanPlay(int32) const; void ChooseLevel(int32); void NextLevel(); FString SaveSlot() const; void SaveNow(); void LoadLevel() {} void NewRun() {} void StartRun() {} };
+struct ARCRaceActor { static bool HasRoute(const FString&) { return true; } };
+struct ARCGameMode { bool CanRace(int32) const; URCSaveGame* Save = nullptr; bool bUnattended = false; void Load(); bool CanPlay(int32) const; void ChooseLevel(int32); void NextLevel(); FString SaveSlot() const; void SaveNow(); void LoadLevel() {} void NewRun() {} void StartRun() {} };

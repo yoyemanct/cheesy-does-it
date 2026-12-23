@@ -8,7 +8,7 @@ def body(name):
 load = game[game.index('	Save = Cast<URCSaveGame>'):game.index('	Save->WheelIndex = FMath::Clamp')]
 names = game[game.index('	bool LevelShown(int32 Index)'):game.index('	FText LevelName(int32 Index)')]
 ids = re.search(r'	const TCHAR\* LevelId\(int32 Index\).*?\n	}\n', game, re.S).group(0)
-one = [l for l in game.split('\n') if l.startswith('bool ARCGameMode::CanPlay')][0]
+one = '\n'.join(l for l in game.split('\n') if l.startswith(('bool ARCGameMode::CanPlay', 'bool ARCGameMode::CanRace')))
 demo = re.sub(r'#include.*', '', open(src + '/RCGame/RCDemo.cpp', encoding='utf-8').read())
 head = re.sub(r'#include.*|#pragma once', '', open(src + '/RCGame/RCDemo.h', encoding='utf-8').read())
 os.makedirs(out, exist_ok=True)
@@ -36,4 +36,6 @@ for exe, flag in (('g1', []), ('g0', ['-RCDemo'])):
     r = run(exe, d, 'recorrer', *flag); check(r.split() [0] in ('paris', 'cueva') and 'china' not in r and 'cielo' not in r and 'nubes' not in r, 'la demo no puede abrir ni recorrer un lugar cerrado: ' + r)
     check(open(d + '/CheesyDoesIt').read() == before, 'la demo no toca la partida del juego completo')
     r = run('completo', d, 'ver'); check(r.startswith('china') and 'paris=58.3' in r, 'el juego completo conserva la suya')
+    check(run(exe, d, 'carreras', *flag) == 'paris', 'en la demo solo se corre en París')
+    check(len(run('completo', d, 'carreras').split()) == 10, 'en el juego completo se corre en los diez lugares')
 print('fallas:', bad); sys.exit(bad > 0)

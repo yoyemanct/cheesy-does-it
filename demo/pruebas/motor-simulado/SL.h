@@ -23,7 +23,7 @@ struct EKeys{static const FKey Up,Down,Left,Right,W,A,S,D,P,Enter,SpaceBar,Escap
 struct FInputDeviceId{int32 GetId()const{return 0;}};
 struct FInputEvent{bool IsRepeat()const{return false;}FInputDeviceId GetInputDeviceId()const{return{};}};
 struct FKeyEvent:FInputEvent{FKey GetKey()const{return{};}};struct FAnalogInputEvent:FKeyEvent{float GetAnalogValue()const{return 0;}};
-struct FPointerEvent:FInputEvent{FVector2D GetScreenSpacePosition()const{return{};}FKey GetEffectingButton()const{return{};}bool IsMouseButtonDown(FKey)const{return false;}};
+struct FPointerEvent:FInputEvent{FVector2D GetCursorDelta()const{return{};}FVector2D GetScreenSpacePosition()const{return{};}FKey GetEffectingButton()const{return{};}bool IsMouseButtonDown(FKey)const{return false;}};
 enum class EFocusCause:uint8{Mouse,SetDirectly};
 struct SWidget;
 struct FReply{static FReply Handled(){return{};}static FReply Unhandled(){return{};}FReply&SetUserFocus(TSharedRef<SWidget>,EFocusCause=EFocusCause::SetDirectly,bool=false){return*this;}};

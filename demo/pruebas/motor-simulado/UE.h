@@ -40,7 +40,7 @@ template<class T>struct TObjectPtr{T*p=nullptr;operator T*()const{return p;}T*op
 template<class T>struct TWeakObjectPtr{T*p=nullptr;TWeakObjectPtr()=default;TWeakObjectPtr(T*q):p(q){}bool IsValid()const{return p;}T*operator->()const{return p;}T*Get()const{return p;}};
 template<class F>struct TFunction:std::function<F>{using std::function<F>::function;};
 struct FVector2D;struct FVector2f{float X=0,Y=0;FVector2f()=default;FVector2f(float a,float b):X(a),Y(b){}explicit FVector2f(const FVector2D&);};
-struct FVector2D{double X=0,Y=0;FVector2D()=default;FVector2D(double a,double b):X(a),Y(b){}explicit FVector2D(const FVector2f&f):X(f.X),Y(f.Y){}static const FVector2D ZeroVector;};
+struct FVector2D{double X=0,Y=0;bool IsNearlyZero()const{return X==0&&Y==0;}FVector2D()=default;FVector2D(double a,double b):X(a),Y(b){}explicit FVector2D(const FVector2f&f):X(f.X),Y(f.Y){}static const FVector2D ZeroVector;};
 struct FVector{double X=0,Y=0,Z=0;FVector()=default;explicit FVector(double a):X(a),Y(a),Z(a){}FVector(double a,double b,double c):X(a),Y(b),Z(c){}FVector operator*(double)const{return*this;}static const FVector ZeroVector;};
 struct FRotator{static const FRotator ZeroRotator;};struct FQuat{FQuat(double,double,double,double){}};struct FIntPoint{int32 X=0,Y=0;};
 struct FQuat2f{explicit FQuat2f(float){}};
@@ -53,4 +53,4 @@ struct UObject{void AddToRoot(){}};
 struct EEndPlayReason{enum Type{Quit};};
 template<class T>struct TAttribute{template<class L>static TAttribute CreateLambda(L){return{};}};
 
-struct FFileHelper{static bool LoadFileToString(FString&,const TCHAR*){return true;}};struct FPlatformMisc{static FString GetDefaultLocale(){return{};}};
+struct FCommandLine{static const TCHAR*Get(){return L"";}};struct FParse{template<class T>static bool Value(const TCHAR*,const TCHAR*,T&){return false;}static bool Param(const TCHAR*,const TCHAR*){return false;}};struct FFileHelper{static bool LoadFileToString(FString&,const TCHAR*){return true;}};struct FPlatformMisc{static FString GetDefaultLocale(){return{};}};

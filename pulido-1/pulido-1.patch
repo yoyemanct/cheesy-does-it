@@ -1,0 +1,511 @@
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+index 8580b58..5ba72ed 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+@@ -339,7 +339,9 @@ void ARCGameMode::OnAppActive(bool bActive)
+ void ARCGameMode::OnPadLost(int32 Device)
+ {
+ 	const bool bUsed = Duel || Race ? DuelInput.IsValid() && DuelInput->Lose(Device) : Interface.IsValid() && Interface->UsesPad();
+-	if (bUsed) PauseRun();
++	if (!bUsed) return;
++	PauseRun();
++	bLostPad = Mode == ERCMode::Pause; // SetMode lo apaga al seguir
+ }
+ 
+ // ---------- partida ----------
+@@ -401,6 +403,7 @@ void ARCGameMode::NewRun()
+ void ARCGameMode::SetMode(ERCMode NewMode)
+ {
+ 	Mode = NewMode;
++	bLostPad = false;
+ 	if (DuelInput.IsValid()) DuelInput->SetState(!Duel && !Race ? FRCDuelInput::EState::Off : Mode == ERCMode::Play ? FRCDuelInput::EState::Playing : Mode == ERCMode::Pause ? FRCDuelInput::EState::Paused : FRCDuelInput::EState::Off);
+ 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+ 	if (!PC) return;
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.h b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+index ab427ac..133cc43 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.h
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+@@ -91,6 +91,7 @@ public:
+ 
+ 	// --- lo que lee la interfaz ---
+ 	ERCMode GetMode() const { return Mode; }
++	bool LostPad() const { return bLostPad; } // INTERFAZ: la pausa salió porque se desconectó un mando
+ 	const URCSaveGame* GetSave() const { return Save; }
+ 	const rc::Sim* GetSim() const { return Sim.Get(); }
+ 	int32 BitsTaken() const;
+@@ -161,7 +162,7 @@ private:
+ 	TSharedPtr<FRCDuelInput> DuelInput;
+ 	FDelegateHandle AppActiveHandle, PadHandle;
+ 	ERCMode Mode = ERCMode::Menu;
+-	bool bReady = false;
++	bool bReady = false, bLostPad = false;
+ 	double Clock = 0, Accumulator = 0, ConfettiTime = 0, FinishIn = -1;
+ 	double LostIn = 0; // cuenta atrás para volver solo tras caer a un tejado sin salida
+ 	int32 LostFalls = 0;
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+index 34152ea..7753db6 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+@@ -70,9 +70,12 @@ namespace rcui
+ 		return Result;
+ 	}
+ 
++	double Rounded(double Value) { return std::floor(std::max(0.0, Value) * 100 + 1e-6) / 100; }
++
+ 	int Medal(const Level& L, double Value)
+ 	{
+ 		if (Value < 0) return 0;
++		Value = Rounded(Value); // quien ve 1:12.00 y la plata está en 1:12.00, tiene la plata
+ 		return L.Gold > 0 && Value <= L.Gold ? 3 : L.Silver > 0 && Value <= L.Silver ? 2 : L.Bronze > 0 && Value <= L.Bronze ? 1 : 0;
+ 	}
+ 
+@@ -427,6 +430,13 @@ namespace rcui
+ 		Image("Dificultad_" + std::to_string(std::min(5, std::max(1, Grade))), CX - Size / 2, CY - Size / 2, Size, Size);
+ 	}
+ 
++	// En una franja oscura el mástil, que es del mismo color, se perdía: lleva una línea clara por dentro
++	void UI::Flag(float X, float Y, float InW, float InH)
++	{
++		Image("Bandera", X, Y, InW, InH);
++		Box(X + InW * 0.125f, Y + InH * 0.05f, InW * 0.1f, InH * 0.87f, InW, Cream);
++	}
++
+ 	void UI::Paper(float X, float Y, float InW, float InH)
+ 	{
+ 		Box(X, Y, InW, InH, 34, Cream);
+@@ -672,11 +682,21 @@ namespace rcui
+ 			Str(T(EText::Difficulty, {std::to_string(L.Grade)}), TX + 64, TY + 18, EFont::Bold, 27, Wine, 0, TW - 64);
+ 			Str(T(GradeName(L.Grade)) + ", " + T(GradeHint(L.Grade)), TX + 64, TY + 54, EFont::Text, 27, Wine, 0, TW - 64);
+ 			TY += 96;
+-			const auto Mark = [&](float At, const std::string& Label, const std::string& Value, bool bTime)
++			// récord y oro juntos, que se comparan; los tres letreros, del mismo tamaño
++			const float Column[4] = {0, 154, 308, 440};
++			const EText Heads[3] = {EText::YourBest, EText::Gold, EText::Bits};
++			float Head = 22;
++			for (int Index = 0; Index < 3; ++Index)
++			{
++				const float Fits = Column[Index + 1] - Column[Index] - 10, Is = H->Measure(EFont::Text, 22, T(Heads[Index])).X;
++				if (Is > Fits) Head = std::min(Head, std::max(12.f, std::floor(22 * Fits / Is)));
++			}
++			const auto Mark = [&](int Index, const std::string& Value, bool bTime)
+ 			{
+-				Str(Label, At, TY + 12, EFont::Text, 22, Brown, 0, At > TX + 100 && At < TX + 200 ? 108.f : 146.f);
+-				if (bTime) Digits(Value, At, TY + 46, 34, Wine);
+-				else Str(Value, At, TY + 46, EFont::Bold, 34, Wine, 0, 110);
++				const float At = TX + Column[Index];
++				Str(T(Heads[Index]), At, TY + 12, EFont::Text, Head, Brown);
++				if (bTime) Digits(Value, At, TY + 46, 32, Wine);
++				else Str(Value, At, TY + 46, EFont::Bold, 32, Wine, 0, 126);
+ 			};
+ 			if (L.bLocked)
+ 			{
+@@ -685,10 +705,10 @@ namespace rcui
+ 				Box(TX, TY + 2, Wide, 56, 28, Wax);
+ 				Str(Where, TX + 22, TY + 30, EFont::Bold, 27, Cream, 0, TW - 44);
+ 			}
+-			else if (L.Best >= 0) Mark(TX, T(EText::YourBest), Time(L.Best), true);
+-			else Str(T(EText::NoBest), TX, TY + 28, EFont::Text, 26, Brown, 0, 150);
+-			if (L.BitsTotal > 0 && !L.bLocked) Mark(TX + 162, T(EText::Bits), std::to_string(L.Bits) + "/" + std::to_string(L.BitsTotal), false);
+-			if (L.Gold > 0 && !L.bLocked) Mark(TX + 278, T(EText::Gold), Time(L.Gold), true);
++			else if (L.Best >= 0) Mark(0, Time(L.Best), true);
++			else Mark(0, "-", false);
++			if (L.BitsTotal > 0 && !L.bLocked) Mark(2, std::to_string(L.Bits) + "/" + std::to_string(L.BitsTotal), false);
++			if (L.Gold > 0 && !L.bLocked) Mark(1, Time(L.Gold), true);
+ 			if (const int Won = Medal(L, L.Best)) Image(MedalArt[Won], X + 596, Y + 440, 138, 138);
+ 			Angle = 9;
+ 			PivotX = X + 1151;
+@@ -696,7 +716,8 @@ namespace rcui
+ 			Image(M.Folder + "Etiqueta_" + Art(L.Id), PivotX - 113, PivotY - 113, 226, 226);
+ 			Angle = 0;
+ 
+-			for (float Dot = First - 100; Dot <= W - First + 100; Dot += 14) Box(Dot, CenterY - 3, 6, 6, 3, Cheese, 0.75f);
++			for (float Dot = First; Dot <= W - First; Dot += 14) // solo entre etiquetas: antes sobraban puntos a los lados
++				 Box(Dot, CenterY - 3, 6, 6, 3, Cheese, 0.75f);
+ 			for (int Index = 0; Index < Count; ++Index)
+ 			{
+ 				const Level& Each = M.Levels[static_cast<size_t>(Index)];
+@@ -876,7 +897,7 @@ namespace rcui
+ 	{
+ 		Box(0, 0, W, Hh, 0, Wine, 0.55f);
+ 		const float X = W / 2 - 650, IX = X + 44, IW = 1212;
+-		const int Rows[4] = {(M.Mode == EMode::Pause ? 3 : 4) + (M.Languages > 1 ? 1 : 0), 3, 5, 8};
++		const int Rows[4] = {(M.Mode == EMode::Pause ? 3 : 5) + (M.Languages > 1 ? 1 : 0), 3, 5, 8};
+ 		Paper(X, 80, 1300, 180 + static_cast<float>(Rows[Tab]) * 72 + (Tab == 0 ? 60.f : Tab == 2 ? 58.f : Tab == 3 ? 24.f : 0.f));
+ 		Str(T(EText::Settings), X + 52, 154, EFont::Title, 54, Wax, 0, 330);
+ 		float Y = 222;
+@@ -928,6 +949,7 @@ namespace rcui
+ 			Row(IX, Y, IW, T(EText::Meter), T(EText::MeterHint), T(static_cast<EText>(static_cast<int>(EText::MeterAuto) + M.Meter)), -1, [this](int Dir) { H->SetMeter((M.Meter + Dir + 3) % 3); });
+ 			Row(IX, Y, IW, T(EText::Shake), "", T(M.bShake ? EText::Yes : EText::No), -1, [this](int) { H->SetShake(!M.bShake); });
+ 			Row(IX, Y, IW, T(EText::Hints), "", T(M.bHints ? EText::Yes : EText::No), -1, [this](int) { H->SetHints(!M.bHints); });
++			if (M.Mode == EMode::Menu) Row(IX, Y, IW, T(EText::Credits), "", "", -1, nullptr, [this]() { Open(EScreen::Credits); });
+ 		}
+ 		// después de las filas: el primer elemento de la lista es el que recibe el foco
+ 		const int Shown = Tab;
+@@ -951,14 +973,35 @@ namespace rcui
+ 		Footer(Hints);
+ 	}
+ 
++	void UI::DrawCredits()
++	{
++		Box(0, 0, W, Hh, 0, Wine, 0.55f);
++		const float X = W / 2 - 650, TX = X + 70, TW = 1160;
++		const EText Parts[3][2] = {{EText::CreditsEngine, EText::CreditsEngineText}, {EText::CreditsFonts, EText::CreditsFontsText}, {EText::CreditsSounds, EText::CreditsSoundsText}};
++		const size_t Back = Out.size();
++		Paper(X, 80, 1300, 100); // el alto se sabe después de escribir
++		Str(T(EText::Credits), X + 52, 154, EFont::Title, 54, Wax, 0, TW);
++		float Y = 226;
++		for (const auto& Part : Parts)
++		{
++			Str(T(Part[0]), TX, Y + 20, EFont::Bold, 29, Wine, 0, TW);
++			Y += 48;
++			Y += Para(T(Part[1]), TX, Y, TW, EFont::Text, 26, Brown) + 26;
++		}
++		for (size_t Index = Back; Index < Back + 3; ++Index) Out[Index].H += Y + 14 - 180;
++		Footer({{T(EText::KeyEsc), "B", T(EText::Back), [this]() { GoBack(); }}});
++	}
++
+ 	// ---------- partida ----------
+ 	void UI::DrawHud(double Dt)
+ 	{
+-		Digits(Time(M.Time), 56, 74, 68, White, 5);
++		// sobre una placa, como en la carrera: en el puerto o en la cocina, el quesito se perdía entre flores y ventanas
++		Box(32, 24, M.Time >= 600 ? 356.f : 311.f, M.BitsTotal > 0 ? 152.f : 100.f, 26, Wine, 0.72f);
++		Digits(Time(M.Time), 56, 74, 68, White);
+ 		if (M.BitsTotal > 0)
+ 		{
+ 			Image("Quesito", 58, 122, 46, 40);
+-			Str(std::to_string(M.Bits) + "/" + std::to_string(M.BitsTotal), 116, 142, EFont::Bold, 34, White, 0, 0, 4);
++			Str(std::to_string(M.Bits) + "/" + std::to_string(M.BitsTotal), 116, 142, EFont::Bold, 34, White);
+ 		}
+ 		const float X = W / 2 - 330, Y = 74, At = 660 * Clamp01(M.Progress);
+ 		Box(X - 11, Y - 11, 682, 22, 11, Wine);
+@@ -970,7 +1013,7 @@ namespace rcui
+ 			Box(CX - 13, Y - 13, 26, 26, 13, Wine);
+ 			Box(CX - 8, Y - 8, 16, 16, 8, Check <= M.Progress + 1e-6 ? Cheese : Cream);
+ 		}
+-		Image("Bandera", X + 650, Y - 38, 40, 58);
++		Flag(X + 650, Y - 38, 40, 58);
+ 		Image("Queso", X + At - 24, Y - 24, 48, 48);
+ 		DrawMeter(Dt);
+ 		Ring(M.Ring.X * W, M.Ring.Y * Hh, M.Charge);
+@@ -1072,7 +1115,8 @@ namespace rcui
+ 		Image("Velo", 0, 0, W * 0.56f, Hh);
+ 		Str(T(EText::Pause), Side, 162, EFont::Title, 96, Cheese);
+ 		const bool bDuel = Together();
+-		if (bDuel) Str(M.Race.bActive ? T(EText::RaceIn, {M.Race.Where}) : T(EText::Friends), 116, 244, EFont::Text, 29, Cream);
++		if (M.bLostPad) Str(T(EText::PadLost), 116, 244, EFont::Bold, 29, Cheese, 0, W * 0.6f);
++		else if (bDuel) Str(M.Race.bActive ? T(EText::RaceIn, {RaceWhere()}) : T(EText::Friends), 116, 244, EFont::Text, 29, Cream);
+ 		else if (!M.Levels.empty())
+ 		{
+ 			const std::string Falls = M.Falls == 0 ? T(EText::Falls0) : M.Falls == 1 ? T(EText::Falls1) : T(EText::FallsN, {std::to_string(M.Falls)});
+@@ -1098,10 +1142,11 @@ namespace rcui
+ 		Paper(X, Y, 1130, bMedals ? 704.f : 520.f);
+ 		Str(T(EText::Arrived), TX, Y + 74, EFont::Title, 54, Wax, 0, TW);
+ 		const float Wide = Digits(Time(M.Time), TX, Y + 180, 124, Wine);
++		const bool bFaster = M.PreviousBest >= 0 && Rounded(M.PreviousBest) > Rounded(M.Time);
+ 		if (M.bRecord)
+ 		{
+-			Str(T(EText::NewRecord), TX + Wide + 30, Y + (M.PreviousBest >= 0 ? 162.f : 184.f), EFont::Bold, 32, SeaText, 0, TW - Wide - 30);
+-			if (M.PreviousBest >= 0) Str(T(EText::LessTime, {Seconds(M.PreviousBest - M.Time, M.Decimal)}), TX + Wide + 30, Y + 204, EFont::Bold, 32, SeaText, 0, TW - Wide - 30);
++			Str(T(EText::NewRecord), TX + Wide + 30, Y + (bFaster ? 162.f : 184.f), EFont::Bold, 32, SeaText, 0, TW - Wide - 30);
++			if (bFaster) Str(T(EText::LessTime, {Seconds(Rounded(M.PreviousBest) - Rounded(M.Time), M.Decimal)}), TX + Wide + 30, Y + 204, EFont::Bold, 32, SeaText, 0, TW - Wide - 30);
+ 		}
+ 		else if (M.PreviousBest >= 0) Str(T(EText::YourBestIs, {Time(M.PreviousBest)}), TX + Wide + 30, Y + 184, EFont::Bold, 30, Brown, 0, TW - Wide - 30);
+ 		float At = Y + 272;
+@@ -1116,11 +1161,11 @@ namespace rcui
+ 			const double Marks[3] = {L.Bronze, L.Silver, L.Gold};
+ 			for (int Index = 0; Index < 3; ++Index)
+ 			{
+-				Image(MedalArt[Index + 1], Where(Marks[Index]) - 35, At, 70, 70, M.Time <= Marks[Index] ? 1 : 0.45f);
++				Image(MedalArt[Index + 1], Where(Marks[Index]) - 35, At, 70, 70, Rounded(M.Time) <= Marks[Index] ? 1 : 0.45f);
+ 				Str(Time(Marks[Index]), Where(Marks[Index]), At + 90, EFont::Bold, 23, Wine, 1);
+ 			}
+ 			const double Next = Won == 0 ? L.Bronze : Won == 1 ? L.Silver : L.Gold;
+-			Str(Won == 3 ? T(EText::AllMedals) : T(EText::MissingFor, {Seconds(M.Time - Next, M.Decimal), T(Won == 0 ? EText::TheBronze : Won == 1 ? EText::TheSilver : EText::TheGold)}), TX, At + 152, EFont::Text, 28, Wine, 0, TW);
++			Str(Won == 3 ? T(EText::AllMedals) : T(EText::MissingFor, {Seconds(Rounded(M.Time) - Next, M.Decimal), T(Won == 0 ? EText::TheBronze : Won == 1 ? EText::TheSilver : EText::TheGold)}), TX, At + 152, EFont::Text, 28, Wine, 0, TW);
+ 			At += 184;
+ 		}
+ 		float FX = TX;
+@@ -1234,6 +1279,12 @@ namespace rcui
+ 		if (Count == 0) return;
+ 		const float Wide = 400, Gap = 22, First = W / 2 - (Wide * static_cast<float>(Count) + Gap * static_cast<float>(Count - 1)) / 2;
+ 		std::vector<int> Match;
++		float Same = 26; // todos los nombres del mismo tamaño: el del más largo
++		for (const DuelPlayer& P : D.Players)
++		{
++			const float Is = H->Measure(EFont::Bold, 26, P.Name).X;
++			if (Is > 112) Same = std::min(Same, std::max(12.f, std::floor(26 * 112 / Is)));
++		}
+ 		for (int Index = 0; Index < Count; ++Index)
+ 		{
+ 			const DuelPlayer& P = D.Players[static_cast<size_t>(Index)];
+@@ -1243,9 +1294,9 @@ namespace rcui
+ 			Box(X, 34, Wide, 78, 22, 0x3f141a);
+ 			Box(X + 20, 50, 46, 46, 23, Color);
+ 			Str(std::to_string(Index + 1), X + 43, 73, EFont::Bold, 28, 0x1c0a08, 1);
+-			Str(P.Name, X + 82, 73, EFont::Bold, 26, White, 0, 110);
++			Str(P.Name, X + 78, 73, EFont::Bold, Same, White);
+ 			const float Step = std::min(37.f, 185.f / static_cast<float>(std::max(1, D.Target)));
+-			for (int Point = 0; Point < D.Target; ++Point) Image(Point < P.Points ? "Quesito" : "QuesitoVacio", X + 200 + Step * static_cast<float>(Point), 59, 32, 28);
++			for (int Point = 0; Point < D.Target; ++Point) Image("Quesito", X + 200 + Step * static_cast<float>(Point), 59, 32, 28, Point < P.Points ? 1 : 0.3f);
+ 			if (P.Points < D.Target && P.Points + (P.bDouble ? 2 : 1) >= D.Target) Match.push_back(Index);
+ 			if (P.bDouble && !D.bDone)
+ 			{
+@@ -1290,9 +1341,9 @@ namespace rcui
+ 			RowY += 70;
+ 		}
+ 		const float BY = Y + Tall - 136;
+-		Button(X + 60, BY, 340, 84, T(EText::Rematch), true, 0, [this]() { H->Rematch(); });
+-		Button(X + 414, BY, 306, 84, T(EText::ChangeMice), false, 0, [this]() { Return = EScreen::Friends; H->ToMenu(); });
+-		Button(X + 734, BY, 206, 84, T(EText::MainMenu), false, 0, [this]() { Leave(EScreen::Menu); });
++		Button(X + 60, BY, 296, 84, T(EText::Rematch), true, 0, [this]() { H->Rematch(); });
++		Button(X + 370, BY, 284, 84, T(EText::ChangeMice), false, 0, [this]() { Return = EScreen::Friends; H->ToMenu(); });
++		Button(X + 668, BY, 272, 84, T(EText::MainMenu), false, 0, [this]() { Leave(EScreen::Menu); });
+ 	}
+ 
+ 	void UI::DrawDuelEnd()
+@@ -1317,6 +1368,9 @@ namespace rcui
+ 		return {Index % 2 == 0 ? 0.f : 0.5f, Index < 2 ? 0.f : 0.5f, 0.5f, 0.5f};
+ 	}
+ 
++	// El nombre corto, el mismo de «Lugares»
++	std::string UI::RaceWhere() const { return M.Levels.empty() ? M.Race.Where : M.Levels[static_cast<size_t>(M.LevelIndex)].Name; }
++
+ 	std::string UI::PlaceName(int Rank) const
+ 	{
+ 		const EText Names4[4] = {EText::Place1, EText::Place2, EText::Place3, EText::Place4};
+@@ -1370,11 +1424,30 @@ namespace rcui
+ 		const float From = BarX + 222, Long = BarW - 222 - 224;
+ 		Box(From - 5, MidY - 5, Long + 10, 10, 5, 0x907166);
+ 		Box(From - 5, MidY - 5, Long * Clamp01(P.At) + 10, 10, 5, PlayerColor[Player % 4]);
+-		Image("Bandera", From + Long - 6, MidY - 34, 32, 46);
++		Flag(From + Long - 6, MidY - 34, 32, 46);
++		// los rivales que van pegados se apartan lo justo para verse: a la derecha los de delante, a la izquierda los de detrás
++		std::vector<int> Order;
+ 		for (int Other = 0; Other < static_cast<int>(R.Players.size()); ++Other)
+ 		{
+-			if (Other == Player) continue;
+-			const float At = From + Long * Clamp01(R.Players[static_cast<size_t>(Other)].At);
++			if (Other != Player) Order.push_back(Other);
++		}
++		const auto Gone = [&R](int Who) { return R.Players[static_cast<size_t>(Who)].At; };
++		std::stable_sort(Order.begin(), Order.end(), [&](int A, int B) { return std::fabs(Gone(A) - P.At) < std::fabs(Gone(B) - P.At); });
++		float Ahead = From + Long * Clamp01(P.At) + 31, Behind = Ahead - 62;
++		for (const int Other : Order)
++		{
++			const bool bAhead = Gone(Other) > P.At || (Gone(Other) == P.At && R.Players[static_cast<size_t>(Other)].Place < P.Place);
++			float At = From + Long * Clamp01(Gone(Other));
++			if (bAhead)
++			{
++				At = std::min(std::max(At, Ahead), From + Long);
++				Ahead = At + 20;
++			}
++			else
++			{
++				At = std::max(std::min(At, Behind), From);
++				Behind = At - 20;
++			}
+ 			Box(At - 13, MidY - 13, 26, 26, 13, Wine);
+ 			Box(At - 9, MidY - 9, 18, 18, 9, PlayerColor[Other % 4]);
+ 		}
+@@ -1454,7 +1527,7 @@ namespace rcui
+ 	{
+ 		const RaceView& R = M.Race;
+ 		Box(X, Y, InW, InH, 0, 0x2a0a10);
+-		Str(R.Where, X + 48, Y + 56, EFont::Title, 38, Cheese, 0, InW - 96);
++		Str(RaceWhere(), X + 48, Y + 56, EFont::Title, 38, Cheese, 0, InW - 96);
+ 		const int Count = static_cast<int>(R.Players.size());
+ 		if (R.Route.size() > 1)
+ 		{
+@@ -1479,12 +1552,20 @@ namespace rcui
+ 			for (const Vec3& P : R.Route) Path.push_back(Put(P));
+ 			Line(Path, 16, Rail);
+ 			for (size_t Index = 1; Index + 1 < Path.size(); ++Index) Box(Path[Index].X - 6, Path[Index].Y - 6, 12, 12, 6, Brown);
+-			Image("Bandera", Path.back().X - 6, Path.back().Y - 58, 40, 58);
+-			for (int Rank = Count - 1; Rank >= 0; --Rank) // el primero, encima
++			Flag(Path.back().X - 6, Path.back().Y - 58, 40, 58);
++			std::vector<Vec2> Used;
++			for (int Rank = 0; Rank < Count; ++Rank) // el primero, en su sitio; los que van pegados, apilados encima para que se vean todos
+ 				for (int Index = 0; Index < Count; ++Index)
+ 				{
+ 					if (R.Players[static_cast<size_t>(Index)].Place != Rank) continue;
+-					const Vec2 At = R.Players[static_cast<size_t>(Index)].Finish >= 0 ? Path.back() : Put(R.Players[static_cast<size_t>(Index)].Spot);
++					Vec2 At = R.Players[static_cast<size_t>(Index)].Finish >= 0 ? Path.back() : Put(R.Players[static_cast<size_t>(Index)].Spot);
++					for (size_t Before = 0; Before < Used.size(); ++Before)
++					{
++						if (std::hypot(At.X - Used[Before].X, At.Y - Used[Before].Y) >= 40) continue;
++						At = {Used[Before].X, Used[Before].Y - 42};
++						Before = static_cast<size_t>(-1); // vuelve a mirar desde el primero: solo sube, así que termina
++					}
++					Used.push_back(At);
+ 					Box(At.X - 22, At.Y - 22, 44, 44, 22, White);
+ 					Tag(Index, At.X, At.Y, 36);
+ 				}
+@@ -1498,7 +1579,7 @@ namespace rcui
+ 			Str(PlaceName(P.Place), CardX + 16, CardY + 42, EFont::Title, 32, P.Place == 0 ? Cheese : White, 0, 74);
+ 			Tag(Index, CardX + 116, CardY + 42, 38);
+ 			Str(P.Name, CardX + 146, CardY + 27, EFont::Bold, 24, White, 0, Wide - 170);
+-			Str(P.Finish >= 0 ? Time(P.Finish) : std::to_string(static_cast<int>(100 * Clamp01(P.At))) + " %", CardX + 146, CardY + 58, EFont::Text, 24, Cream, 0, Wide - 170);
++			Str(P.Finish >= 0 ? Time(P.Finish) : T(EText::Percent, {std::to_string(static_cast<int>(100 * Clamp01(P.At)))}), CardX + 146, CardY + 58, EFont::Text, 24, Cream, 0, Wide - 170);
+ 		}
+ 	}
+ 
+@@ -1572,6 +1653,7 @@ namespace rcui
+ 			case EScreen::Places: DrawPlaces(); break;
+ 			case EScreen::Garage: DrawGarage(); break;
+ 			case EScreen::Friends: DrawFriends(); break;
++			case EScreen::Credits: DrawCredits(); break;
+ 			default: DrawMenu(); break;
+ 			}
+ 		}
+@@ -1629,6 +1711,13 @@ namespace rcui
+ 		else
+ 		{
+ 			const EScreen From = Now;
++			if (From == EScreen::Credits) // a Ajustes, sobre la misma fila
++			{
++				Now = EScreen::Settings;
++				LastPage = -1;
++				Want = M.Languages > 1 ? 5 : 4;
++				return;
++			}
+ 			Now = EScreen::Menu;
+ 			LastPage = -1;
+ 			// vuelve sobre la opción por la que se entró
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.h b/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
+index ac1a46d..04f80ed 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
+@@ -42,7 +42,7 @@ namespace rcui
+ 
+ 	enum class EKey { None, Up, Down, Left, Right, Accept, Back, Tab, Alt, Prev, Next, Start };
+ 	enum class EMode { Menu, Play, Pause, End };
+-	enum class EScreen { Menu, Places, Garage, Friends, Settings };
++	enum class EScreen { Menu, Places, Garage, Friends, Settings, Credits };
+ 
+ 	struct Level
+ 	{
+@@ -142,6 +142,7 @@ namespace rcui
+ 		bool bFriends = false, bBots = false;   // existe el modo; hay máquina para los puestos vacíos
+ 		int FriendsTarget = 5;
+ 		// demo
++		bool bLostPad = false;                  // la pausa salió porque se desconectó un mando
+ 		bool bDemo = false, bPlaza = true;      // es la demo; se puede jugar en la Plaza Mayor
+ 		bool bStore = false;                    // hay página de Steam que abrir; sin ella no sale el botón
+ 		DuelView Duel;
+@@ -267,6 +268,7 @@ namespace rcui
+ 		void Arc(float CX, float CY, float R, float From, float To, float Thick, uint32_t Rgb, float A = 1, bool bRound = true);
+ 		void Wedges(float CX, float CY, float Size, int Grade);
+ 		void Paper(float X, float Y, float W, float Hh);
++		void Flag(float X, float Y, float InW, float InH);
+ 		float KeyCap(const std::string& Key, const std::string& Pad, float X, float CenterY);
+ 		void Footer(const std::vector<Hint>& Hints);
+ 		void Layers();
+@@ -285,6 +287,7 @@ namespace rcui
+ 		void DrawGarage();
+ 		void DrawFriends();
+ 		void DrawSettings();
++		void DrawCredits();
+ 		void DrawHud(double Dt);
+ 		void DrawMeter(double Dt);
+ 		void Meter(double& Show, bool bSees, double Lean, float CX, float CY, float Scale, const std::string& Left, const std::string& Right, bool bRound, double Dt);
+@@ -302,6 +305,7 @@ namespace rcui
+ 		void DrawRaceEnd();
+ 		void DrawGames(float Right);
+ 		std::string PlaceName(int Rank) const;
++		std::string RaceWhere() const;
+ 		bool Together() const { return M.Duel.bActive || M.Race.bActive; }
+ 		std::vector<int> Races() const;         // posiciones en Levels donde se puede correr
+ 		void DrawPause();
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl b/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
+index 41677a5..cdde31e 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
+@@ -30,7 +30,6 @@ RCT(Level3, "medio")
+ RCT(Level4, "difícil")
+ RCT(Level5, "experto")
+ RCT(YourBest, "Tu récord")
+-RCT(NoBest, "Sin récord")
+ RCT(Bits, "Quesitos")
+ RCT(Gold, "Oro")
+ RCT(Mouse, "Ratón")
+@@ -45,7 +44,7 @@ RCT(Falls0, "sin caídas")
+ RCT(Falls1, "1 caída")
+ RCT(FallsN, "{0} caídas")
+ RCT(Resume, "Seguir")
+-RCT(LastCheck, "Volver al último control")
++RCT(LastCheck, "Volver al último punto de control")
+ RCT(StartOver, "Empezar de nuevo")
+ RCT(OtherPlace, "Elegir otro lugar")
+ RCT(MainMenu, "Menú principal")
+@@ -106,7 +105,7 @@ RCT(CtlTurn, "Girar")
+ RCT(CtlJump, "Saltar: mantén y suelta")
+ RCT(CtlLean, "Equilibrio")
+ RCT(CtlCamera, "Cámara")
+-RCT(CtlRetry, "Volver al último control")
++RCT(CtlRetry, "Volver al punto de control")
+ RCT(CtlRestart, "Empezar de nuevo")
+ RCT(CtlPause, "Pausa")
+ RCT(KeyRoll, "W y S")
+@@ -131,7 +130,7 @@ RCT(LessonCharge, "Mantén y suelta: más carga, más lejos")
+ RCT(LessonAll, "¡El último! Toma vuelo y salta largo")
+ RCT(TipRight, "Te vas a la derecha: endereza")
+ RCT(TipLeft, "Te vas a la izquierda: endereza")
+-RCT(FriendsRules, "Plaza Mayor, Madrid. Siempre hay un arco menos que ratones. Gana quien llega a {0}.")
++RCT(FriendsRules, "Plaza Mayor, Madrid. Siempre hay un arco menos que ratones. Gana quien llega a {0} puntos.")
+ RCT(SeatKeysA, "Teclado: A, D y Espacio")
+ RCT(SeatKeysB, "Teclado: flechas y Enter")
+ RCT(SeatPad, "Mando {0}")
+@@ -141,7 +140,7 @@ RCT(SeatReady, "Listo")
+ RCT(SeatBot, "Juega la máquina")
+ RCT(SeatEmpty, "Puesto libre")
+ RCT(Start, "Empezar")
+-RCT(Ready, "Entrar y listo")
++RCT(Ready, "Entrar / Listo")
+ RCT(ChangeMouse, "Cambiar ratón")
+ RCT(MatchPoint, "Punto de partido para {0}")
+ RCT(MatchPointMany, "Punto de partido")
+@@ -164,7 +163,7 @@ RCT(Place4, "4.º")
+ RCT(Go, "¡Ya!")
+ RCT(WaitOthers, "Faltan los demás")
+ RCT(LiftTitle, "¡Atajo!")
+-RCT(LiftText, "Reapareces un control más adelante")
++RCT(LiftText, "Reapareces un punto de control más adelante")
+ RCT(FirstHome, "¡{0} ya llegó!")
+ RCT(TimeLeft, "Quedan {0} segundos")
+ RCT(NotArrived, "Sin llegar")
+@@ -202,3 +201,11 @@ RCT(Cielo3Name, "El vals del cielo III")
+ RCT(Cielo3Text, "Solo para expertos: llega antes que el sol.")
+ RCT(NocheName, "París de noche")
+ RCT(NocheText, "Los mismos tejados, sin luz y sin perdón.")
++RCT(Credits, "Créditos")
++RCT(CreditsEngine, "Motor")
++RCT(CreditsEngineText, "Cheesy Does It uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere. Unreal® Engine, Copyright 1998-2027, Epic Games, Inc. All rights reserved.")
++RCT(CreditsFonts, "Letras")
++RCT(CreditsFontsText, "Chango: Copyright (c) 2011 Fontstage. Rubik: Copyright 2015 The Rubik Project Authors. Las dos con la SIL Open Font License 1.1, que está en la carpeta Licencias del juego.")
++RCT(CreditsSounds, "Instrumentos")
++RCT(CreditsSoundsText, "Grabaciones de dominio público (CC0) de VCSL, VSCO 2 CE, FreePats, sfzinstruments y Kenney. ¡Gracias!")
++RCT(PadLost, "Se desconectó un mando. Vuelve a conectarlo o usa otro.")
+diff --git a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
+index 2761e49..13dc2be 100644
+--- a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
++++ b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
+@@ -362,6 +362,7 @@ void SRCRoot::FillModel()
+ 	Model.bDemo = RCDemo::IsOn();
+ 	Model.bStore = RCDemo::StoreApp() > 0;
+ 	Model.bPlaza = RCDemo::HasPlaza();
++	Model.bLostPad = Game->LostPad();
+ 	Model.bFriends = Game->HasFriends();
+ 	Model.bBots = Game->HasBots();
+ 	Model.bRaceBots = Game->HasRaceBots();
+diff --git a/Tests/empaquetar.ps1 b/Tests/empaquetar.ps1
+index 3655b21..7ea722d 100644
+--- a/Tests/empaquetar.ps1
++++ b/Tests/empaquetar.ps1
+@@ -10,4 +10,5 @@ $w=[Diagnostics.Stopwatch]::StartNew()
+ & F:\UE_5.9\Engine\Build\BatchFiles\RunUAT.bat BuildCookRun "-project=$j\CheesyDoesIt.uproject" -noP4 -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak -archive "-archivedirectory=$d" @mas "-AdditionalCookerOptions=-notraceserver" -nodebuginfo -utf8output -unattended > "$j\Saved\Logs\paquete.log"
+ "salida $LASTEXITCODE, $([int]$w.Elapsed.TotalSeconds) s"
+ Select-String "$j\Saved\Logs\paquete.log" -Pattern 'BUILD SUCCESSFUL|BUILD FAILED|error C|Error:|Failure' | Select-Object -First 15 | ForEach-Object Line
++if(Test-Path "$d\Windows"){ New-Item -ItemType Directory -Force "$d\Windows\Licencias" | Out-Null; Copy-Item "$j\Content\UI\Licencias\*" "$d\Windows\Licencias" -Force } # las letras piden llevar su licencia a la vista
+ $x=Get-ChildItem $d -Recurse -File; "$([int](($x|Measure-Object Length -Sum).Sum/1MB)) MB, $($x.Count) archivos"
+\ No newline at end of file

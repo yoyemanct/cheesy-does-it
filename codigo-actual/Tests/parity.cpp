@@ -24,8 +24,6 @@ static World Load(const std::string& File)
 		else if (K == "slide") { S >> M.Axis >> M.Amp >> M.W; W.Movers.push_back(M); }
 		else if (K == "pend") { M.Kind = EMover::Pendulum; S >> M.X >> M.Y >> M.Z >> M.L >> M.Amp >> M.W >> M.Ph; W.Movers.push_back(M); }
 		else if (K == "pulley") { M.Kind = EMover::Pulley; S >> M.Range >> M.VMax >> M.Acc >> M.Wait >> M.bSack; W.Movers.push_back(M); }
-		else if (K == "sink") { M.Kind = EMover::Sink; M.Axis = 1; S >> M.Amp >> M.Ph >> M.Beat >> M.Cycle >> M.Down >> M.Ramp; W.Movers.push_back(M); }
-		else if (K == "bellows") { M.Kind = EMover::Bellows; M.Axis = 2; S >> M.Amp >> M.Ph >> M.Beat >> M.Open >> M.Hold >> M.Shut; W.Movers.push_back(M); }
 		else if (K == "mate") { M.Kind = EMover::PulleyMate; W.Movers.push_back(M); }
 		else if (K == "balloon") { M.Kind = EMover::Balloon; S >> M.Range >> M.VMax >> M.Acc >> M.Wait; W.Movers.push_back(M); }
 		else if (K == "check") { Respawn R; S >> R.X >> R.Y >> R.Z >> R.Yaw >> R.R; W.Checks.push_back(R); }
@@ -39,7 +37,7 @@ int main(int Argc, char** Argv)
 {
 	if (Argc < 2) return 2;
 	const std::string Dir = std::string(Argv[1]) + "/";
-	std::map<std::string, World> Worlds;
+	std::map<std::string, World> Worlds{{"nubes", Load(Dir + "nubes.txt")}, {"cocina", Load(Dir + "cocina.txt")}, {"paris", Load(Dir + "paris.txt")}};
 	const std::map<std::string, EWheel> Wheels{{"queso", EWheel::Queso}, {"chapa", EWheel::Chapa}, {"ficha", EWheel::Ficha}, {"dona", EWheel::Dona}};
 	constexpr int N = 31;
 	const char* Names[] = {"x", "y", "z", "yaw", "vx", "vy", "vz", "phi", "dphi", "yawR", "charge", "spin", "time", "coyote", "air"};
@@ -49,7 +47,6 @@ int main(int Argc, char** Argv)
 	while (List >> File >> Level >> Wheel >> Easy >> Count >> Name)
 	{
 		std::vector<double> D(static_cast<size_t>(Count * N)); std::ifstream In(Dir + File, std::ios::binary); In.read(reinterpret_cast<char*>(D.data()), static_cast<std::streamsize>(D.size() * 8));
-		if (!Worlds.count(Level)) Worlds[Level] = Load(Dir + Level + ".txt");
 		World W = Worlds.at(Level); Sim S(W, Wheels.at(Wheel), Easy != 0); long First = -1; double Worst = 0;
 		for (long I = 0; I < Count; ++I)
 		{
@@ -72,7 +69,6 @@ int main(int Argc, char** Argv)
 	for (int J = 0; J < 15; ++J) std::printf("  error máx %-7s %.3g\n", Names[J], Max[J]);
 	std::printf("  eventos C++:"); for (auto& [K, V] : Seen) std::printf(" %d:%d", K, V); std::printf("\n");
 
-	if (!std::ifstream(Dir + "pose.txt")) return RunsBad ? 1 : 0; // el cielo no repite la prueba de la pose
 	// pose
 	std::ifstream P(Dir + "pose.txt"); std::string K, Parent; int NP; P >> K >> NP; MouseRig M; std::vector<int> Idx; int Missing = 0; double RestErr = 0;
 	const MouseRig Built;
@@ -80,17 +76,8 @@ int main(int Argc, char** Argv)
 		const Joint& J = Built.Joints[static_cast<size_t>(F)]; if (J.Parent != Parent) ++Missing;
 		for (double E : {J.Pos.X - A.X, J.Pos.Y - A.Y, J.Pos.Z - A.Z, J.Rot.X - B.X, J.Rot.Y - B.Y, J.Rot.Z - B.Z}) RestErr = std::max(RestErr, std::fabs(E));
 		M.SetRest(K, Parent, A, B); Idx.push_back(F); }
-	int Frames; P >> K >> Frames; double PosErr = 0, RotErr = 0, AxisErr = 0; int VisBad = 0;
-	for (int F = 0; F < Frames; ++F)
-	{
-		PoseInput O; double Dt, T, Turn; P >> O.Run >> O.bBack >> O.Lean >> O.VY >> O.Speed >> O.Hug >> O.bSqueeze >> O.Steer >> O.bDazed >> Dt >> T >> Turn; M.Pose(O, Dt, T); PosErr = std::max(PosErr, std::fabs(Turn - M.Turn));
-		for (int I : Idx) { bool V; Vec3 A, Sc; Quat Q; P >> V >> A.X >> A.Y >> A.Z >> Sc.X >> Sc.Y >> Sc.Z >> Q.X >> Q.Y >> Q.Z >> Q.W; const Joint& J = M.Joints[static_cast<size_t>(I)]; if (V != J.bVisible) ++VisBad;
-			for (double E : {A.X - J.Pos.X, A.Y - J.Pos.Y, A.Z - J.Pos.Z, Sc.X - J.Scale.X, Sc.Y - J.Scale.Y, Sc.Z - J.Scale.Z}) PosErr = std::max(PosErr, std::fabs(E));
-			const Quat C = FromEuler(J.Rot); for (double E : {Q.X - C.X, Q.Y - C.Y, Q.Z - C.Z, Q.W - C.W}) RotErr = std::max(RotErr, std::fabs(E));
-			// girar y pasar al motor = pasar al motor y girar
-			const Vec3 Pt{0.3, -0.7, 1.1}, L = ToEngine(Rotate(C, Pt)), R = Rotate(ToEngine(C), ToEngine(Pt)); for (double E : {L.X - R.X, L.Y - R.Y, L.Z - R.Z}) AxisErr = std::max(AxisErr, std::fabs(E)); }
-	}
+	// el movimiento del ratón se compara aparte, en paridad_vida.cpp
 	if (!P) ++Missing;
-	std::printf("pose: %d piezas x %d cuadros, faltan %d, reposo %.3g, error pos/escala %.3g, giro %.3g, visibilidad %d, cambio de ejes %.3g\n", NP, Frames, Missing, RestErr, PosErr, RotErr, VisBad, AxisErr);
-	return RunsBad || Missing || VisBad || PosErr > 1e-9 || RotErr > 1e-9 || AxisErr > 1e-9;
+	std::printf("reposo: %d piezas, faltan %d, error %.3g\n", NP, Missing, RestErr);
+	return RunsBad || Missing || RestErr > 1e-9;
 }

@@ -694,6 +694,7 @@ void ARCGameMode::HandleEvents()
 	const FVector Here = RCConv::Position(S.X, S.Y, S.Z);
 	for (const rc::Event& Event : Events)
 	{
+		Pawn->Rig.OnEvent(Event, S); // rebotes, sustos, caídas y alivio del ratón
 		switch (Event.Type)
 		{
 		case rc::EEvent::Charge:
@@ -720,7 +721,6 @@ void ARCGameMode::HandleEvents()
 			break;
 		case rc::EEvent::Fall:
 		{
-			Pawn->Rig.BeginFly(S);
 			const int32 Which = S.Falls % 3;
 			Say(Which == 0 ? RCTEXT("Ouch1", "¡Ay!") : Which == 1 ? RCTEXT("Ouch2", "¡Uy!") : RCTEXT("Ouch3", "¡Al suelo!"), 0.9);
 			Notify(ERCSound::Fall, 1, Here);
@@ -1157,6 +1157,11 @@ void ARCGameMode::UiTest(double RealDt)
 			App.OnControllerAnalog(EKeys::Gamepad_LeftX.GetFName(), User, Device, FCString::Atof(*Part[2]));
 			App.OnControllerAnalog(EKeys::Gamepad_LeftY.GetFName(), User, Device, Part.IsValidIndex(3) ? FCString::Atof(*Part[3]) : 0.f);
 		}
+	}
+	else if (Part[0] == TEXT("llegada") && Sim) // a 8 m de la meta: rodando se ve el festejo de verdad
+	{
+		const rc::Goal& End = LevelActor->SimWorld.Finish;
+		Sim->Spawn(rc::Respawn{End.X, End.Y, End.Z + 8, 0});
 	}
 	else if (Part[0] == TEXT("meta") && Sim)
 	{

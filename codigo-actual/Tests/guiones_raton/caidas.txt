@@ -1,0 +1,44 @@
+# Cuatro caidas seguidas en modo real: susto, sudor y las cuatro formas de caer
+nivel nubes
+facil 0
+t 1.30 4.00 rodar
+t 1.30 4.00 equilibrio 1
+foto 2.20 c00
+foto 2.48 c01
+foto 2.76 c02
+foto 3.04 c03
+foto 3.32 c04
+foto 3.60 c05
+foto 3.88 c06
+foto 4.16 c07
+t 9.30 12.00 rodar
+t 9.30 12.00 equilibrio -1
+foto 10.20 c10
+foto 10.48 c11
+foto 10.76 c12
+foto 11.04 c13
+foto 11.32 c14
+foto 11.60 c15
+foto 11.88 c16
+foto 12.16 c17
+t 17.30 20.00 rodar
+t 17.30 20.00 equilibrio 1
+foto 18.20 c20
+foto 18.48 c21
+foto 18.76 c22
+foto 19.04 c23
+foto 19.32 c24
+foto 19.60 c25
+foto 19.88 c26
+foto 20.16 c27
+t 25.30 28.00 rodar
+t 25.30 28.00 equilibrio -1
+foto 26.20 c30
+foto 26.48 c31
+foto 26.76 c32
+foto 27.04 c33
+foto 27.32 c34
+foto 27.60 c35
+foto 27.88 c36
+foto 28.16 c37
+fin 33

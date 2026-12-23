@@ -1,8 +1,8 @@
 #pragma once
 
-#include <deque>
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "RCCore/RCWatch.h"
 #include "RCCore/RCScript.h"
 #include "RCCore/RCSim.h"
 #include "RCGame/RCAudioSubsystem.h"
@@ -177,11 +177,20 @@ private:
 	rc::Respawn DuelFrom[4]; // solo para comparar posiciones
 	TArray<double> DuelShots;
 	TArray<FString> DuelLights; // -RCDuelLights=archivo: una variante de luz por foto
-	// Solo para medir la pantalla dividida: -RCVistas=2..4 con -RCScript. Las vistas de más repiten el recorrido con 4, 8 y 12 s de retraso
+	// Solo para medir la pantalla dividida: -RCVistas=2..4 con -RCScript. Cada vista tiene su ratón con su física y su piloto (-RCVistasGuion=archivo),
+	// en el mismo mundo; salen con 4, 8 y 12 s de retraso. No repetir posiciones de otro: las cestas y el globo ya no están ahí
 	void SplitStart();
-	void SplitFrame(double RealDt);
-	TArray<ARCPawn*> SplitPawns; // los mantiene vivos el nivel
-	std::deque<rc::Sim> SplitPast;
+	void SplitStep();
+	void SplitFrame(double Dt);
+	void SplitEnd();
+	struct FSplitMouse
+	{
+		ARCPawn* Pawn = nullptr; // lo mantiene vivo el nivel
+		TUniquePtr<rc::Sim> Sim;
+		TUniquePtr<rc::Script> Script;
+	};
+	TArray<FSplitMouse> Others;
+	rc::Watch Watches[4]; // uno por ratón
 	int32 SplitViews = 1;
 	double SplitPhoto = -1; // -RCVistasFoto=T
 	void PauseTest(double RealDt);

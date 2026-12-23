@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "RCCore/RCDuelBot.h"
+#include "RCCore/RCWatch.h"
 #include "RCDuelActor.generated.h"
 
 class ARCBurst;
@@ -42,6 +43,9 @@ public:
 	float TopCharge() const;
 	FVector TagPosition(int32 Player) const;
 	const rc::Duel* Rules() const { return Duel.Get(); }
+#if RC_PRUEBAS
+	FString WatchReport() const;
+#endif
 
 private:
 	void HandleEvents();
@@ -57,4 +61,7 @@ private:
 	TArray<rc::DuelBot> Bots;
 	FRandomStream Random;
 	double Confetti = 0, Shake = 0;
+#if RC_PRUEBAS
+	rc::Watch Watches[MaxPlayers]; // uno por ratón
+#endif
 };

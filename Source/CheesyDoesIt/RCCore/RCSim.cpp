@@ -350,8 +350,12 @@ namespace rc
 		}
 		StepDt = Dt;
 		T += Dt;
-		MoveWorld(Dt);
-		StepReactive(Dt);
+		// en un mundo compartido las piezas las mueve solo el primero: si no, avanzarían una vez por ratón en cada paso
+		if (W->Sims.empty() || W->Sims.front() == this)
+		{
+			MoveWorld(Dt);
+			StepReactive(Dt);
+		}
 		if (!bStarted && (In.bGo || In.bBrake || In.Steer != 0 || In.bJump || In.Bal != 0)) bStarted = true;
 		if (bStarted && !bDone) Time += Dt;
 		const double SX = std::sin(Yaw), SZ = -std::cos(Yaw), RX = -SZ, RZ = SX;
@@ -505,7 +509,7 @@ namespace rc
 		}
 		else
 		{
-			Y += VY * Dt;
+			Rise(Dt);
 			if (VY <= 0 && PS > -1e8 && Y <= PS)
 			{
 				const double Imp = -VY;
@@ -558,6 +562,25 @@ namespace rc
 				Emit(EEvent::GetUp);
 			}
 		}
+	}
+
+	// Sube o cae. Al saltar debajo de algo topa con la cabeza: sin esto entraba en la pieza y Walls lo sacaba de lado de golpe
+	void Sim::Rise(double Dt)
+	{
+		constexpr double Head = 1.5; // la misma altura que usa Walls
+		double Next = Y + VY * Dt;
+		if (VY > 0)
+		{
+			const double FX = std::sin(Yaw), FZ = -std::cos(Yaw);
+			for (const Collider& C : W->Cols)
+			{
+				if (C.Shape == EShape::Sphere || C.Bot <= Y + Head || C.Bot > Next + Head) continue;
+				if (!Inside(C, X, Z) && !Inside(C, X + FX * 0.35, Z + FZ * 0.35) && !Inside(C, X - FX * 0.35, Z - FZ * 0.35)) continue;
+				Next = std::max(Y, C.Bot - Head - 0.001);
+				VY = 0;
+			}
+		}
+		Y = Next;
 	}
 
 	void Sim::Walls()

@@ -226,6 +226,8 @@ void ARCPawn::FixedCamera(const rc::CameraView& View)
 	PlaceCamera(false, 0);
 }
 
+FVector ARCPawn::DrawnAt() const { return RigRoot->GetComponentLocation(); }
+
 double ARCPawn::ScreenAspect()
 {
 	FVector2D View(16, 9);

@@ -43,3 +43,9 @@ Problema: Unreal bajaba los sonidos mono 6 dB más que la música. Opciones: mul
 - El ratón cacao usa las mallas del blanco con otros colores.
 - 600 partidas de simulados fuera del motor (`Tests/partidas.ps1`): todas terminan; con cuatro, 53 s de mediana y 142 s la más larga.
 - 1920x1080 con cuatro jugadores: 94 fps de media y 68,6 en el 1 % peor.
+## Ratón que flotaba y vigilante de física (22-12-2026)
+- Lo que se vio: en la medición de pantalla dividida, las vistas 2 a 4 repetían posiciones viejas del primer ratón; la cesta y el globo ya no estaban ahí y cruzaban el aire. Era la herramienta de prueba, no un modo del menú. Ahora cada vista tiene su ratón con física y piloto propios.
+- Error real encontrado de paso: con varios `Sim` en un mundo con piezas móviles, cada uno movía la cesta y el globo. Ahora las mueve solo el primero de `World::Sims`. La Plaza Mayor no tiene piezas móviles y no se notaba.
+- Error real en La cocina: saltar debajo de una repisa sacaba al ratón de lado 0,6 m. `Sim::Rise` topa con la cabeza. El prototipo tiene el mismo fallo.
+- `RCWatch` vigila flotar, atravesar, subir sin motivo, hundirse y dibujo distinto de la física (5 cm). Fuera del motor: `Tests/vigilar.ps1`, todos los niveles en unos 40 s. En el motor sale solo en guiones y partidas.
+- Dos ratones no chocan entre sí en la medición de vistas; en la partida de amigos sí.

@@ -30,6 +30,7 @@ public:
 	// Cámara quieta de la partida entre amigos
 	void FixedCamera(const rc::CameraView& View);
 	static double ScreenAspect();
+	FVector DrawnAt() const; // dónde está dibujada la rueda
 
 	rc::PlayerRig Rig;
 	rc::FollowCamera Follow;

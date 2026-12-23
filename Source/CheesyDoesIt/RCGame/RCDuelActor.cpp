@@ -129,8 +129,25 @@ void ARCDuelActor::Step(double Dt)
 		}
 	}
 	Duel->Step(Dt, Orders);
+#if RC_PRUEBAS
+	for (int32 Player = 0; Player < Count(); ++Player)
+	{
+		bool bPushed = false;
+		for (const rc::DuelEvent& Event : Duel->Events) bPushed = bPushed || (Event.Type == rc::EDuelEvent::Stomp && Event.A == Player);
+		Watches[Player].Step(*Duel->Sims[Player], 0, bPushed);
+	}
+#endif
 	HandleEvents();
 }
+
+#if RC_PRUEBAS
+FString ARCDuelActor::WatchReport() const
+{
+	FString Text;
+	for (int32 Player = 0; Player < Count(); ++Player) Text += FString::Printf(TEXT("%sraton %d %s"), Player ? TEXT(" || ") : TEXT(""), Player + 1, UTF8_TO_TCHAR(Watches[Player].Report().c_str()));
+	return Text;
+}
+#endif
 
 void ARCDuelActor::HandleEvents()
 {
@@ -223,6 +240,10 @@ void ARCDuelActor::UpdateVisuals(double Dt, double Time)
 		S.bDone = Duel->bDone && Duel->Winner == Player; // solo celebra quien gana
 		Mice[Player]->UpdateRig(S, Dt, Time);
 		S.bDone = bWas;
+#if RC_PRUEBAS
+		const FVector At3 = Mice[Player]->DrawnAt() / 100.0;
+		Watches[Player].Drawn(S, At3.Y, At3.Z, -At3.X);
+#endif
 		if (Mice[Player]->Rig.Frame.bMouseHit)
 		{
 			const rc::Vec3& At = Mice[Player]->Rig.Frame.MousePos;

@@ -5,7 +5,6 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
-#include <algorithm>
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
@@ -280,6 +279,7 @@ void ARCGameMode::MouseHome()
 void ARCGameMode::NewRun()
 {
 	for (rc::Bit& Bit : LevelActor->SimWorld.Bits) Bit.bGot = false;
+	LevelActor->SimWorld.Sims.clear();
 	Sim = MakeUnique<rc::Sim>(LevelActor->SimWorld, static_cast<rc::EWheel>(Save->WheelIndex), Save->bEasy);
 	Accumulator = 0;
 	ConfettiTime = 0;
@@ -775,53 +775,96 @@ void ARCGameMode::ScriptEnd()
 	CaptureFrames.Sort();
 	const int32 Count = CaptureFrames.Num();
 	const FString Result = FString::Printf(TEXT("%s t=%.2f meta=%d caidas=%d quesitos=%d fps=%.1f fps1%%=%.1f fpsmin=%.1f cuadros=%d guardado=%d vistas=%d"), *Name, ScriptStep * rc::FixedDt, Sim->bDone ? 1 : 0, Sim->Falls,
-		BitsTaken(), Total > 0 ? Count / Total : 0.0, Count > 0 ? 1.0 / CaptureFrames[FMath::Min(Count - 1, Count * 99 / 100)] : 0.0, Count > 0 ? 1.0 / CaptureFrames.Last() : 0.0, Count, bSaved ? 1 : 0, 1 + SplitPawns.Num());
+		BitsTaken(), Total > 0 ? Count / Total : 0.0, Count > 0 ? 1.0 / CaptureFrames[FMath::Min(Count - 1, Count * 99 / 100)] : 0.0, Count > 0 ? 1.0 / CaptureFrames.Last() : 0.0, Count, bSaved ? 1 : 0, 1 + Others.Num());
 	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guion] %s"), *Result);
 	// Shipping no escribe registro: el resultado queda también en un archivo
 	FFileHelper::SaveStringToFile(Result + LINE_TERMINATOR, *(ScriptOut / TEXT("resumen.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+	SplitEnd();
 	Script.Reset();
 }
 
 void ARCGameMode::SplitStart()
 {
-	SplitPast.clear();
-	for (int32 View = SplitPawns.Num() + 1; View < FMath::Min(SplitViews, 4); ++View)
+	for (rc::Watch& One : Watches) One = rc::Watch();
+	FString File = ScriptFiles[ScriptIndex], Text;
+	FParse::Value(FCommandLine::Get(), TEXT("RCVistasGuion="), File);
+	for (int32 View = 1; View < FMath::Min(SplitViews, 4); ++View)
 	{
-		FString Error;
-		const ULocalPlayer* Player = GetGameInstance()->CreateLocalPlayer(View, Error, true);
-		ARCPawn* Other = Player && Player->PlayerController ? Cast<ARCPawn>(Player->PlayerController->GetPawn()) : nullptr;
-		if (!Other)
+		std::string Error;
+		FString Reason;
+		if (Others.Num() < View)
 		{
-			UE_LOG(LogCheesyDoesIt, Error, TEXT("[Guion] vista %d: %s"), View + 1, *Error);
-			continue;
+			const ULocalPlayer* Player = GetGameInstance()->CreateLocalPlayer(View, Reason, true);
+			FSplitMouse Mouse;
+			Mouse.Pawn = Player && Player->PlayerController ? Cast<ARCPawn>(Player->PlayerController->GetPawn()) : nullptr;
+			Others.Add(MoveTemp(Mouse));
 		}
-		Other->BuildRig(static_cast<rc::EWheel>(Save->WheelIndex), RCNames::WheelId(Save->WheelIndex), RCNames::MouseId(View % RCNames::MouseCount));
-		SplitPawns.Add(Other);
+		FSplitMouse& Mouse = Others[View - 1];
+		Mouse.Script = MakeUnique<rc::Script>();
+		if (!Mouse.Pawn || !FFileHelper::LoadFileToString(Text, *File) || !Mouse.Script->Load(TCHAR_TO_UTF8(*Text), Error))
+		{
+			UE_LOG(LogCheesyDoesIt, Error, TEXT("[Guion] vista %d: %s %s"), View + 1, *Reason, UTF8_TO_TCHAR(Error.c_str()));
+			Others.SetNum(View - 1);
+			break;
+		}
+		Mouse.Sim = MakeUnique<rc::Sim>(LevelActor->SimWorld, static_cast<rc::EWheel>(Save->WheelIndex), Save->bEasy);
+		// esperan su turno al lado de la salida
+		rc::Respawn At = LevelActor->SimWorld.Start;
+		At.X += View == 1 ? -1.3 : View == 2 ? 1.3 : -2.4;
+		Mouse.Sim->Spawn(At);
+		Mouse.Pawn->BuildRig(static_cast<rc::EWheel>(Save->WheelIndex), RCNames::WheelId(Save->WheelIndex), RCNames::MouseId(View % RCNames::MouseCount));
+		Mouse.Pawn->Rig.Reset();
+		Mouse.Pawn->Follow.Reset(Mouse.Sim->Yaw);
 	}
-	for (ARCPawn* Other : SplitPawns)
-	{
-		Other->Rig.Reset();
-		Other->Follow.Reset(Sim->Yaw);
-	}
+	LevelActor->SimWorld.Sims.clear();
+	if (Others.Num() == 0) return;
+	LevelActor->SimWorld.Sims.push_back(Sim.Get());
+	for (const FSplitMouse& Mouse : Others) LevelActor->SimWorld.Sims.push_back(Mouse.Sim.Get());
 }
 
-void ARCGameMode::SplitFrame(double RealDt)
+// Después del paso del primero, que es quien mueve las piezas del mundo
+void ARCGameMode::SplitStep()
 {
-	SplitPast.push_back(*Sim);
-	while (SplitPast.size() > 2 && SplitPast[1].Time < Sim->Time - 12) SplitPast.pop_front();
-	for (int32 Index = 0; Index < SplitPawns.Num(); ++Index)
+	for (int32 Index = 0; Index < Others.Num(); ++Index)
 	{
-		const double At = Sim->Time - 4.0 * (Index + 1);
-		const auto Found = std::lower_bound(SplitPast.begin(), SplitPast.end(), At, [](const rc::Sim& Past, double Time) { return Past.Time < Time; });
-		rc::Sim& Past = Found == SplitPast.end() ? SplitPast.back() : *Found;
-		SplitPawns[Index]->UpdateRig(Past, RealDt, Clock);
-		SplitPawns[Index]->UpdateCamera(Past, false, RealDt, Clock, 0, 0);
+		FSplitMouse& Mouse = Others[Index];
+		Mouse.Sim->Events.clear();
+		Mouse.Sim->Step(rc::FixedDt, ScriptStep * rc::FixedDt < 4.0 * (Index + 1) ? rc::Input() : Mouse.Script->Next(*Mouse.Sim, rc::FixedDt));
+	}
+	for (int32 Index = 0; Index < Others.Num(); ++Index) Watches[Index + 1].Step(*Others[Index].Sim, 0);
+	Watches[0].Movers(LevelActor->SimWorld, rc::FixedDt);
+}
+
+void ARCGameMode::SplitFrame(double Dt)
+{
+	const auto Check = [](rc::Watch& One, const rc::Sim& S, const ARCPawn& Drawn)
+	{
+		const FVector At = Drawn.DrawnAt() / 100.0;
+		One.Drawn(S, At.Y, At.Z, -At.X);
+	};
+	Check(Watches[0], *Sim, *Pawn);
+	for (int32 Index = 0; Index < Others.Num(); ++Index)
+	{
+		const FSplitMouse& Mouse = Others[Index];
+		Mouse.Pawn->UpdateRig(*Mouse.Sim, Dt, Clock);
+		Mouse.Pawn->UpdateCamera(*Mouse.Sim, false, Dt, Clock, 0, 0);
+		Check(Watches[Index + 1], *Mouse.Sim, *Mouse.Pawn);
 	}
 	if (SplitPhoto > 0 && Sim->Time >= SplitPhoto)
 	{
 		SplitPhoto = -1;
-		FScreenshotRequest::RequestScreenshot(ScriptOut / FString::Printf(TEXT("vistas%d.png"), 1 + SplitPawns.Num()), false, false);
+		FScreenshotRequest::RequestScreenshot(ScriptOut / FString::Printf(TEXT("vistas%d.png"), 1 + Others.Num()), false, false);
 	}
+}
+
+void ARCGameMode::SplitEnd()
+{
+	for (int32 Mouse = 0; Mouse <= Others.Num(); ++Mouse)
+	{
+		const rc::Sim& S = Mouse ? *Others[Mouse - 1].Sim : *Sim;
+		UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guion] vigilancia raton %d en z=%.0f, %d caidas: %s"), Mouse + 1, S.Z, S.Falls, UTF8_TO_TCHAR(Watches[Mouse].Report().c_str()));
+	}
+	LevelActor->SimWorld.Sims.clear();
 }
 
 void ARCGameMode::LightSweep(double RealDt)
@@ -928,6 +971,7 @@ void ARCGameMode::DuelTest(double RealDt)
 	const int32 Count = CaptureFrames.Num();
 	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] partida %d jugadores=%d gana=%d puntos=%s rondas=%d t=%.1f caidas=%d fps=%.1f fps1%%=%.1f fpsmin=%.1f"), ++DuelPlayed, Duel->Count(), Duel->Rules()->Winner + 1, *Score,
 		Duel->Rules()->Round, Duel->Rules()->T, Falls, Total > 0 ? Count / Total : 0.0, Count > 0 ? 1.0 / CaptureFrames[FMath::Min(Count - 1, Count * 99 / 100)] : 0.0, Count > 0 ? 1.0 / CaptureFrames.Last() : 0.0);
+	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] vigilancia partida %d: %s"), DuelPlayed, *Duel->WatchReport());
 	CaptureFrames.Reset();
 	DuelTime = 0;
 	if (DuelPlayed < DuelGames) { StartRun(); return; }
@@ -1158,6 +1202,8 @@ void ARCGameMode::Tick(float DeltaSeconds)
 				In = Script->Next(*Sim, rc::FixedDt);
 				const size_t First = Sim->Events.size();
 				Sim->Step(rc::FixedDt, In);
+				SplitStep();
+				Watches[0].Step(*Sim, First);
 				ScriptRows += rc::Script::Row(*Sim, static_cast<long>(ScriptFrameIndex), static_cast<long>(ScriptStep++), First, In);
 				Accumulator -= rc::FixedDt;
 				continue;
@@ -1215,7 +1261,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
 	LevelActor->UpdateVisuals(Clock);
 	Pawn->UpdateCamera(*Sim, Mode == ERCMode::Menu, Dt, Clock, ConfettiTime, Interface.IsValid() ? Interface->MenuFraction() : 0.0);
 #if RC_PRUEBAS
-	if (SplitPawns.Num() > 0) SplitFrame(Dt);
+	if (Script) SplitFrame(Dt);
 #endif
 
 	MessageTime = FMath::Max(0.0, MessageTime - Dt);

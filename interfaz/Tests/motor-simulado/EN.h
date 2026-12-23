@@ -5,7 +5,7 @@ struct APlayerController{void GetViewportSize(int32&,int32&)const{}bool ProjectW
 struct UWorld{APlayerController*GetFirstPlayerController()const{return nullptr;}};
 struct AActorBase{virtual void Tick(float){}virtual void EndPlay(const EEndPlayReason::Type){}UWorld*GetWorld()const{return nullptr;}virtual~AActorBase()=default;};
 struct AGameModeBase:AActorBase{using Super=AActorBase;};
-struct USaveGame:UObject{};struct USubsystem:UObject{};struct UGameInstanceSubsystem:UObject{};
+struct USaveGame:UObject{};struct USubsystem:UObject{};struct UGameInstanceSubsystem:UObject{virtual ~UGameInstanceSubsystem(){}virtual void Deinitialize(){}};
 struct UTexture2D:UObject{int32 GetSizeX()const{return 1;}int32 GetSizeY()const{return 1;}};
 struct FImageUtils{static UTexture2D*ImportFileAsTexture2D(const FString&){return nullptr;}};
 struct FPaths{static FString ProjectContentDir(){return{};}};

@@ -164,7 +164,7 @@ struct Bench
 		F.Mode(EMode::Pause); Shot("pausa");
 		M.Time = 58.32; M.PreviousBest = 60.06; M.bRecord = true; M.Bits = 9; F.Mode(EMode::End); Shot("meta");
 		M.LevelIndex = 7; M.bRecord = false; Shot("meta_sin_medallas"); M.LevelIndex = 1;
-		M.Duel.bActive = true; M.Duel.Players = {{"Miga", 3, true, {.32f, .7f}}, {"Canela", 4, true, {.4f, .6f}}, {"Humo", 1, true, {.24f, .4f}}, {"Cacao", 2, false, {}}};
+		M.Duel.bActive = true; M.Duel.Players = {{"Miga", 3, true, {.32f, .7f}}, {"Canela", 4, true, {.4f, .6f}}, {"Humo", 1, true, {.24f, .4f}}, {"Cacao", 2, false, {}, true}};
 		F.Mode(EMode::Play); Shot("duelo");
 		M.Duel.bDone = true; M.Duel.Winner = 1; M.Duel.Players[1].Points = 5; F.Mode(EMode::End); Shot("duelo_final");
 		M.Duel = DuelView(); M.bPad = true; F.Mode(EMode::Menu); Shot("menu_mando"); M.bPad = false;

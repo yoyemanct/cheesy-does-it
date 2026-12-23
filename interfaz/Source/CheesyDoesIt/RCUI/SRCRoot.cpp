@@ -157,6 +157,7 @@ SRCRoot::~SRCRoot()
 
 bool SRCRoot::Playing() const { return Game.IsValid() && Game->GetMode() == ERCMode::Play; }
 
+bool SRCRoot::InSettings() const { return Core.IsValid() && Core->Screen() == rcui::EScreen::Settings; }
 double SRCRoot::MenuFraction() const { return Core.IsValid() ? Core->MenuFraction() : 0.0; }
 
 static rcui::EMode RCMode(ERCMode Mode)
@@ -184,7 +185,12 @@ void SRCRoot::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime
 	const FVector2D Size(AllottedGeometry.GetLocalSize());
 	const float Scale = ScaleFor(AllottedGeometry);
 	Commands = &Core->Draw(Model, static_cast<float>(Size.X) / Scale, static_cast<float>(Size.Y) / Scale, InDeltaTime);
-	if (PendingFrames > 0 && --PendingFrames == 0 && !Playing()) FSlateApplication::Get().SetKeyboardFocus(AsShared(), EFocusCause::SetDirectly);
+	if (PendingFrames > 0 && --PendingFrames == 0 && !Playing())
+	{
+		// en la partida entre amigos, la pausa y el final los puede manejar cualquier mando
+		if (Game->GetDuel()) FSlateApplication::Get().SetAllUserFocus(AsShared(), EFocusCause::SetDirectly);
+		else FSlateApplication::Get().SetKeyboardFocus(AsShared(), EFocusCause::SetDirectly);
+	}
 }
 
 // ---------- pintar ----------

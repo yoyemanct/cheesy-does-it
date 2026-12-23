@@ -23,6 +23,7 @@ public:
 	void FocusFirst(ERCMode Mode);
 	// Parte del ancho de pantalla que tapa el menú
 	double MenuFraction() const;
+	bool InSettings() const; // los ajustes abiertos desde la pausa: Start no los cierra
 
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;

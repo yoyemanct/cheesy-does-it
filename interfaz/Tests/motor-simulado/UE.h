@@ -48,6 +48,7 @@ struct FMath{template<class T>static T Min(T a,T b){return a<b?a:b;}template<cla
 struct FColor{uint8 r,g,b;FColor(uint8 a,uint8 c,uint8 d):r(a),g(c),b(d){}};
 struct FLinearColor{float R=0,G=0,B=0,A=1;FLinearColor()=default;FLinearColor(float,float,float,float=1){}explicit FLinearColor(const FColor&){}static const FLinearColor White;};
 struct FGuid{};struct FDelegateHandle{};
+struct FTransform{};struct FRandomStream{explicit FRandomStream(int32=0){}};
 struct UObject{void AddToRoot(){}};
 struct EEndPlayReason{enum Type{Quit};};
 template<class T>struct TAttribute{template<class L>static TAttribute CreateLambda(L){return{};}};

@@ -1006,7 +1006,12 @@ namespace rcui
 			Str(P.Name, X + 82, 73, EFont::Bold, 26, White, 0, 110);
 			const float Step = std::min(37.f, 185.f / static_cast<float>(std::max(1, D.Target)));
 			for (int Point = 0; Point < D.Target; ++Point) Image(Point < P.Points ? "Quesito" : "QuesitoVacio", X + 200 + Step * static_cast<float>(Point), 59, 32, 28);
-			if (P.Points < D.Target && P.Points + (D.bDouble ? 2 : 1) >= D.Target) Match.push_back(Index);
+			if (P.Points < D.Target && P.Points + (P.bDouble ? 2 : 1) >= D.Target) Match.push_back(Index);
+			if (P.bDouble && !D.bDone)
+			{
+				Box(X + Wide / 2 - 42, 126, 84, 40, 20, Cheese);
+				Str("x2", X + Wide / 2, 146, EFont::Bold, 28, 0x1c0a08, 1);
+			}
 			if (P.bPin)
 			{
 				const float PinX = P.Pin.X * W, PinY = P.Pin.Y * Hh;
@@ -1016,7 +1021,7 @@ namespace rcui
 			}
 		}
 		if (D.bDone) return;
-		const std::string Banner = !Match.empty() ? (Match.size() == 1 ? T(EText::MatchPoint, {D.Players[static_cast<size_t>(Match[0])].Name}) : T(EText::MatchPointMany)) : D.bDouble ? T(EText::DoublePoint) : "";
+		const std::string Banner = !Match.empty() ? (Match.size() == 1 ? T(EText::MatchPoint, {D.Players[static_cast<size_t>(Match[0])].Name}) : T(EText::MatchPointMany)) : "";
 		Str(Banner, W / 2, 188, EFont::Title, 46, White, 1, W - 2 * Side, 5);
 	}
 
@@ -1112,7 +1117,7 @@ namespace rcui
 	double UI::MenuFraction() const
 	{
 		if (M.Mode != EMode::Menu) return 0;
-		return Now == EScreen::Menu ? 640.0 / W : Now == EScreen::Garage ? std::min(0.5, 860.0 / W) : 0;
+		return Now == EScreen::Menu ? 470.0 / W : Now == EScreen::Garage ? std::min(0.5, 860.0 / W) : 0;
 	}
 
 	// ---------- moverse ----------

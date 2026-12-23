@@ -60,10 +60,11 @@ namespace rcui
 		int Points = 0;
 		bool bPin = false;                      // dibujar su número sobre el ratón
 		Vec2 Pin;                               // fracción de la pantalla
+		bool bDouble = false;                   // su próximo punto vale doble
 	};
 	struct DuelView
 	{
-		bool bActive = false, bDone = false, bDouble = false;
+		bool bActive = false, bDone = false;
 		int Target = 5, Winner = -1;
 		std::vector<DuelPlayer> Players;
 	};

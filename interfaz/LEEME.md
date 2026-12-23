@@ -8,10 +8,11 @@ Las fotos/ se pintan en un navegador desde la misma lista de dibujos, sobre fond
 
 ## Instalar (en este orden)
 1. Commit de lo que haya. Borrar RCUI/RCStyle.* y RCUI/SRCMeters.*; copiar Source/CheesyDoesIt/RCUI encima.
-2. `patch -p1 < juego.patch` dentro de Source/CheesyDoesIt. Se hizo sobre codigo-actual/copia-anterior: si algo no entra, son bloques cortos (busca INTERFAZ). Toca RCGameMode.h/.cpp y RCSaveGame.h. No cambia Build.cs.
+2. `patch -p1 < juego.patch` dentro de Source/CheesyDoesIt. Hecho sobre aa1a725 (codigo-actual) y entra sin rechazos ni ajustes. Toca RCGameMode, RCDuelActor, RCDuelInput, RCPawn, RCSaveGame y RCRig; agrega RCGame/RCMenuScene. No cambia Build.cs. El resultado completo está en ../codigo-con-interfaz/CheesyDoesIt, por si es más fácil comparar.
 3. Copiar Content/UI (letras TTF y PNG sueltos; se leen en marcha, no se importan). Si el editor ofrece importarlos, decir que no.
 4. Config/DefaultGame.ini, en [/Script/UnrealEd.ProjectPackagingSettings]: `+DirectoriesToAlwaysStageAsUFS=(Path="UI")`. Sin esto, el paquete sale sin letras ni imágenes.
-5. Compilar.
+5. Escena del menú: copiar SourceAssets/*.glb y manifest_menu.json, `python unir_manifest_menu.py <proyecto>`, y en el editor `py import_assets.py`. Copiar Content/Data/menu_escena.json. Sin esto el juego compila igual y el menú usa la salida del nivel, como hoy.
+6. Compilar.
 
 ## Qué mirar primero
 - **Grosor de los arcos** (medidor y anillo): Slate no documenta si el grosor va en píxeles de pantalla. Comparar con fotos/partida.jpg a 1920x1080 y a 1280x720. Si a 1280 salen finos o gruesos, quitar `* Scale * AllottedGeometry.Scale` en SRCRoot::OnPaint.
@@ -24,13 +25,25 @@ Las fotos/ se pintan en un navegador desde la misma lista de dibujos, sobre fond
 ## Qué hace el parche
 - `RCNames::LevelShown`: nubes y cocina del prototipo no salen; con -RCTodos sí. Un nivel nuevo aparece solo al añadirlo a RCNames; si su id está en el catálogo (cueva, paris, cocina, relojero, japon, china, cielo, noche; con número final también), trae nombre, texto, dificultad, postal y etiqueta. OJO: la cocina nueva necesita quitar «cocina» de LevelShown o usar otro id.
 - Guarda quesitos por nivel, medidor, temblor y consejos. Partidas guardadas viejas siguen sirviendo.
-- Ganchos de «Con amigos», apagados: HasFriends, HasBots, StartFriends, Rematch, FillDuel. Con HasFriends() falso el menú no lo muestra.
 
-## Conectar «Con amigos»
-- HasFriends() verdadero; HasBots() solo si la máquina juega de verdad.
-- StartFriends(Line): un asiento por jugador, en orden. Device: -1 = A, D y Espacio; -2 = flechas y Enter; 0 o más = id del mando; State Free = máquina. Mouse = índice de ratón. Hace falta el cuarto ratón (Cacao) en RCNames::MouseCount; Raton_3.png ya está.
-- FillDuel: bActive verdadero en partida, pausa y final; Players con nombre, puntos y Pin (fracción de pantalla sobre la cabeza); Target = Rules.Target; Winner, bDone; bDouble cuando el próximo punto vale doble. Al terminar, SetMode(End). ToMenu debe apagar bActive. Rematch reinicia y pasa a Play.
-- Si ya agregaste un menú o marcador propio en RCUI, este lo reemplaza.
+## «Con amigos», conectado
+- StartFriends guarda el ratón y el control de cada lugar y llama a StartDuel. FRCDuelInput::Assign reparte: mitad izquierda o derecha del teclado, mando por id, o la máquina. Si solo una persona usa el teclado, le sirven las dos mitades.
+- La revancha es StartRun y conserva el reparto. `-RCDuel` sigue con el reparto automático de siempre.
+- «x2» va por jugador, como en las reglas. Cuarto ratón, Cacao, también disponible en el garaje (blanco teñido; no tiene malla propia).
+- Con partida activa, el foco va a todos los usuarios: cualquier mando maneja la pausa y el final.
+- Un mando que nadie eligió y aprieta A en plena partida toma el lugar de una máquina. Ya era así.
+- Comprobado fuera del motor: Tests/controles (reparto de teclado y mandos, 0 fallas) y tipos contra motores simulados.
+
+## Escena del menú (París)
+- Se ve solo con Mode == Menu y el nivel París elegido; en los demás lugares el menú muestra su salida. Diseño: ../menu-escena/menu-antes-despues.jpg.
+- Ancla del ratón (metros, ejes del prototipo): x -60, y 6, z 205; giro 2.405 rad; vaivén 0.08. Van en menu_escena.json. No cambia la física: al jugar, NewRun devuelve al ratón a la salida.
+- La cámara ahora GIRA para dejar el hueco de las opciones; antes se corría de lado. Vale también para el garaje.
+- Ventanas y bombillas laten con M_RC_Luz, que llega con vals-entrega. Sin ese material, quedan fijas.
+- No llevé las dos capas de bruma del prototipo: M_RC_Bruma no se apaga en los bordes. París 2 ya trae la suya. Mirar si hace falta.
+- Mirar primero: que el ratón quede en el centro del hueco derecho y la torre entera; que las casas no aparezcan al jugar; que las alas de las palomas estén bien puestas (una va espejada).
+
+## Orden con vals-entrega
+Primero la interfaz. nucleo.patch entra limpio después. A vals-entrega/parches/juego.patch ya le fallaban 6 bloques sobre aa1a725 sin la interfaz; con ella son 8. Conviene rehacerlo sobre ../codigo-con-interfaz.
 
 ## Provisional o sin hacer
 - Medallas de París (oro 60, plata 72, bronce 90) salen de partidas del robot: RCMedals en SRCRoot.cpp. Con París 2 hay que medir otra vez. Los demás lugares no tienen medallas y no se muestran.

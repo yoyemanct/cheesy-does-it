@@ -5,7 +5,7 @@ Todo es WAV de 48 kHz y 16 bits, en `wav/`. Para oírlo rápido: `escuchar/noved
 La versión que el autor aprobó está completa en `aprobada-2026-12-23/` (lugares.zip, código y MP3).
 - Antes la segunda vuelta sonaba casi igual que la primera. Ahora empieza con un respiro: un solo de otro instrumento con poco acompañamiento. Después crece con una línea nueva y termina más llena. En los silencios de la melodía responde otro instrumento.
 - S_Papel, S_Carpa y S_Sombrilla usan hojas y telas reales. Los demás sonidos no cambiaron.
-- Nuevo: El puerto de los cerros (S_Musica_puerto, S_Meta_puerto y 8 sonidos). Los ciclos salen de escenarios/puerto/nivel_puerto.js; si cambian, mandan esos datos.
+- Nuevo: El puerto de los cerros (S_Musica_puerto, S_Meta_puerto y 11 sonidos). Los ciclos salen de escenarios/puerto/nivel_puerto.js; si cambian, mandan esos datos.
 - Papel, carpa y fuelle quedaban casi tapados por la música: suben de volumen en la tabla. Pandereta baja.
 
 ## Música: la misma melodía en cada lugar
@@ -55,6 +55,7 @@ Volumen = multiplicador de partida, por ajustar en el juego. C = 180/168 s. Vari
 | S_Funicular_Arranca | Puerto, cuando el carro arranca: (t/C - fase) mod 10 pasa por 2 y por 7 | .30 |
 | S_Funicular_Llega | Puerto, cuando el carro se detiene: b pasa por 5 y por 0 | .35 |
 | S_Bocina | Puerto, una vez, a los 4 compases de empezar | .20 |
+| S_Gaviota_1..3 | Puerto, una al azar cada 10 a 25 s, desde el mar | .08 |
 | S_Olas (bucle, 24 compases) | Puerto, ambiente | .06 |
 | S_Meta_<lugar> | reemplaza a S_Meta; cielo sirve para los tres recorridos | .60 |
 
@@ -68,6 +69,7 @@ Agua, viento y olas no pasan de .07: el autor rechazó los ruidos continuos fuer
 - Volumen igual en las 9 (-16,0 LUFS), pico máximo .84.
 - Un clasificador de sonidos (YAMNet) reconoce acordeón en París y cielo 2 y 3, guitarra acústica en Madrid, cuerdas pulsadas o cítara en Japón, y campanitas en el taller. Al erhu de China solo lo reconoce débilmente como cuerda frotada.
 - El clasificador dejó de confundir el papel con petardos; ahora oye roce, impresora o rociado, pero no lo nombra papel con certeza.
+- S_Gaviota es sintética y es lo más flojo: el clasificador solo la oye débilmente como animal salvaje o pájaro. Usarla muy baja, o quitarla si molesta. A S_Olas no la identifica como mar.
 - Sin probar: en Unreal y en el juego empaquetado.
 
 ## Origen, licencia y declaración para Steam

@@ -1,7 +1,181 @@
-diff -ru a/RCGame/RCGameMode.cpp b/RCGame/RCGameMode.cpp
---- a/RCGame/RCGameMode.cpp	2026-12-23 02:58:20.431098234 +0000
-+++ b/RCGame/RCGameMode.cpp	2026-12-23 02:59:19.486479841 +0000
-@@ -49,6 +49,18 @@
+--- a/RCCore/RCRig.cpp
++++ b/RCCore/RCRig.cpp
+@@ -218,7 +218,7 @@
+ 	// ---------- cámara ----------
+ 	void FollowCamera::UpdateMenu(const Sim& S, double T)
+ 	{
+-		const double A = 0.62 + std::sin(T * 0.25) * 0.28 + Drag, D = 4.5;
++		const double A = 0.62 + std::sin(T * 0.25) * MenuSway + MenuTurn + Drag, D = 4.5;
+ 		View.Pos = {S.X + std::sin(A) * D, S.Y + 1.55, S.Z - std::cos(A) * D};
+ 		View.Look = {S.X, S.Y + 1.02, S.Z};
+ 		View.FovY = 36;
+--- a/RCCore/RCRig.h
++++ b/RCCore/RCRig.h
+@@ -93,6 +93,7 @@
+ 		CameraView View;
+ 		double Yaw = 0, Drag = 0, Shake = 0;
+ 		int Distance = 0;
++		double MenuTurn = 0, MenuSway = 0.28; // INTERFAZ: hacia dónde mira la cámara del menú y cuánto se mece
+ 
+ 	private:
+ 		bool bHas = false;
+--- a/RCGame/RCDuelActor.cpp
++++ b/RCGame/RCDuelActor.cpp
+@@ -37,7 +37,7 @@
+ 	Super::EndPlay(Reason);
+ }
+ 
+-void ARCDuelActor::Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* InBurst, const TSharedPtr<FRCDuelInput>& InInput, int32 Players)
++void ARCDuelActor::Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* InBurst, const TSharedPtr<FRCDuelInput>& InInput, int32 Players, const TArray<int32>& Skins)
+ {
+ 	Game = InGame;
+ 	Level = InLevel;
+@@ -55,7 +55,6 @@
+ 	for (int32 Index = 0; Index < static_cast<int32>(Level->Arches.size()); ++Index) Level->LightArch(Index, false);
+ 	Input->Begin(Players);
+ 
+-	static const TCHAR* const Skins[MaxPlayers] = {TEXT("blanco"), TEXT("canela"), TEXT("gris"), TEXT("cacao")};
+ 	UMaterialInterface* RingBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RCRing.M_RCRing"));
+ 	if (!RingBase) UE_LOG(LogCheesyDoesIt, Error, TEXT("Falta M_RCRing: ejecuta Content/Python/make_madrid_materials.py."));
+ 	while (Mice.Num() < Players)
+@@ -64,7 +63,7 @@
+ 		FActorSpawnParameters Spawn;
+ 		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+ 		ARCPawn* Mouse = GetWorld()->SpawnActor<ARCPawn>(ARCPawn::StaticClass(), FTransform::Identity, Spawn);
+-		Mouse->BuildRig(rc::EWheel::Queso, TEXT("queso"), Skins[Player]);
++		Mouse->BuildRig(rc::EWheel::Queso, TEXT("queso"), RCNames::MouseId(Skins.IsValidIndex(Player) ? Skins[Player] : Player));
+ 		Mice.Add(Mouse);
+ 
+ 		FRCFallback Shape;
+--- a/RCGame/RCDuelActor.h
++++ b/RCGame/RCDuelActor.h
+@@ -28,7 +28,7 @@
+ 	static FLinearColor PlayerColor(int32 Player);
+ 
+ 	// Empieza de cero; sirve también para la revancha
+-	void Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* InBurst, const TSharedPtr<FRCDuelInput>& InInput, int32 Players);
++	void Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* InBurst, const TSharedPtr<FRCDuelInput>& InInput, int32 Players, const TArray<int32>& Skins = {}); // Skins: índice de RCNames::MouseId por jugador
+ 	void Step(double Dt);
+ 	void UpdateVisuals(double Dt, double Time);
+ 	// Cámara fija: solo se aleja en pantallas angostas
+--- a/RCGame/RCDuelInput.cpp
++++ b/RCGame/RCDuelInput.cpp
+@@ -2,10 +2,10 @@
+ 
+ #include "Input/Events.h"
+ 
+-int32 FRCDuelInput::KeySeat(const FKey& Key)
++int32 FRCDuelInput::KeySeat(const FKey& Key) const
+ {
+-	if (Key == EKeys::W || Key == EKeys::A || Key == EKeys::S || Key == EKeys::D || Key == EKeys::SpaceBar) return 0;
+-	if (Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Enter || Key == EKeys::RightShift) return 1;
++	if (Key == EKeys::W || Key == EKeys::A || Key == EKeys::S || Key == EKeys::D || Key == EKeys::SpaceBar) return LeftSeat;
++	if (Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Enter || Key == EKeys::RightShift) return RightSeat;
+ 	return -1;
+ }
+ 
+@@ -30,6 +30,8 @@
+ void FRCDuelInput::Begin(int32 InSeats)
+ {
+ 	Seats = FMath::Clamp(InSeats, 0, MaxSeats);
++	LeftSeat = 0;
++	RightSeat = 1;
+ 	Release();
+ 	for (bool& bSeat : bTaken) bSeat = false;
+ 	// los mandos ocupan los últimos lugares: así los primeros quedan para el teclado
+@@ -38,6 +40,23 @@
+ 	for (int32 Index = 0; Index < Pads.Num(); ++Index) Pads[Index].Seat = Index < Count ? Seats - Count + Index : -1;
+ }
+ 
++void FRCDuelInput::Assign(const TArray<int32>& Devices)
++{
++	LeftSeat = RightSeat = -1;
++	for (FPad& Item : Pads) Item.Seat = -1;
++	for (int32 Seat = 0; Seat < Seats && Seat < Devices.Num(); ++Seat)
++	{
++		const int32 Device = Devices[Seat];
++		bTaken[Seat] = Device != Machine;
++		if (Device == -1) LeftSeat = Seat;
++		else if (Device == -2) RightSeat = Seat;
++		else if (Device >= 0) Pad(Device).Seat = Seat;
++	}
++	// una sola persona en el teclado: le sirven las dos mitades
++	if (LeftSeat < 0) LeftSeat = RightSeat;
++	if (RightSeat < 0) RightSeat = LeftSeat;
++}
++
+ void FRCDuelInput::SetState(EState InState)
+ {
+ 	if (State == InState) return;
+@@ -118,17 +137,17 @@
+ 	OutX = OutZ = 0;
+ 	bOutJump = false;
+ 	const auto Held = [](const TSet<FKey>& Set, const FKey& Key) { return Set.Contains(Key) ? 1.0 : 0.0; };
+-	if (Seat == 0)
++	if (Seat == LeftSeat)
+ 	{
+-		OutX = Held(Keys, EKeys::D) - Held(Keys, EKeys::A);
+-		OutZ = Held(Keys, EKeys::S) - Held(Keys, EKeys::W);
+-		bOutJump = Keys.Contains(EKeys::SpaceBar);
++		OutX += Held(Keys, EKeys::D) - Held(Keys, EKeys::A);
++		OutZ += Held(Keys, EKeys::S) - Held(Keys, EKeys::W);
++		bOutJump |= Keys.Contains(EKeys::SpaceBar);
+ 	}
+-	else if (Seat == 1)
++	if (Seat == RightSeat)
+ 	{
+-		OutX = Held(Keys, EKeys::Right) - Held(Keys, EKeys::Left);
+-		OutZ = Held(Keys, EKeys::Down) - Held(Keys, EKeys::Up);
+-		bOutJump = Keys.Contains(EKeys::Enter) || Keys.Contains(EKeys::RightShift);
++		OutX += Held(Keys, EKeys::Right) - Held(Keys, EKeys::Left);
++		OutZ += Held(Keys, EKeys::Down) - Held(Keys, EKeys::Up);
++		bOutJump |= Keys.Contains(EKeys::Enter) || Keys.Contains(EKeys::RightShift);
+ 	}
+ 	for (const FPad& Item : Pads)
+ 	{
+--- a/RCGame/RCDuelInput.h
++++ b/RCGame/RCDuelInput.h
+@@ -15,6 +15,9 @@
+ 
+ 	// Empieza una partida: suelta todo, reparte los mandos conocidos y deja los lugares sin dueño
+ 	void Begin(int32 InSeats);
++	// Reparto que viene de la sala, después de Begin: un control por lugar. -1 = WASD y Espacio, -2 = flechas y Enter, 0 o más = mando, Machine = nadie
++	static constexpr int32 Machine = -100;
++	void Assign(const TArray<int32>& Devices);
+ 	void SetState(EState InState);
+ 	// Palanca relativa a la pantalla: X a la derecha, Z hacia la cámara
+ 	void Read(int32 Seat, double& OutX, double& OutZ, bool& bOutJump) const;
+@@ -34,11 +37,12 @@
+ 	FPad& Pad(int32 Device);
+ 	void Join(FPad& Item);
+ 	void Release();
+-	static int32 KeySeat(const FKey& Key);
++	int32 KeySeat(const FKey& Key) const;
+ 
+ 	TArray<FPad> Pads;
+ 	TSet<FKey> Keys;
+ 	bool bTaken[MaxSeats] = {};
+ 	int32 Seats = 0;
++	int32 LeftSeat = 0, RightSeat = 1; // lugar de cada mitad del teclado; -1 = ninguno
+ 	EState State = EState::Off;
+ };
+\ No newline at end of file
+--- a/RCGame/RCGameMode.cpp
++++ b/RCGame/RCGameMode.cpp
+@@ -17,6 +17,7 @@
+ #include "RCGame/RCDuelInput.h"
+ #include "RCGame/RCEnvironment.h"
+ #include "RCGame/RCLevelActor.h"
++#include "RCGame/RCMenuScene.h"
+ #include "RCGame/RCPawn.h"
+ #include "RCGame/RCSaveGame.h"
+ #include "RCUI/SRCRoot.h"
+@@ -50,10 +51,22 @@
+ 
+ 	const TCHAR* MouseId(int32 Index)
+ 	{
+-		static const TCHAR* const Ids[] = {TEXT("blanco"), TEXT("canela"), TEXT("gris")};
++		static const TCHAR* const Ids[] = {TEXT("blanco"), TEXT("canela"), TEXT("gris"), TEXT("cacao")};
  		return Ids[FMath::Clamp(Index, 0, MouseCount - 1)];
  	}
  
@@ -20,7 +194,15 @@ diff -ru a/RCGame/RCGameMode.cpp b/RCGame/RCGameMode.cpp
  	FText LevelName(int32 Index)
  	{
  		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParis", "París sobre los tejados");
-@@ -123,6 +135,10 @@
+@@ -94,6 +107,7 @@
+ 		{
+ 		case 1: return NSLOCTEXT("CheesyDoesIt", "MouseCinnamon", "Canela");
+ 		case 2: return NSLOCTEXT("CheesyDoesIt", "MouseSmoke", "Humo");
++		case 3: return NSLOCTEXT("CheesyDoesIt", "MouseCocoa", "Cacao");
+ 		default: return NSLOCTEXT("CheesyDoesIt", "MouseCrumb", "Miga");
+ 		}
+ 	}
+@@ -129,6 +143,10 @@
  	Save = Cast<URCSaveGame>(UGameplayStatics::LoadGameFromSlot(SaveSlot(), 0));
  	if (!Save) Save = Cast<URCSaveGame>(UGameplayStatics::CreateSaveGameObject(URCSaveGame::StaticClass()));
  	Save->LevelIndex = FMath::Clamp(Save->LevelIndex, 0, RCNames::LevelCount - 1);
@@ -31,7 +213,67 @@ diff -ru a/RCGame/RCGameMode.cpp b/RCGame/RCGameMode.cpp
  	Save->WheelIndex = FMath::Clamp(Save->WheelIndex, 0, RCNames::WheelCount - 1);
  	Save->MouseIndex = FMath::Clamp(Save->MouseIndex, 0, RCNames::MouseCount - 1);
  
-@@ -375,6 +391,24 @@
+@@ -192,6 +210,7 @@
+ 	LevelActor = World->SpawnActor<ARCLevelActor>(ARCLevelActor::StaticClass(), FTransform::Identity, Spawn);
+ 	Environment = World->SpawnActor<ARCEnvironment>(ARCEnvironment::StaticClass(), FTransform::Identity, Spawn);
+ 	Burst = World->SpawnActor<ARCBurst>(ARCBurst::StaticClass(), FTransform::Identity, Spawn);
++	MenuScene = World->SpawnActor<ARCMenuScene>(ARCMenuScene::StaticClass(), FTransform::Identity, Spawn);
+ 	if (!LevelActor || !Environment || !Burst)
+ 	{
+ 		UE_LOG(LogCheesyDoesIt, Error, TEXT("No se pudieron crear los actores del juego."));
+@@ -333,10 +352,50 @@
+ 	Accumulator = 0;
+ 	FinishIn = -1;
+ 	FadeTarget = 0.f;
+-	Duel->Begin(this, LevelActor, Burst, DuelInput, Players);
++	Duel->Begin(this, LevelActor, Burst, DuelInput, Players, DuelMice);
++	if (DuelDevices.Num() > 0 && DuelInput.IsValid()) DuelInput->Assign(DuelDevices);
+ 	SetMode(ERCMode::Play);
+ }
+ 
++// INTERFAZ: la sala ya decidió quién juega, con qué control y con qué ratón. La revancha repite el mismo reparto.
++void ARCGameMode::StartFriends(const std::vector<rcui::Seat>& Line)
++{
++	DuelMice.Reset();
++	DuelDevices.Reset();
++	for (const rcui::Seat& Seat : Line)
++	{
++		DuelMice.Add(Seat.Mouse);
++		DuelDevices.Add(Seat.State == rcui::Seat::EState::Free ? FRCDuelInput::Machine : Seat.Device);
++	}
++	StartDuel(DuelMice.Num());
++}
++
++void ARCGameMode::FillDuel(rcui::DuelView& Out) const
++{
++	if (!Duel || Duel->Count() == 0) return;
++	const rc::Duel* Rules = Duel->Rules();
++	Out.bActive = true;
++	Out.bDone = Duel->IsDone();
++	Out.Target = Rules ? Rules->Rules.Target : 5;
++	Out.Winner = Rules ? Rules->Winner : -1;
++	for (int32 Player = 0; Player < Duel->Count(); ++Player)
++	{
++		rcui::DuelPlayer Item;
++		Item.Name = TCHAR_TO_UTF8(*RCNames::MouseName(DuelMice.IsValidIndex(Player) ? DuelMice[Player] : Player).ToString());
++		Item.Points = Duel->Points(Player);
++		Item.bDouble = Duel->IsDouble(Player);
++		FVector2D At;
++		Item.bPin = DuelTag(Player, At);
++		if (Item.bPin) Item.Pin = {static_cast<float>(At.X), static_cast<float>(At.Y)};
++		Out.Players.push_back(Item);
++	}
++}
++
++bool ARCGameMode::MenuStage() const
++{
++	return Mode == ERCMode::Menu && !Duel && MenuScene && MenuScene->IsReady() && FCString::Strcmp(RCNames::LevelId(Save->LevelIndex), TEXT("paris")) == 0;
++}
++
+ void ARCGameMode::DuelStartButton()
+ {
+ 	if (Mode == ERCMode::Play) PauseRun();
+@@ -508,6 +567,24 @@
  	if (Pawn && Mode == ERCMode::Menu) Pawn->Follow.Drag = rc::Clamp(Pawn->Follow.Drag + Amount, -2.6, 2.6);
  }
  
@@ -56,7 +298,7 @@ diff -ru a/RCGame/RCGameMode.cpp b/RCGame/RCGameMode.cpp
  void ARCGameMode::ButtonSound()
  {
  	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->Play(ERCSound::Button);
-@@ -430,11 +464,11 @@
+@@ -563,11 +640,11 @@
  {
  	OldBest = BestTime(Save->LevelIndex);
  	bRecord = OldBest < 0 || Sim->Time < OldBest;
@@ -73,7 +315,7 @@ diff -ru a/RCGame/RCGameMode.cpp b/RCGame/RCGameMode.cpp
  	SetMode(ERCMode::End);
  }
  
-@@ -467,13 +501,13 @@
+@@ -600,13 +677,13 @@
  			Dust.Speed = 1 + Event.Value * 0.12;
  			Dust.Up = 0.9;
  			Burst->Emit(FMath::Min(16, static_cast<int32>(Event.Value * 1.6)), S.X, S.Y + 0.05, S.Z, Dust);
@@ -89,10 +331,43 @@ diff -ru a/RCGame/RCGameMode.cpp b/RCGame/RCGameMode.cpp
  			Notify(ERCSound::Bump, Event.Value, Here);
  			break;
  		case rc::EEvent::Fall:
-diff -ru a/RCGame/RCGameMode.h b/RCGame/RCGameMode.h
---- a/RCGame/RCGameMode.h	2026-12-23 02:58:20.431489229 +0000
-+++ b/RCGame/RCGameMode.h	2026-12-23 02:58:20.492490402 +0000
-@@ -5,6 +5,7 @@
+@@ -1176,6 +1253,7 @@
+ 	if (SweepLines.Num() > 0) LightSweep(DeltaSeconds);
+ 	if (DuelPlayers > 0) DuelTest(DeltaSeconds);
+ #endif
++	if (MenuScene) MenuScene->SetActorHiddenInGame(!MenuStage()); // sus casas ocupan el sitio del recorrido
+ 	if (Duel)
+ 	{
+ 		DuelTick(DeltaSeconds);
+@@ -1231,6 +1309,17 @@
+ 		Sim->MoveWorld(Dt);
+ 		Sim->Phi = FMath::Sin(Clock * 1.3) * 0.05;
+ 		Sim->Yaw = -0.12 + FMath::Sin(Clock * 0.5) * 0.1;
++		// INTERFAZ: al empezar a jugar, NewRun vuelve a poner al ratón en la salida
++		if (MenuStage())
++		{
++			const rc::Vec3& Spot = MenuScene->Spot();
++			Sim->X = Spot.X;
++			Sim->Y = Spot.Y;
++			Sim->Z = Spot.Z;
++			Sim->Yaw += MenuScene->Turn();
++		}
++		Pawn->Follow.MenuTurn = MenuStage() ? MenuScene->Turn() : 0.0;
++		Pawn->Follow.MenuSway = MenuStage() ? MenuScene->Sway() : 0.28;
+ 	}
+ 	else Dt = 0;
+ 
+@@ -1259,6 +1348,7 @@
+ 	}
+ 	Burst->Update(Dt);
+ 	LevelActor->UpdateVisuals(Clock);
++	if (MenuStage()) MenuScene->Update(Sim->T);
+ 	Pawn->UpdateCamera(*Sim, Mode == ERCMode::Menu, Dt, Clock, ConfettiTime, Interface.IsValid() ? Interface->MenuFraction() : 0.0);
+ #if RC_PRUEBAS
+ 	if (Script) SplitFrame(Dt);
+--- a/RCGame/RCGameMode.h
++++ b/RCGame/RCGameMode.h
+@@ -6,12 +6,14 @@
  #include "RCCore/RCScript.h"
  #include "RCCore/RCSim.h"
  #include "RCGame/RCAudioSubsystem.h"
@@ -100,7 +375,19 @@ diff -ru a/RCGame/RCGameMode.h b/RCGame/RCGameMode.h
  #include "RCGameMode.generated.h"
  
  class ARCBurst;
-@@ -23,6 +24,7 @@
+ class ARCDuelActor;
+ class ARCEnvironment;
+ class ARCLevelActor;
++class ARCMenuScene;
+ class ARCPawn;
+ class FRCDuelInput;
+ class SRCRoot;
+@@ -22,10 +24,11 @@
+ // Identificadores internos (archivos y mallas) y textos visibles, por índice
+ namespace RCNames
+ {
+-	constexpr int32 LevelCount = 3, WheelCount = 4, MouseCount = 3;
++	constexpr int32 LevelCount = 3, WheelCount = 4, MouseCount = 4;
  	const TCHAR* LevelId(int32 Index);
  	const TCHAR* WheelId(int32 Index);
  	const TCHAR* MouseId(int32 Index);
@@ -108,7 +395,7 @@ diff -ru a/RCGame/RCGameMode.h b/RCGame/RCGameMode.h
  	FText LevelName(int32 Index);
  	FText LevelHint(int32 Index);
  	FText WheelName(int32 Index);
-@@ -62,6 +64,16 @@
+@@ -66,6 +69,16 @@
  	void ChangeVolume(int32 Which, int32 Steps); // 0 general, 1 música, 2 efectos; pasos de 10 %
  	void TurnMenuCamera(double Amount);
  	void ButtonSound();
@@ -116,18 +403,311 @@ diff -ru a/RCGame/RCGameMode.h b/RCGame/RCGameMode.h
 +	void ChooseMeter(int32 Value);
 +	void ChooseShake(bool bOn);
 +	void ChooseHints(bool bOn);
-+	// INTERFAZ: ganchos de «Con amigos». Con HasFriends() falso el menú no lo muestra.
-+	bool HasFriends() const { return false; }
-+	bool HasBots() const { return false; } // la máquina ocupa los puestos vacíos
-+	void StartFriends(const std::vector<rcui::Seat>& Line) {} // en orden de jugador; State Free = máquina
-+	void Rematch() {}
-+	void FillDuel(rcui::DuelView& Out) const {} // bActive = true durante la partida, su pausa y su final
++	// INTERFAZ: «Con amigos», en la Plaza Mayor
++	bool HasFriends() const { return true; }
++	bool HasBots() const { return true; } // la máquina ocupa los puestos vacíos
++	void StartFriends(const std::vector<rcui::Seat>& Line); // en orden de jugador; State Free = máquina
++	void Rematch() { StartRun(); }
++	void FillDuel(rcui::DuelView& Out) const; // bActive = true durante la partida, su pausa y su final
  
  	// --- lo que lee la interfaz ---
  	ERCMode GetMode() const { return Mode; }
-diff -ru a/RCGame/RCSaveGame.h b/RCGame/RCSaveGame.h
---- a/RCGame/RCSaveGame.h	2026-12-23 02:58:20.433681684 +0000
-+++ b/RCGame/RCSaveGame.h	2026-12-23 02:58:20.492359104 +0000
+@@ -104,6 +117,7 @@
+ 	void UpdateAudio(double RealDt);
+ 	void DuelTick(double RealDt);
+ 	void DuelStartButton();
++	bool MenuStage() const; // INTERFAZ: el ratón está en la azotea del menú y no en la salida del nivel
+ 	void Finish();
+ 	void UpdateLost(double Dt);
+ 	void SaveNow();
+@@ -117,6 +131,8 @@
+ 	UPROPERTY() TObjectPtr<ARCPawn> Pawn;
+ 	UPROPERTY() TObjectPtr<URCSaveGame> Save;
+ 	UPROPERTY() TObjectPtr<ARCDuelActor> Duel;
++	UPROPERTY() TObjectPtr<ARCMenuScene> MenuScene;
++	TArray<int32> DuelMice, DuelDevices; // INTERFAZ: ratón y control de cada lugar, según la sala; vacíos = reparto automático
+ 	// Referencias duras para que el empaquetado incluya las formas básicas del motor
+ 	UPROPERTY() TArray<TObjectPtr<UObject>> CookReferences;
+ 
+--- a/RCGame/RCMenuScene.cpp
++++ b/RCGame/RCMenuScene.cpp
+@@ -0,0 +1,207 @@
++#include "RCGame/RCMenuScene.h"
++
++#include "Components/InstancedStaticMeshComponent.h"
++#include "Components/SceneComponent.h"
++#include "Components/StaticMeshComponent.h"
++#include "Dom/JsonObject.h"
++#include "Dom/JsonValue.h"
++#include "Materials/MaterialInstanceDynamic.h"
++#include "Materials/MaterialInterface.h"
++#include "Misc/FileHelper.h"
++#include "Misc/PackageName.h"
++#include "Misc/Paths.h"
++#include "CheesyDoesIt.h"
++#include "RCGame/RCAssets.h"
++#include "Serialization/JsonReader.h"
++#include "Serialization/JsonSerializer.h"
++
++namespace RCMenuSceneFile
++{
++	constexpr int32 Puffs = 5; // bocanadas por chimenea, como en París
++	constexpr double PuffLife = 6.5;
++	constexpr int32 BirdCount = 3;
++
++	static UMaterialInterface* Material(const TCHAR* Name)
++	{
++		const FString Package = FString(TEXT("/Game/Materials/")) + Name;
++		if (!FPackageName::DoesPackageExist(Package))
++		{
++			UE_LOG(LogCheesyDoesIt, Warning, TEXT("[Menu] Falta el material %s: su adorno no sale o no late."), Name);
++			return nullptr;
++		}
++		return LoadObject<UMaterialInterface>(nullptr, *(Package + TEXT(".") + Name));
++	}
++
++	static double Num(const TSharedPtr<FJsonObject>& Item, const TCHAR* Key, double Default = 0)
++	{
++		double Value = Default;
++		Item->TryGetNumberField(Key, Value);
++		return Value;
++	}
++
++	static rc::Vec3 Point(const TSharedPtr<FJsonObject>& Item)
++	{
++		return rc::Vec3{Num(Item, TEXT("x")), Num(Item, TEXT("y")), Num(Item, TEXT("z"))};
++	}
++
++	static TArray<TSharedPtr<FJsonObject>> List(const TSharedPtr<FJsonObject>& Json, const TCHAR* Key)
++	{
++		TArray<TSharedPtr<FJsonObject>> Out;
++		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
++		if (!Json->TryGetArrayField(Key, Values)) return Out;
++		for (const TSharedPtr<FJsonValue>& Value : *Values)
++		{
++			const TSharedPtr<FJsonObject> Item = Value->AsObject();
++			if (Item.IsValid()) Out.Add(Item);
++		}
++		return Out;
++	}
++
++	// UN dos tres del vals: 1 en el golpe fuerte
++	static double Pulse(double Time, double Beat)
++	{
++		const double B = FMath::Frac(Time / Beat);
++		return FMath::Exp(-B * 5) + 0.45 * FMath::Exp(-FMath::Frac(B + 2.0 / 3) * 7) + 0.45 * FMath::Exp(-FMath::Frac(B + 1.0 / 3) * 7);
++	}
++}
++
++ARCMenuScene::ARCMenuScene()
++{
++	PrimaryActorTick.bCanEverTick = false; // lo mueve ARCGameMode
++	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
++	RootComponent = Root;
++}
++
++void ARCMenuScene::BeginPlay()
++{
++	Super::BeginPlay();
++	bReady = Build();
++	SetActorHiddenInGame(true); // ARCGameMode la muestra solo en el menú
++}
++
++bool ARCMenuScene::Build()
++{
++	using namespace RCMenuSceneFile;
++	FString Text;
++	TSharedPtr<FJsonObject> Json;
++	const TSharedPtr<FJsonObject>* Place = nullptr;
++	if (!FFileHelper::LoadFileToString(Text, *(FPaths::ProjectContentDir() / TEXT("Data/menu_escena.json")))
++		|| !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Json) || !Json.IsValid()
++		|| !Json->TryGetObjectField(TEXT("ancla"), Place) || !RCAssets::MeshExists(TEXT("SM_Menu_Tejados")))
++	{
++		UE_LOG(LogCheesyDoesIt, Warning, TEXT("[Menu] Sin menu_escena.json o sin SM_Menu_Tejados: el menú usa la salida del nivel."));
++		return false;
++	}
++	Anchor = Point(*Place);
++	Facing = Num(*Place, TEXT("rot"));
++	Rocking = Num(*Place, TEXT("vaiven"), Rocking);
++	Beat = FMath::Max(0.1, Num(Json, TEXT("compas_s"), Beat));
++
++	if (USceneComponent* Roofs = RCAssets::AddPart(this, Root, TEXT("SM_Menu_Tejados"), FRCFallback())) LightWindows(*Roofs);
++
++	// halos: un dibujo por color y ninguna luz
++	TMap<FString, TArray<FTransform>> Halos;
++	for (const TSharedPtr<FJsonObject>& Item : List(Json, TEXT("halos")))
++	{
++		Halos.FindOrAdd(Item->GetStringField(TEXT("c"))).Add(FTransform(FQuat::Identity, RCConv::Position(Point(Item)), FVector(Num(Item, TEXT("r"), 1))));
++	}
++	FRCFallback Ball;
++	Ball.Shape = ERCBasic::Sphere;
++	Ball.bShadow = false;
++	if (UMaterialInterface* Base = Halos.Num() ? Material(TEXT("M_RCGlow")) : nullptr)
++	{
++		for (const TPair<FString, TArray<FTransform>>& Group : Halos)
++		{
++			UMaterialInstanceDynamic* Glow = UMaterialInstanceDynamic::Create(Base, this);
++			Glow->SetVectorParameterValue(TEXT("Color"), FLinearColor(FColor::FromHex(Group.Key)));
++			Ball.Material = Glow;
++			RCAssets::AddInstances(this, Root, Ball, Group.Value);
++		}
++	}
++
++	for (const TSharedPtr<FJsonObject>& Item : List(Json, TEXT("humo"))) Chimneys.Add({Point(Item), Num(Item, TEXT("escala"), 1)});
++	Ball.Material = Chimneys.Num() ? Material(TEXT("M_RCSmoke")) : nullptr;
++	if (Ball.Material)
++	{
++		TArray<FTransform> Copies;
++		Copies.Init(FTransform::Identity, Chimneys.Num() * Puffs);
++		Smoke = RCAssets::AddInstances(this, Root, Ball, Copies);
++		Smoke->SetNumCustomDataFloats(1);
++	}
++
++	if (RCAssets::MeshExists(TEXT("SM_Menu_Paloma")) && RCAssets::MeshExists(TEXT("SM_Menu_Ala")))
++	{
++		for (int32 Index = 0; Index < BirdCount; ++Index)
++		{
++			FBird Bird;
++			Bird.Body = RCAssets::AddPart(this, Root, TEXT("SM_Menu_Paloma"), FRCFallback());
++			for (USceneComponent*& Wing : Bird.Wings) Wing = RCAssets::AddPart(this, Bird.Body, TEXT("SM_Menu_Ala"), FRCFallback());
++			Bird.Wings[1]->SetRelativeScale3D(RCConv::Scale(rc::Vec3{-1, 1, 1}));
++			Birds.Add(Bird);
++		}
++	}
++	return true;
++}
++
++// M_RC_Luz (parámetros Color y Fuerza) llega con los niveles del vals. Sin él, quedan los materiales importados, sin latido.
++void ARCMenuScene::LightWindows(USceneComponent& Joint)
++{
++	UMaterialInterface* Base = RCMenuSceneFile::Material(TEXT("M_RC_Luz"));
++	UStaticMeshComponent* Part = Joint.GetNumChildrenComponents() > 0 ? Cast<UStaticMeshComponent>(Joint.GetChildComponent(0)) : nullptr;
++	if (!Base || !Part) return;
++	const TArray<FName> Slots = Part->GetMaterialSlotNames();
++	for (int32 Index = 0; Index < Slots.Num(); ++Index)
++	{
++		const FString Name = Slots[Index].ToString();
++		const bool bWindow = Name.Contains(TEXT("menuVentana"));
++		if (!bWindow && !Name.Contains(TEXT("tjBulb"))) continue;
++		UMaterialInstanceDynamic* Light = UMaterialInstanceDynamic::Create(Base, this);
++		Light->SetVectorParameterValue(TEXT("Color"), FLinearColor(FColor::FromHex(bWindow ? TEXT("#ffb455") : TEXT("#ff9d2e"))));
++		Light->SetScalarParameterValue(TEXT("Fuerza"), bWindow ? 1.15f : 1.8f);
++		Part->SetMaterial(Index, Light);
++		if (bWindow) Windows.Add(Light);
++	}
++}
++
++void ARCMenuScene::Update(double Time)
++{
++	using namespace RCMenuSceneFile;
++	for (UMaterialInstanceDynamic* Window : Windows) Window->SetScalarParameterValue(TEXT("Fuerza"), static_cast<float>(1.15 + 0.4 * Pulse(Time, Beat)));
++
++	if (Smoke)
++	{
++		TArray<FTransform> Copies;
++		Copies.Reserve(Chimneys.Num() * Puffs);
++		for (int32 Index = 0; Index < Chimneys.Num(); ++Index)
++		{
++			const FChimney& Item = Chimneys[Index];
++			for (int32 Puff = 0; Puff < Puffs; ++Puff)
++			{
++				const double Age = FMath::Frac(Time / PuffLife + static_cast<double>(Puff) / Puffs + Index * 0.37);
++				Copies.Add(FTransform(FQuat::Identity,
++					RCConv::Position(Item.At.X + Age * Age * 3.2 * Item.Size + FMath::Sin(Age * 7 + Index) * 0.25 * Age, Item.At.Y + Age * 9 * Item.Size, Item.At.Z + FMath::Sin(Age * 5 + Puff) * 0.2 * Age),
++					FVector(0.7 + 2.6 * Age, 0.7 + 2.6 * Age, 1.1 + 3.0 * Age) * Item.Size));
++				Smoke->SetCustomDataValue(Copies.Num() - 1, 0, static_cast<float>(FMath::Min(1.0, Age * 8) * FMath::Square(1 - Age)), false);
++			}
++		}
++		Smoke->BatchUpdateInstancesTransforms(0, Copies, false, true, true);
++	}
++
++	// tres palomas cruzan el cielo una vez cada 24 compases
++	const double Lap = FMath::Frac(Time / (Beat * 24));
++	for (int32 Index = 0; Index < Birds.Num(); ++Index)
++	{
++		const FBird& Bird = Birds[Index];
++		const double Way = Lap * 1.5 - Index * 0.05;
++		const bool bFlying = Way > 0 && Way < 1;
++		Bird.Body->SetVisibility(bFlying, true);
++		if (!bFlying) continue;
++		const double Angle = 0.72 - 1.07 * Way, Far = 44 + Index * 4;
++		Bird.Body->SetRelativeLocationAndRotation(
++			RCConv::Position(Anchor.X + FMath::Sin(Angle) * Far, Anchor.Y + 8.5 + Index * 1.1 + FMath::Sin(Way * 5 + Index) * 1.1, Anchor.Z - FMath::Cos(Angle) * Far),
++			RCConv::Rotation(rc::Vec3{0, UE_DOUBLE_HALF_PI, FMath::Sin(Way * 9 + Index) * 0.12}));
++		const double Flap = FMath::Sin(Time * UE_DOUBLE_TWO_PI * 2.8 + Index * 1.4) * 0.75;
++		Bird.Wings[0]->SetRelativeRotation(RCConv::Rotation(rc::Vec3{0, 0, Flap}));
++		Bird.Wings[1]->SetRelativeRotation(RCConv::Rotation(rc::Vec3{0, 0, -Flap}));
++	}
++}
+--- a/RCGame/RCMenuScene.h
++++ b/RCGame/RCMenuScene.h
+@@ -0,0 +1,45 @@
++#pragma once
++
++#include "CoreMinimal.h"
++#include "GameFramework/Actor.h"
++#include "RCCore/RCRig.h"
++#include "RCMenuScene.generated.h"
++
++class UInstancedStaticMeshComponent;
++class UMaterialInstanceDynamic;
++class USceneComponent;
++
++// La azotea donde espera el ratón en el menú, con París de noche detrás. Solo adorno, sin choques.
++// Lee Content/Data/menu_escena.json. Si falta el archivo o la malla, el menú queda en la salida del nivel, como antes.
++UCLASS()
++class ARCMenuScene : public AActor
++{
++	GENERATED_BODY()
++
++public:
++	ARCMenuScene();
++	bool IsReady() const { return bReady; }
++	const rc::Vec3& Spot() const { return Anchor; } // metros, ejes del prototipo
++	double Turn() const { return Facing; }          // radianes que giran el ratón y la cámara
++	double Sway() const { return Rocking; }
++	void Update(double Time);
++
++protected:
++	virtual void BeginPlay() override;
++
++private:
++	struct FChimney { rc::Vec3 At; double Size = 1; };
++	struct FBird { USceneComponent* Body = nullptr; USceneComponent* Wings[2] = {}; };
++
++	bool Build();
++	void LightWindows(USceneComponent& Joint);
++
++	UPROPERTY() TObjectPtr<USceneComponent> Root;
++	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Smoke;
++	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Windows;
++	TArray<FChimney> Chimneys;
++	TArray<FBird> Birds; // los componentes son del actor, que los mantiene vivos
++	rc::Vec3 Anchor;
++	double Facing = 0, Rocking = 0.28, Beat = 180.0 / 168.0;
++	bool bReady = false;
++};
+--- a/RCGame/RCPawn.cpp
++++ b/RCGame/RCPawn.cpp
+@@ -244,13 +244,9 @@
+ 	const double HalfWidth = FMath::Tan(FMath::DegreesToRadians(Follow.View.FovY) / 2) * Aspect;
+ 
+ 	FVector Location = RCConv::Position(Follow.View.Pos);
+-	const FRotator Rotation = (RCConv::Position(Follow.View.Look) - Location).Rotation();
+-	if (bMenu)
+-	{
+-		// corre la cámara a la izquierda para que el ratón quede centrado en el hueco libre
+-		const double Distance = FVector::Distance(RCConv::Position(Follow.View.Look), Location);
+-		Location -= FRotationMatrix(Rotation).GetScaledAxis(EAxis::Y) * (Distance * HalfWidth * MenuPanel);
+-	}
++	FRotator Rotation = (RCConv::Position(Follow.View.Look) - Location).Rotation();
++	// INTERFAZ: gira la cámara (antes la corría) para dejar al ratón en el hueco libre sin salirse de la escena del menú
++	if (bMenu) Rotation.Yaw -= FMath::RadiansToDegrees(FMath::Atan(HalfWidth * MenuPanel));
+ 	Camera->SetWorldLocationAndRotation(Location, Rotation);
+ 	const float Fill = RCLight::Get(TEXT("menu"), 15.f);
+ 	if (MenuLight->IsVisible() != (bMenu && Fill > 0.f)) MenuLight->SetVisibility(bMenu && Fill > 0.f);
+--- a/RCGame/RCSaveGame.h
++++ b/RCGame/RCSaveGame.h
 @@ -20,4 +20,10 @@
  	UPROPERTY() float SfxVolume = 1.f;
  	// "nubes" en modo asistido, "nubes.real" en modo real

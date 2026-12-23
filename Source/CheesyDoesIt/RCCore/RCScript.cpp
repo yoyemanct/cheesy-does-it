@@ -82,7 +82,8 @@ namespace rc
 				if (Stage == 0)
 				{
 					const double Off = Turn(std::atan2(DX, -DZ));
-					Speed(Off > 0.6 ? 0.0 : Off > 0.25 ? std::min(O.C, 2.0) : O.C);
+					// cargando no frena para apuntar: perdería el salto en plataformas cortas
+					Speed(S.bCharging && Off < 1.2 ? O.C : Off > 0.6 ? 0.0 : Off > 0.25 ? std::min(O.C, 2.0) : O.C);
 					if (O.Kind == EOrder::Go) bNext = Dist < 0.5 || (Dist < 1.2 && Ahead < 0);
 					else
 					{

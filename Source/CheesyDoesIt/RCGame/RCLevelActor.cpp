@@ -76,6 +76,11 @@ void ARCLevelActor::Clear()
 	BitParts.Reset();
 	CupPart = nullptr;
 	Cables.Reset();
+	WheelParts.Reset();
+	Chimneys.Reset();
+	SackPart = SackRope = nullptr;
+	Smoke = nullptr;
+	PulleyMover = -1;
 	SimWorld = rc::World();
 	TArray<USceneComponent*> Old;
 	GetComponents(Old);
@@ -106,7 +111,6 @@ void ARCLevelActor::Load(const FString& LevelId)
 
 	const FString StaticMesh = LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : TEXT("SM_Nubes_Static");
 	if (SimWorld.Cols.size() > 1 && RCAssets::MeshExists(StaticMesh)) RCAssets::AddPart(this, Root, StaticMesh, FRCFallback());
-	else if (SimWorld.Cols.size() > 1 && LevelId == TEXT("paris")) BuildParis();
 	else
 	{
 		UE_LOG(LogCheesyDoesIt, Warning, TEXT("Falta la malla %s: dibujo las cajas de colisión."), *StaticMesh);
@@ -131,6 +135,7 @@ void ARCLevelActor::Load(const FString& LevelId)
 		Shape.Color = FLinearColor(1.f, 0.55f, 0.02f);
 		CupPart = RCAssets::AddPart(this, Root, TEXT("SM_Cup"), Shape);
 	}
+	if (LevelId == TEXT("paris")) DressParis();
 	UpdateVisuals(0);
 }
 
@@ -255,14 +260,7 @@ bool ARCLevelActor::ReadJson(const FString& LevelId)
 		Part.Mover = Index;
 		Part.Base = rc::Vec3{Num(Item, TEXT("x")), Num(Item, TEXT("y")), Num(Item, TEXT("z"))};
 		const FString MeshName = Str(Item, TEXT("mesh"));
-		if (LevelId == TEXT("paris") && !RCAssets::MeshExists(MeshName))
-		{
-			Shape.Color = MeshName == TEXT("SM_Mover_Farol") ? FLinearColor(0.60f, 0.02f, 0.02f) : MeshName == TEXT("SM_Mover_Globo") ? FLinearColor(0.42f, 0.11f, 0.04f) : FLinearColor(0.16f, 0.06f, 0.035f);
-			Shape.Material = Paint(Shape.Color, 0.7f);
-			Part.Part = RCAssets::AddBasic(this, Root, Shape);
-			DressParisMover(Part.Part, MeshName, SimWorld.Movers[Index], Part.Base);
-		}
-		else Part.Part = RCAssets::AddPart(this, Root, MeshName, Shape);
+		Part.Part = RCAssets::AddPart(this, Root, MeshName, Shape);
 		MoverParts.Add(Part);
 	}
 	for (const FObj& Item : List(Json, TEXT("spinners")))
@@ -318,7 +316,7 @@ void ARCLevelActor::UpdateVisuals(double Time)
 			RCConv::Position(Item.Base.X + Mover.OX, Item.Base.Y + Mover.OY, Item.Base.Z + Mover.OZ),
 			RCConv::Rotation(rc::Vec3{0, 0, Mover.Angle}));
 	}
-	UpdateParis();
+	UpdateParis(Time);
 	for (const FSpinnerPart& Item : SpinnerParts)
 	{
 		Item.Part->SetRelativeRotation(RCConv::Rotation(rc::Vec3{0, 0, Time * Item.Speed + Item.Phase}));

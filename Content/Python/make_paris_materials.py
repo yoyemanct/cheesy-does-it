@@ -1,4 +1,5 @@
-"""Crea los dos materiales propios de París en /Game/Materials: M_RCSimple (color liso) y M_RCSunset (cielo).
+"""Crea los materiales propios de París en /Game/Materials: M_RCSimple (color liso), M_RCSunset (cielo), M_RCWater (río),
+M_RCGlow (halos) y M_RCSmoke (humo).
 Uso: UnrealEditor-Cmd CheesyDoesIt.uproject -run=pythonscript -script=<este archivo> -unattended -AllowCommandletRendering"""
 import unreal
 
@@ -104,3 +105,89 @@ link(MEL.connect_material_expressions(vector(sky, "Sun", (1, -0.5, 0.15, 0), 200
 link(MEL.connect_material_expressions(scalar(sky, "Gain", 1.0, 420), "", code, "Gain"), "Gain")
 link(MEL.connect_material_property(code, "", MP.MP_EMISSIVE_COLOR), "emision")
 finish(sky)
+
+
+# ---------------------------------------------------------------- agua: refleja el mismo cielo por fórmula, sin trazar rayos
+def custom(mat, text, names, kind, x=-200, y=0):
+    node = MEL.create_material_expression(mat, unreal.MaterialExpressionCustom, x, y)
+    node.set_editor_property("code", text)
+    node.set_editor_property("output_type", kind)
+    items = []
+    for name in names:
+        item = unreal.CustomInput()
+        item.set_editor_property("input_name", name)
+        items.append(item)
+    node.set_editor_property("inputs", items)
+    return node
+
+
+def plain(mat, cls, y):
+    return MEL.create_material_expression(mat, cls, -500, y)
+
+
+HEAD, BODY = SKY.split("float3 D = normalize(Dir)", 1)
+BODY = "float3 D = normalize(Dir)" + BODY
+WATER = HEAD + """
+float2 P = Pos.xy * 0.01;
+float Far = length(Pos - Eye) * 0.01;
+float2 Q = P * float2(0.16, 0.05);
+float2 Tilt = float2(N.Value(float3(Q, Clock * 0.35)) - 0.5, N.Value(float3(Q * 1.7 + 31.0, Clock * 0.3)) - 0.5);
+Tilt += (float2(N.Value(float3(P * 0.55, Clock * 0.6)), N.Value(float3(P * 0.55 + 17.0, Clock * 0.6))) - 0.5) * 0.6 * saturate(1.0 - Far / 350.0);
+float3 Up = normalize(float3(Tilt * 0.16 * lerp(1.0, 0.35, saturate(Far / 900.0)), 1.0));
+float3 Ray = normalize(Pos - Eye);
+Dir = reflect(Ray, Up);
+Dir.z = abs(Dir.z);
+float Mirror = 0.05 + 0.95 * pow(1.0 - saturate(dot(-Ray, Up)), 4.0);
+""" + BODY.replace("return C * Gain;", "return lerp(float3(0.030, 0.022, 0.085), C * float3(0.72, 0.62, 0.78), Mirror * 0.85) * Gain;")
+
+water = fresh("M_RCWater")
+water.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+code = custom(water, WATER, ("Dir", "Sun", "Gain", "Pos", "Eye", "Clock"), unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+up = MEL.create_material_expression(water, unreal.MaterialExpressionConstant3Vector, -500, -200)
+up.set_editor_property("constant", unreal.LinearColor(0, 0, 1, 0))
+for node, pin in ((up, "Dir"), (vector(water, "Sun", (0.95, -0.47, 0.14, 0), 0), "Sun"), (scalar(water, "Gain", 1.0, 200), "Gain"),
+                  (plain(water, unreal.MaterialExpressionWorldPosition, 300), "Pos"), (plain(water, unreal.MaterialExpressionCameraPositionWS, 400), "Eye"),
+                  (plain(water, unreal.MaterialExpressionTime, 500), "Clock")):
+    link(MEL.connect_material_expressions(node, "", code, pin), pin)
+link(MEL.connect_material_property(code, "", MP.MP_EMISSIVE_COLOR), "agua")
+finish(water)
+
+# ---------------------------------------------------------------- halos y humo: esferas que se apagan hacia el borde
+FACING = "return pow(saturate(dot(normalize(Normal), normalize(View))), Power);"
+
+
+def soft_ball(mat, power):
+    ball = custom(mat, FACING, ("Normal", "View", "Power"), unreal.CustomMaterialOutputType.CMOT_FLOAT1, -250, 100)
+    link(MEL.connect_material_expressions(plain(mat, unreal.MaterialExpressionVertexNormalWS, 100), "", ball, "Normal"), "Normal")
+    link(MEL.connect_material_expressions(plain(mat, unreal.MaterialExpressionCameraVectorWS, 200), "", ball, "View"), "View")
+    link(MEL.connect_material_expressions(scalar(mat, "Power", power, 300), "", ball, "Power"), "Power")
+    return ball
+
+
+def times(mat, a, b, y):
+    node = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -100, y)
+    link(MEL.connect_material_expressions(a, "", node, "A"), "A")
+    link(MEL.connect_material_expressions(b, "", node, "B"), "B")
+    return node
+
+
+def translucent(name, blend):
+    mat = fresh(name)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    mat.set_editor_property("blend_mode", blend)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    return mat
+
+
+glow = translucent("M_RCGlow", unreal.BlendMode.BLEND_ADDITIVE)
+fade = plain(glow, unreal.MaterialExpressionDepthFade, 500)
+fade.set_editor_property("fade_distance_default", 120.0)
+amount = times(glow, times(glow, soft_ball(glow, 5.0), fade, 200), scalar(glow, "Gain", 0.55, 600), 300)
+link(MEL.connect_material_property(times(glow, vector(glow, "Color", (1, 0.6, 0.25, 1), -100), amount, 0), "", MP.MP_EMISSIVE_COLOR), "halo")
+finish(glow)
+
+smoke = translucent("M_RCSmoke", unreal.BlendMode.BLEND_TRANSLUCENT)
+age = plain(smoke, unreal.MaterialExpressionPerInstanceCustomData, 500)
+link(MEL.connect_material_property(vector(smoke, "Color", (0.62, 0.42, 0.50, 1), -100), "", MP.MP_EMISSIVE_COLOR), "humo")
+link(MEL.connect_material_property(times(smoke, times(smoke, soft_ball(smoke, 2.5), age, 200), scalar(smoke, "Gain", 0.32, 600), 300), "", MP.MP_OPACITY), "opacidad")
+finish(smoke)

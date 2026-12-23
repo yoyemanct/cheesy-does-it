@@ -5,6 +5,7 @@
 #include "RCCore/RCRig.h"
 
 class AActor;
+class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class USceneComponent;
 
@@ -30,7 +31,7 @@ namespace RCAssets
 	UMaterialInterface* Tinted(UObject* Outer, const FLinearColor& Color);
 	bool MeshExists(const FString& MeshName);
 	// Muchas copias de una forma básica en un solo dibujo
-	void AddInstances(AActor* Owner, USceneComponent* Parent, const FRCFallback& Shape, const TArray<FTransform>& Copies);
+	UInstancedStaticMeshComponent* AddInstances(AActor* Owner, USceneComponent* Parent, const FRCFallback& Shape, const TArray<FTransform>& Copies);
 }
 
 namespace RCConv

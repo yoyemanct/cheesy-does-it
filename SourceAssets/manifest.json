@@ -55,7 +55,7 @@
    ],
    "max": [
     1.909999966621399,
-    -1.7881394143159923e-9,
+    -1.7881394143159923e-09,
     1.909999966621399
    ],
    "materials": [
@@ -2727,6 +2727,424 @@
    "extensions": [],
    "fixedNormals": 0,
    "bytes": 15124,
+   "nanite": false
+  },
+  {
+   "name": "SM_Paris_Static",
+   "triangles": 97150,
+   "vertices": 95960,
+   "min": [
+    -34.228253558278084,
+    -64.0000015258789,
+    -219.09999980926514
+   ],
+   "max": [
+    66.22825355827808,
+    17.200000005960465,
+    5.100000381469727
+   ],
+   "materials": [
+    "M_tjChalk",
+    "M_tjZinc",
+    "M_tjIron",
+    "M_tjCream",
+    "M_tjZincN_c3d2e2",
+    "M_tjFacN_f1dfbd",
+    "M_tjMedianera",
+    "M_tjTecho",
+    "M_tjCoral",
+    "M_tjGlass",
+    "M_tjFacN_ead3ac",
+    "M_tjFacN_f5e7cc",
+    "M_tjFacN_e6cda6",
+    "M_tjFacN_eedab8",
+    "M_tjBrick",
+    "M_tjPot",
+    "M_tjSoil",
+    "M_tjLeaf2",
+    "M_tjLeaf",
+    "M_tjPetal",
+    "M_tjPetal2",
+    "M_tjWood",
+    "M_rope",
+    "M_tjPeg",
+    "M_steel",
+    "M_tjBird",
+    "M_tjBird2",
+    "M_tjBill",
+    "M_black",
+    "M_tjWire",
+    "M_tjBulb",
+    "M_brass",
+    "M_china",
+    "M_7a4a2c_3e327",
+    "M_c67a2e_66b6a",
+    "M_d98f3e_82429",
+    "M_red",
+    "M_ffffff_f1e54",
+    "M_tjFur",
+    "M_tjFurW",
+    "M_tjPink",
+    "M_tjCloth_f6e9d8",
+    "M_tjCloth_ed897c",
+    "M_tjCloth_e9604c",
+    "M_tjCloth_4d78b8",
+    "M_tjCloth_cfe0ea",
+    "M_tjCloth_4fa8a6",
+    "M_tjCloth_fbeede",
+    "M_tjCloth_e8b04a"
+   ],
+   "textures": [
+    "T_tjChalk_BC",
+    "T_tjChalk_N",
+    "T_tjZinc_BC",
+    "T_tjZincN_c3d2e2_BC",
+    "T_tjFacN_f1dfbd_BC",
+    "T_tjFacN_E_BC",
+    "T_tjTecho_BC",
+    "T_tjTecho_N",
+    "T_tjGlass_BC",
+    "T_tjGlass_E_BC",
+    "T_tjBrick_BC",
+    "T_tjBrick_N",
+    "T_tjPot_BC",
+    "T_tjPot_N",
+    "T_tjWood_BC",
+    "T_tjWood_N",
+    "T_tjPeg_BC",
+    "T_ffffff_f1e54_BC",
+    "T_tjFur_BC",
+    "T_Fur2_N",
+    "T_Fur0_5_N"
+   ],
+   "extensions": [
+    "KHR_materials_unlit",
+    "KHR_materials_sheen"
+   ],
+   "fixedNormals": 0,
+   "bytes": 14891020,
+   "nanite": true
+  },
+  {
+   "name": "SM_Paris_Ciudad",
+   "triangles": 133726,
+   "vertices": 268051,
+   "min": [
+    -1850,
+    -70,
+    -1700
+   ],
+   "max": [
+    2070,
+    183.39999389648438,
+    260
+   ],
+   "materials": [
+    "M_tjLand_6e5f6c",
+    "M_tjLand_a08c84",
+    "M_tjPiedra_d9c2a0",
+    "M_tjPiedra_33505e",
+    "M_tjPiedra_f3e6cc",
+    "M_tjPiedra_a85a3c",
+    "M_tjPiedra_7c3a34",
+    "M_tjPiedra_2f5a50",
+    "M_tjFac_f1dfbd",
+    "M_tjFac_eedab8",
+    "M_tjFac_f5e7cc",
+    "M_tjFac_ead3ac",
+    "M_tjFac_e6cda6",
+    "M_tjZincL_768da6",
+    "M_tjZincL_9bafc0",
+    "M_tjZincL_8197ad",
+    "M_tjZincL_8fa4b8",
+    "M_tjPiedra_f1dfbd",
+    "M_tjPiedra_3a3550",
+    "M_tjPiedra_768da6",
+    "M_tjPiedra_ffc271",
+    "M_tjPiedra_a98468",
+    "M_tjPiedra_b5552f",
+    "M_tjPiedra_eedab8",
+    "M_tjPiedra_f5e7cc",
+    "M_tjPiedra_9bafc0",
+    "M_tjPiedra_ead3ac",
+    "M_tjPiedra_8197ad",
+    "M_tjPiedra_8fa4b8",
+    "M_tjPiedra_e6cda6",
+    "M_8a7a3e_88df3",
+    "M_tjHierro",
+    "M_pa_6f5d7c"
+   ],
+   "textures": [
+    "T_tjFacN_f1dfbd_BC",
+    "T_tjFacN_E_BC",
+    "T_tjZincN_c3d2e2_BC",
+    "T_tjZincL_768da6_N"
+   ],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 11452348,
+   "nanite": true
+  },
+  {
+   "name": "SM_Mover_Cola",
+   "triangles": 2376,
+   "vertices": 1404,
+   "min": [
+    -0.4399999976158142,
+    -5.359999997615816,
+    -0.4399999976158142
+   ],
+   "max": [
+    0.4399999976158142,
+    0.2499999809265141,
+    0.4399999976158142
+   ],
+   "materials": [
+    "M_tjFur",
+    "M_tjFurW"
+   ],
+   "textures": [
+    "T_tjFur_BC",
+    "T_Fur2_N"
+   ],
+   "extensions": [
+    "KHR_materials_sheen"
+   ],
+   "fixedNormals": 0,
+   "bytes": 618168,
+   "nanite": true
+  },
+  {
+   "name": "SM_Mover_Farol",
+   "triangles": 228,
+   "vertices": 279,
+   "min": [
+    -0.6754997968673706,
+    -5.690000000298023,
+    -0.7799999713897705
+   ],
+   "max": [
+    0.6754997968673706,
+    0.09999990463256836,
+    0.7799999713897705
+   ],
+   "materials": [
+    "M_tjIron",
+    "M_tjBulb"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 14212,
+   "nanite": false
+  },
+  {
+   "name": "SM_Mover_Cesta",
+   "triangles": 728,
+   "vertices": 589,
+   "min": [
+    -1.5499999523162842,
+    -0.6700000166893005,
+    -1.5499999523162842
+   ],
+   "max": [
+    1.5499999523162842,
+    9.399999618530273,
+    1.5499999523162842
+   ],
+   "materials": [
+    "M_tjWood",
+    "M_tjMimbre",
+    "M_rope",
+    "M_tjCoral",
+    "M_brass"
+   ],
+   "textures": [
+    "T_tjWood_BC",
+    "T_tjWood_N",
+    "T_tjMimbre_BC",
+    "T_tjMimbre_N"
+   ],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 3509272,
+   "nanite": false
+  },
+  {
+   "name": "SM_Paris_Saco",
+   "triangles": 288,
+   "vertices": 175,
+   "min": [
+    -0.800000011920929,
+    0,
+    -0.800000011920929
+   ],
+   "max": [
+    0.800000011920929,
+    1.600000023841858,
+    0.800000011920929
+   ],
+   "materials": [
+    "M_tjClay"
+   ],
+   "textures": [
+    "T_tjClay_BC",
+    "T_tjClay_N"
+   ],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 1327700,
+   "nanite": false
+  },
+  {
+   "name": "SM_Paris_Rueda",
+   "triangles": 736,
+   "vertices": 513,
+   "min": [
+    -1.0099999904632568,
+    -1.0099999904632568,
+    -0.25000000000000006
+   ],
+   "max": [
+    1.0099999904632568,
+    1.0099999904632568,
+    0.25000000000000006
+   ],
+   "materials": [
+    "M_tjCoral",
+    "M_brass",
+    "M_tjWood"
+   ],
+   "textures": [
+    "T_tjWood_BC",
+    "T_tjWood_N"
+   ],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 3368360,
+   "nanite": false
+  },
+  {
+   "name": "SM_Mover_Globo",
+   "triangles": 7648,
+   "vertices": 5159,
+   "min": [
+    -17.323986053466797,
+    -2.2750000953674316,
+    -17.323986053466797
+   ],
+   "max": [
+    17.323986053466797,
+    52.99850082397461,
+    17.323986053466797
+   ],
+   "materials": [
+    "M_tjGlobo_d8402f",
+    "M_tjGlobo_f6e3bd",
+    "M_tjGlobo_2f8c88",
+    "M_tjWire",
+    "M_tjCoral",
+    "M_tjWood",
+    "M_tjMimbre",
+    "M_brass",
+    "M_tjPeg"
+   ],
+   "textures": [
+    "T_tjWood_BC",
+    "T_tjWood_N",
+    "T_tjMimbre_BC",
+    "T_tjMimbre_N",
+    "T_tjPeg_BC"
+   ],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 4776084,
+   "nanite": true
+  },
+  {
+   "name": "SM_Madrid_Static",
+   "triangles": 31336,
+   "vertices": 44819,
+   "min": [
+    -15,
+    -0.40000000298023225,
+    -11.08492419719696
+   ],
+   "max": [
+    15,
+    18.219999998807907,
+    7.55
+   ],
+   "materials": [
+    "M_mdLosa",
+    "M_mdLosa2",
+    "M_mdMarco",
+    "M_mdPiedra",
+    "M_mdVidrio",
+    "M_mdHierro",
+    "M_mdRojo2",
+    "M_mdTeja",
+    "M_mdRojo",
+    "M_mdSombra",
+    "M_brass",
+    "M_mdBronce",
+    "M_red",
+    "M_navy",
+    "M_yellow",
+    "M_cream"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 1828088,
+   "nanite": true
+  },
+  {
+   "name": "SM_Madrid_ArcoOff",
+   "triangles": 864,
+   "vertices": 533,
+   "min": [
+    -1.1099999964237213,
+    1.1920928910669204e-08,
+    -0.1599999964237213
+   ],
+   "max": [
+    1.1099999964237213,
+    2.230000042915344,
+    0.1599999964237213
+   ],
+   "materials": [
+    "M_mdArcoOff"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 28792,
+   "nanite": false
+  },
+  {
+   "name": "SM_Madrid_ArcoOn",
+   "triangles": 864,
+   "vertices": 533,
+   "min": [
+    -1.1099999964237213,
+    1.1920928910669204e-08,
+    -0.1599999964237213
+   ],
+   "max": [
+    1.1099999964237213,
+    2.230000042915344,
+    0.1599999964237213
+   ],
+   "materials": [
+    "M_mdArcoOn"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 28832,
    "nanite": false
   }
  ]

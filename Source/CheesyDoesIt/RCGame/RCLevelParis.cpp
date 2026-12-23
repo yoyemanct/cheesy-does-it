@@ -1,32 +1,42 @@
-// París en formas simples del motor. Medidas en metros y ejes del prototipo (X derecha, Y arriba, -Z adelante).
+// Lo que París lleva además de SM_Paris_Static. Medidas en metros y ejes del prototipo (X derecha, Y arriba, -Z adelante).
 #include "RCGame/RCLevelActor.h"
 
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "CheesyDoesIt.h"
 #include "RCGame/RCAssets.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 namespace RCParis
 {
-	const FLinearColor Slate(0.27f, 0.31f, 0.44f), Cream(0.72f, 0.58f, 0.44f), Brick(0.45f, 0.13f, 0.05f), Iron(0.015f, 0.018f, 0.035f);
-	constexpr double Street = -60;    // suelo de la ciudad
-	constexpr double CityTop = -7;    // todos los edificios de fondo, por debajo de donde se pierde al caer
-	constexpr double Hanger = 7;      // alto del nudo de las 4 cuerdas sobre la cesta: cabe el salto más alto
-	constexpr double PulleyBeam = 12.6;
-	constexpr double BalloonLift = 34, BalloonR = 17;
+	constexpr double Knot = 9.4;         // nudo de las cuerdas de la cesta, sobre su piso
+	constexpr double WheelY = 15.6, WheelZ = -87.7, WheelR = 1.0;
+	constexpr double SackHigh = 10.5;    // donde espera el saco
+	constexpr double SackTall = 1.6;
+	constexpr int32 Puffs = 5;           // bocanadas por chimenea
+	constexpr double PuffLife = 6.5;
+
+	static UMaterialInterface* Material(const TCHAR* Name)
+	{
+		UMaterialInterface* Found = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/Materials/%s.%s"), Name, Name));
+		if (!Found) UE_LOG(LogCheesyDoesIt, Error, TEXT("Falta %s: ejecuta Content/Python/make_paris_materials.py."), Name);
+		return Found;
+	}
 }
 
 UMaterialInterface* ARCLevelActor::Paint(const FLinearColor& Color, float Rough)
 {
 	const FString Key = Color.ToString() + FString::SanitizeFloat(Rough);
 	if (const TObjectPtr<UMaterialInterface>* Found = Paints.Find(Key)) return *Found;
-	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RCSimple.M_RCSimple"));
-	if (!Base)
-	{
-		UE_LOG(LogCheesyDoesIt, Error, TEXT("Falta M_RCSimple: ejecuta Content/Python/make_paris_materials.py."));
-		return nullptr;
-	}
+	UMaterialInterface* Base = RCParis::Material(TEXT("M_RCSimple"));
+	if (!Base) return nullptr;
 	UMaterialInstanceDynamic* Made = UMaterialInstanceDynamic::Create(Base, this);
 	Made->SetVectorParameterValue(TEXT("Color"), Color);
 	Made->SetScalarParameterValue(TEXT("Rough"), Rough);
@@ -34,194 +44,157 @@ UMaterialInterface* ARCLevelActor::Paint(const FLinearColor& Color, float Rough)
 	return Made;
 }
 
-USceneComponent* ARCLevelActor::AddBlock(USceneComponent* Parent, const rc::Vec3& Low, const rc::Vec3& High, const FLinearColor& Color)
-{
-	FRCFallback Shape;
-	Shape.Size = RCConv::Size(High.X - Low.X, High.Y - Low.Y, High.Z - Low.Z);
-	Shape.Offset = RCConv::Position((Low.X + High.X) / 2, (Low.Y + High.Y) / 2, (Low.Z + High.Z) / 2);
-	Shape.Material = Paint(Color);
-	return RCAssets::AddBasic(this, Parent, Shape);
-}
-
-USceneComponent* ARCLevelActor::AddRope(USceneComponent* Parent, const rc::Vec3& From, const rc::Vec3& To, double Width)
-{
-	const FVector A = RCConv::Position(From), B = RCConv::Position(To);
-	FRCFallback Shape;
-	Shape.Shape = ERCBasic::Cylinder;
-	Shape.Size = FVector(Width * 100, Width * 100, FVector::Distance(A, B));
-	Shape.Offset = (A + B) / 2;
-	Shape.Rotation = FRotationMatrix::MakeFromZ(B - A).Rotator();
-	Shape.Material = Paint(RCParis::Iron, 0.6f);
-	return RCAssets::AddBasic(this, Parent, Shape);
-}
-
-// Joint está en el punto de reposo de la pieza y se mueve con ella
-void ARCLevelActor::DressParisMover(USceneComponent* Joint, const FString& MeshName, const rc::Mover& Mover, const rc::Vec3& Base)
+void ARCLevelActor::DressParis()
 {
 	using namespace RCParis;
-	if (MeshName == TEXT("SM_Mover_Farol")) AddRope(Joint, rc::Vec3{0, 0, 0}, rc::Vec3{0, -Mover.L, 0}, 0.07);
-	else if (MeshName == TEXT("SM_Mover_Cesta"))
+	if (RCAssets::MeshExists(TEXT("SM_Paris_Ciudad"))) RCAssets::AddPart(this, Root, TEXT("SM_Paris_Ciudad"), FRCFallback());
+
+	FString Text;
+	TSharedPtr<FJsonObject> Json;
+	if (!FFileHelper::LoadFileToString(Text, *(FPaths::ProjectContentDir() / TEXT("Data/paris_extra.json"))) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Json) || !Json.IsValid())
 	{
-		for (const double X : {-1.4, 1.4})
+		UE_LOG(LogCheesyDoesIt, Error, TEXT("No se pudo leer Content/Data/paris_extra.json: París va sin agua, halos ni humo."));
+	}
+	else
+	{
+		double Level = -66;
+		Json->TryGetNumberField(TEXT("agua"), Level);
+		FRCFallback Water;
+		Water.Size = RCConv::Size(4000, 1, 2100);
+		Water.Offset = RCConv::Position(110, Level - 0.5, -720);
+		Water.Material = Material(TEXT("M_RCWater"));
+		Water.bShadow = false;
+		if (Water.Material) RCAssets::AddBasic(this, Root, Water);
+
+		// halos: esferas aditivas que se apagan hacia el borde, un solo dibujo por color y ninguna luz
+		TMap<FString, TArray<FTransform>> Halos;
+		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+		if (Json->TryGetArrayField(TEXT("halos"), Values))
 		{
-			for (const double Z : {-1.4, 1.4}) AddRope(Joint, rc::Vec3{X, -0.3, Z}, rc::Vec3{X * 0.06, Hanger, Z * 0.06}, 0.07);
+			for (const TSharedPtr<FJsonValue>& Value : *Values)
+			{
+				const TSharedPtr<FJsonObject> Item = Value->AsObject();
+				if (!Item) continue;
+				Halos.FindOrAdd(Item->GetStringField(TEXT("c"))).Add(FTransform(FQuat::Identity,
+					RCConv::Position(Item->GetNumberField(TEXT("x")), Item->GetNumberField(TEXT("y")), Item->GetNumberField(TEXT("z"))), FVector(Item->GetNumberField(TEXT("r")))));
+			}
 		}
-		// tramo recto hasta la viga: UpdateParis lo estira y lo acorta
+		if (UMaterialInterface* Base = Halos.Num() ? Material(TEXT("M_RCGlow")) : nullptr)
+		{
+			for (const TPair<FString, TArray<FTransform>>& Group : Halos)
+			{
+				FRCFallback Ball;
+				Ball.Shape = ERCBasic::Sphere;
+				Ball.bShadow = false;
+				UMaterialInstanceDynamic* Glow = UMaterialInstanceDynamic::Create(Base, this);
+				Glow->SetVectorParameterValue(TEXT("Color"), FLinearColor(FColor::FromHex(Group.Key)));
+				Ball.Material = Glow;
+				RCAssets::AddInstances(this, Root, Ball, Group.Value);
+			}
+		}
+		if (Json->TryGetArrayField(TEXT("humo"), Values))
+		{
+			for (const TSharedPtr<FJsonValue>& Value : *Values)
+			{
+				const TSharedPtr<FJsonObject> Item = Value->AsObject();
+				if (Item) Chimneys.Add({rc::Vec3{Item->GetNumberField(TEXT("x")), Item->GetNumberField(TEXT("y")), Item->GetNumberField(TEXT("z"))}, Item->GetNumberField(TEXT("s"))});
+			}
+		}
+		FRCFallback Puff;
+		Puff.Shape = ERCBasic::Sphere;
+		Puff.bShadow = false;
+		Puff.Material = Chimneys.Num() ? Material(TEXT("M_RCSmoke")) : nullptr;
+		if (Puff.Material)
+		{
+			TArray<FTransform> Copies;
+			Copies.Init(FTransform::Identity, Chimneys.Num() * Puffs);
+			Smoke = RCAssets::AddInstances(this, Root, Puff, Copies);
+			Smoke->SetNumCustomDataFloats(1);
+		}
+	}
+
+	// --- polea: ruedas, tramo recto de cuerda sobre cada cesta y saco que cae en la segunda
+	const FLinearColor Rope(0.33f, 0.19f, 0.09f);
+	for (const FMoverPart& Item : MoverParts)
+	{
+		const rc::EMover Kind = SimWorld.Movers[Item.Mover].Kind;
+		if (Kind != rc::EMover::Pulley && Kind != rc::EMover::PulleyMate) continue;
+		USceneComponent* Wheel = RCAssets::AddPart(this, Root, TEXT("SM_Paris_Rueda"), FRCFallback());
+		Wheel->SetRelativeLocation(RCConv::Position(Item.Base.X, WheelY, WheelZ));
+		WheelParts.Add(Wheel);
 		FRCFallback Shape;
 		Shape.Shape = ERCBasic::Cylinder;
-		Shape.Size = FVector(9, 9, 100);
+		Shape.Size = FVector(8, 8, 100);
 		Shape.Offset = FVector(0, 0, 50);
-		Shape.Material = Paint(Iron, 0.6f);
+		Shape.Material = Paint(Rope);
 		FCablePart Cable;
 		Cable.Part = RCAssets::AddBasic(this, Root, Shape);
-		Cable.Mover = static_cast<int32>(&Mover - SimWorld.Movers.data());
-		Cable.Foot = rc::Vec3{Base.X, Base.Y + Hanger, Base.Z};
-		Cable.Top = PulleyBeam;
+		Cable.Mover = Item.Mover;
+		Cable.Foot = rc::Vec3{Item.Base.X, Item.Base.Y + Knot, Item.Base.Z};
+		Cable.Top = WheelY - WheelR + 0.1;
 		Cables.Add(Cable);
+		if (Kind == rc::EMover::Pulley) { PulleyMover = Item.Mover; continue; }
+		SackPart = RCAssets::AddPart(this, Root, TEXT("SM_Paris_Saco"), FRCFallback());
+		Shape.Size = FVector(5, 5, 100);
+		SackRope = RCAssets::AddBasic(this, Root, Shape);
+		SackRope->SetRelativeLocation(RCConv::Position(Item.Base.X, SackHigh + SackTall - 0.05, Item.Base.Z));
+		SackRope->SetRelativeScale3D(FVector(1, 1, Cable.Foot.Y - SackHigh - SackTall + 0.05));
 	}
-	else if (MeshName == TEXT("SM_Mover_Globo"))
-	{
-		FRCFallback Ball;
-		Ball.Shape = ERCBasic::Sphere;
-		Ball.Size = FVector(BalloonR * 200);
-		Ball.Offset = RCConv::Position(0, BalloonLift, 0);
-		Ball.Material = Paint(FLinearColor(0.62f, 0.012f, 0.02f), 0.45f);
-		RCAssets::AddBasic(this, Joint, Ball);
-		const double Side = 7.6, Up = BalloonLift - FMath::Sqrt(BalloonR * BalloonR - 2 * Side * Side) + 0.3;
-		for (const double X : {-1.0, 1.0})
-		{
-			for (const double Z : {-1.0, 1.0}) AddRope(Joint, rc::Vec3{X * 4.8, -0.4, Z * 4.8}, rc::Vec3{X * Side, Up, Z * Side}, 0.16);
-		}
-	}
+	SackY = SackHigh;
+	SackV = LastTime = 0;
 }
 
-void ARCLevelActor::UpdateParis()
+void ARCLevelActor::UpdateParis(double Time)
 {
+	using namespace RCParis;
+	const double Dt = FMath::Clamp(Time - LastTime, 0.0, 0.05);
+	LastTime = Time;
 	for (const FCablePart& Cable : Cables)
 	{
 		const double Y = Cable.Foot.Y + SimWorld.Movers[Cable.Mover].OY;
 		Cable.Part->SetRelativeLocation(RCConv::Position(Cable.Foot.X, Y, Cable.Foot.Z));
 		Cable.Part->SetRelativeScale3D(FVector(1, 1, FMath::Max(0.01, Cable.Top - Y)));
 	}
-}
-
-void ARCLevelActor::BuildParis()
-{
-	using namespace RCParis;
-
-	// --- tejados de la ruta: losa gris azulada del tamaño exacto del colisionador y edificio crema algo más estrecho
-	for (const rc::Collider& Col : SimWorld.Cols)
+	if (PulleyMover >= 0)
 	{
-		if (Col.Mover >= 0) continue;
-		if (Col.Shape == rc::EShape::Cylinder)
+		const rc::Mover& Pulley = SimWorld.Movers[PulleyMover];
+		for (USceneComponent* Wheel : WheelParts) Wheel->SetRelativeRotation(RCConv::Rotation(rc::Vec3{0, 0, Pulley.Pos * 1.17}));
+		if (SackPart && Cables.Num() == 2)
 		{
-			FRCFallback Pipe;
-			Pipe.Shape = ERCBasic::Cylinder;
-			const double High = Col.Y0 - Col.Bot;
-			Pipe.Size = RCConv::Size(Col.R * 2, High, Col.R * 2);
-			Pipe.Offset = RCConv::Position(Col.CX, Col.Y0 - High / 2, Col.CZ);
-			Pipe.Material = Paint(Brick);
-			RCAssets::AddBasic(this, Root, Pipe);
-			continue;
-		}
-		if (Col.Shape != rc::EShape::Box) continue;
-		const bool bPlank = Col.Y0 - Col.Bot < 1.5; // la pasarela de ladrillo
-		const double Slab = bPlank ? Col.Y0 - Col.Bot : 0.9, Inset = 0.35;
-		AddBlock(Root, rc::Vec3{Col.X0, Col.Y0 - Slab, Col.Z0}, rc::Vec3{Col.X1, Col.Y0, Col.Z1}, bPlank ? Brick : Slate);
-		AddBlock(Root, rc::Vec3{Col.X0 + Inset, Street, Col.Z0 + Inset}, rc::Vec3{Col.X1 - Inset, Col.Y0 - Slab, Col.Z1 - Inset}, Cream);
-	}
-
-	// --- ciudad de fondo: manzanas a una sola altura, fuera de la ruta
-	TArray<FTransform> City;
-	FRandomStream Random(1889);
-	for (double Z = 90; Z > -620; Z -= 26)
-	{
-		for (double X = -330; X < 390; X += 24)
-		{
-			const double X0 = X + Random.FRandRange(0.f, 3.f), X1 = X + 24 - Random.FRandRange(3.f, 7.f);
-			const double Z1 = Z - Random.FRandRange(0.f, 3.f), Z0 = Z - 26 + Random.FRandRange(3.f, 8.f);
-			bool bFree = true;
-			for (const rc::Collider& Col : SimWorld.Cols)
+			const rc::Vec3& Foot = Cables[1].Foot;
+			const double Rest = Foot.Y - Knot - Pulley.Pos; // piso de la segunda cesta
+			if (Pulley.bSackDown)
 			{
-				if (Col.Mover >= 0 || Col.Shape != rc::EShape::Box) continue;
-				if (X1 > Col.X0 - 2.5 && X0 < Col.X1 + 2.5 && Z1 > Col.Z0 - 2.5 && Z0 < Col.Z1 + 2.5) bFree = false;
+				SackV += 17 * Dt;
+				SackY = FMath::Max(Rest, SackY - SackV * Dt);
+				if (SackY <= Rest) SackV = 0;
 			}
-			if (!bFree) continue;
-			City.Add(FTransform(FQuat::Identity, RCConv::Position((X0 + X1) / 2, (Street + CityTop) / 2, (Z0 + Z1) / 2), RCConv::Size(X1 - X0, CityTop - Street, Z1 - Z0) / 100.0));
+			else
+			{
+				SackV = 0;
+				SackY = FMath::Min(SackHigh, SackY + 6 * Dt);
+			}
+			SackPart->SetRelativeLocation(RCConv::Position(Foot.X, SackY, Foot.Z));
+			SackRope->SetVisibility(SackY > SackHigh - 0.02, true);
 		}
 	}
-	FRCFallback House;
-	House.Material = Paint(Cream);
-	House.bShadow = false;
-	RCAssets::AddInstances(this, Root, House, City);
-	FRCFallback Ground;
-	Ground.Size = FVector(600000, 600000, 100);
-	Ground.Offset = FVector(0, 0, Street * 100 - 50);
-	Ground.Material = Paint(FLinearColor(0.20f, 0.10f, 0.17f));
-	Ground.bShadow = false;
-	RCAssets::AddBasic(this, Root, Ground);
-
-	// --- la torre: solo silueta, sin luces. Medio ancho por altura, de 0 a 1
-	constexpr double TowerX = 62, TowerZ = -640, TowerHigh = 212;
-	const double Profile[][2] = {{0, 0.190}, {0.06, 0.158}, {0.12, 0.130}, {0.18, 0.106}, {0.27, 0.078}, {0.36, 0.057}, {0.48, 0.038}, {0.62, 0.025}, {0.78, 0.015}, {0.92, 0.009}, {1.0, 0.002}};
-	TArray<FTransform> Tower;
-	const auto Bar = [&Tower](const FVector& A, const FVector& B, double Width)
+	if (Smoke)
 	{
-		Tower.Add(FTransform(FRotationMatrix::MakeFromZ(B - A).ToQuat(), (A + B) / 2, FVector(Width, Width, FVector::Distance(A, B) / 100 + Width * 0.3)));
-	};
-	for (int32 Index = 0; Index + 1 < UE_ARRAY_COUNT(Profile); ++Index)
-	{
-		const double W0 = Profile[Index][1] * TowerHigh, W1 = Profile[Index + 1][1] * TowerHigh;
-		const double Y0 = Street + Profile[Index][0] * TowerHigh, Y1 = Street + Profile[Index + 1][0] * TowerHigh;
-		const double Leg = FMath::Max(0.8, W0 * 0.42); // las patas se juntan al subir
-		for (const double SX : {-1.0, 1.0})
+		TArray<FTransform> Copies;
+		Copies.Reserve(Chimneys.Num() * Puffs);
+		for (int32 Index = 0; Index < Chimneys.Num(); ++Index)
 		{
-			for (const double SZ : {-1.0, 1.0})
+			const FChimney& Item = Chimneys[Index];
+			for (int32 Puff = 0; Puff < Puffs; ++Puff)
 			{
-				Bar(RCConv::Position(TowerX + SX * (W0 - Leg / 2), Y0, TowerZ + SZ * (W0 - Leg / 2)), RCConv::Position(TowerX + SX * FMath::Max(0.0, W1 - Leg / 2), Y1, TowerZ + SZ * FMath::Max(0.0, W1 - Leg / 2)), Leg);
+				const double Age = FMath::Frac(Time / PuffLife + static_cast<double>(Puff) / Puffs + Index * 0.37);
+				const double Rise = Age * 9 * Item.Size, Drift = Age * Age * 3.2 * Item.Size;
+				Copies.Add(FTransform(FQuat::Identity,
+					RCConv::Position(Item.At.X + Drift + FMath::Sin(Age * 7 + Index) * 0.25 * Age, Item.At.Y + Rise, Item.At.Z + FMath::Sin(Age * 5 + Puff) * 0.2 * Age),
+					FVector(0.7 + 2.6 * Age, 0.7 + 2.6 * Age, 1.1 + 3.0 * Age) * Item.Size));
+				Smoke->SetCustomDataValue(Copies.Num() - 1, 0, static_cast<float>(FMath::Min(1.0, Age * 8) * FMath::Square(1 - Age)), false);
 			}
 		}
-	}
-	const double Floors[][2] = {{0.18, 0.118}, {0.36, 0.068}, {0.86, 0.020}};
-	for (const double (&Floor)[2] : Floors)
-	{
-		const double Half = Floor[1] * TowerHigh;
-		Tower.Add(FTransform(FQuat::Identity, RCConv::Position(TowerX, Street + Floor[0] * TowerHigh, TowerZ), RCConv::Size(Half * 2, 3.2, Half * 2) / 100.0));
-	}
-	FRCFallback Metal;
-	Metal.Material = Paint(FLinearColor(0.03f, 0.012f, 0.03f), 1.f);
-	Metal.bShadow = false;
-	RCAssets::AddInstances(this, Root, Metal, Tower);
-
-	// --- viga de la polea, apoyada en los bordes del tejado de llegada
-	for (const double X : {21.3, 35.7}) AddBlock(Root, rc::Vec3{X - 0.14, 4.4, -90.1}, rc::Vec3{X + 0.14, PulleyBeam, -89.8}, Iron);
-	AddBlock(Root, rc::Vec3{21.16, PulleyBeam, -90.1}, rc::Vec3{35.84, PulleyBeam + 0.3, -89.8}, Iron);
-	for (const double X : {27.0, 32.0}) AddBlock(Root, rc::Vec3{X - 0.12, PulleyBeam, -89.8}, rc::Vec3{X + 0.12, PulleyBeam + 0.24, -87.5}, Iron);
-
-	// --- marcos de los péndulos: rodean el puente, que mide 5 m de ancho
-	for (const rc::Mover& Mover : SimWorld.Movers)
-	{
-		if (Mover.Kind != rc::EMover::Pendulum) continue;
-		const double Half = 4.1, Foot = 1.4, D = 0.13;
-		for (const double Side : {-1.0, 1.0}) AddBlock(Root, rc::Vec3{Mover.X + Side * Half - D, Foot, Mover.Z - D}, rc::Vec3{Mover.X + Side * Half + D, Mover.Y, Mover.Z + D}, Iron);
-		AddBlock(Root, rc::Vec3{Mover.X - Half - D, Mover.Y, Mover.Z - D}, rc::Vec3{Mover.X + Half + D, Mover.Y + D * 2, Mover.Z + D}, Iron);
-		AddBlock(Root, rc::Vec3{Mover.X - Half - D, Foot - D * 2, Mover.Z - D}, rc::Vec3{Mover.X + Half + D, Foot, Mover.Z + D}, Iron);
-	}
-
-	// --- arco de meta
-	if (SimWorld.Finish.bValid)
-	{
-		const rc::Goal& Goal = SimWorld.Finish;
-		const FLinearColor Red(0.50f, 0.015f, 0.015f), White(0.85f, 0.78f, 0.66f);
-		const double Half = 2.1, High = Goal.Y + 3.3;
-		for (const double Side : {-1.0, 1.0}) AddBlock(Root, rc::Vec3{Goal.X + Side * Half - 0.09, Goal.Y, Goal.Z - 0.09}, rc::Vec3{Goal.X + Side * Half + 0.09, High, Goal.Z + 0.09}, Red);
-		constexpr int32 Squares = 12;
-		const double Step = (Half * 2 + 0.6) / Squares;
-		for (int32 Index = 0; Index < Squares * 2; ++Index)
-		{
-			const int32 Column = Index % Squares, Row = Index / Squares;
-			const double X = Goal.X - Half - 0.3 + Column * Step, Y = High - 0.7 + Row * Step;
-			AddBlock(Root, rc::Vec3{X, Y, Goal.Z - 0.14}, rc::Vec3{X + Step, Y + Step, Goal.Z + 0.14}, (Column + Row) % 2 ? White : Red);
-		}
+		Smoke->BatchUpdateInstancesTransforms(0, Copies, false, true, true);
 	}
 }

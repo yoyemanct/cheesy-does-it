@@ -5,6 +5,7 @@
 #include "RCCore/RCRig.h"
 #include "RCLevelActor.generated.h"
 
+class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class USceneComponent;
 
@@ -31,13 +32,10 @@ private:
 	void Clear();
 	void BuildFallbackGeometry();
 
-	// París en formas simples del motor (RCLevelParis.cpp), mientras no exista SM_Paris_Static
-	void BuildParis();
-	void DressParisMover(USceneComponent* Joint, const FString& MeshName, const rc::Mover& Mover, const rc::Vec3& Base);
-	void UpdateParis();
+	// Lo que París lleva además de su malla: ciudad, agua, halos, humo, polea y saco (RCLevelParis.cpp)
+	void DressParis();
+	void UpdateParis(double Time);
 	UMaterialInterface* Paint(const FLinearColor& Color, float Rough = 0.85f);
-	USceneComponent* AddBlock(USceneComponent* Parent, const rc::Vec3& Low, const rc::Vec3& High, const FLinearColor& Color);
-	USceneComponent* AddRope(USceneComponent* Parent, const rc::Vec3& From, const rc::Vec3& To, double Width);
 
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
 
@@ -48,5 +46,13 @@ private:
 	USceneComponent* CupPart = nullptr;
 	struct FCablePart { USceneComponent* Part = nullptr; int32 Mover = 0; double Top = 0; rc::Vec3 Foot; };
 	TArray<FCablePart> Cables; // cuerda que se acorta al subir la cesta
+	USceneComponent* SackPart = nullptr;
+	USceneComponent* SackRope = nullptr;
+	TArray<USceneComponent*> WheelParts;
+	int32 PulleyMover = -1;
+	double SackY = 0, SackV = 0, LastTime = 0;
+	struct FChimney { rc::Vec3 At; double Size = 1; };
+	TArray<FChimney> Chimneys;
+	UInstancedStaticMeshComponent* Smoke = nullptr;
 	UPROPERTY() TMap<FString, TObjectPtr<UMaterialInterface>> Paints;
 };

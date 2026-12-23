@@ -251,6 +251,7 @@ void ARCGameMode::NewRun()
 	Accumulator = 0;
 	ConfettiTime = 0;
 	FinishIn = -1;
+	LostIn = 0;
 	MessageTime = 0;
 	FadeTarget = 0.f;
 	Pawn->Follow.Reset(Sim->Yaw);
@@ -293,7 +294,9 @@ void ARCGameMode::Restart()
 void ARCGameMode::Retry()
 {
 	if (Mode != ERCMode::Play || !Sim || Sim->bDone) return;
-	if (Sim->State == rc::EState::Play && !Sim->bGround && Sim->Y < Sim->CP.Y - 1) ++Sim->Falls;
+	if (LostIn > 0) Sim->Falls = LostFalls;
+	else if (Sim->State == rc::EState::Play && !Sim->bGround && Sim->Y < Sim->CP.Y - 1) ++Sim->Falls;
+	LostIn = 0;
 	Sim->Spawn(rc::Respawn(Sim->CP));
 	FadeTarget = 0.f;
 	MouseHome();
@@ -486,13 +489,17 @@ void ARCGameMode::HandleEvents()
 			Notify(ERCSound::Thud, Event.Value, Here);
 			break;
 		case rc::EEvent::Lost:
-			Say(NSLOCTEXT("CheesyDoesIt", "Lost", "Pulsa F (o X en el mando) para volver"), 2.6);
+			// en París no hay vuelta desde el faldón y el juego lo devuelve solo (UpdateLost); en los demás se avisa
+			if (LevelActor->SimWorld.Drop <= 0) Say(NSLOCTEXT("CheesyDoesIt", "Lost", "Pulsa F (o X en el mando) para volver"), 2.6);
 			break;
 		case rc::EEvent::Void:
 			FadeTarget = 1.f;
 			Notify(ERCSound::Void, 1, Here);
 			break;
 		case rc::EEvent::Respawn:
+			if (LostIn > 0) Sim->Falls = LostFalls; // cayó aún más abajo mientras esperaba: sigue siendo una sola caída
+			LostIn = 0;
+			[[fallthrough]];
 		case rc::EEvent::GetUp:
 			FadeTarget = 0.f;
 			MouseHome();
@@ -523,6 +530,27 @@ void ARCGameMode::HandleEvents()
 			break;
 		}
 	}
+}
+
+// Donde caer ya no tiene vuelta (el faldón de los tejados de París), vuelve solo al último control y cuenta una caída
+void ARCGameMode::UpdateLost(double Dt)
+{
+	if (Mode != ERCMode::Play || LevelActor->SimWorld.Drop <= 0 || Sim->bDone) return;
+	if (LostIn <= 0)
+	{
+		if (!Sim->bGround || Sim->On < 0 || !LevelActor->SimWorld.Cols[static_cast<size_t>(Sim->On)].bLost || Sim->State == rc::EState::Void) return;
+		if (Sim->State == rc::EState::Play) ++Sim->Falls; // tumbado ya se había contado
+		LostIn = 0.75;
+		LostFalls = Sim->Falls;
+		Say(NSLOCTEXT("CheesyDoesIt", "RoofDown", "¡Tejado abajo!"), 0.9);
+		return;
+	}
+	LostIn -= Dt;
+	Sim->Falls = LostFalls;
+	if (LostIn < 0.3) FadeTarget = 1.f;
+	if (LostIn > 0) return;
+	Sim->Spawn(rc::Respawn(Sim->CP));
+	Sim->Events.push_back(rc::Event{rc::EEvent::Respawn, 0});
 }
 
 // El ratón chilla al darse vuelta y al irse al vacío sin haber saltado
@@ -695,7 +723,8 @@ void ARCGameMode::ScriptFrame(double RealDt)
 		if (Script->Clock > 1) CaptureFrames.Add(RealDt);
 		if (!Script->Photos.empty() && Script->Clock >= Script->Photos.front().At)
 		{
-			FScreenshotRequest::RequestScreenshot(CaptureDir / Name + TEXT("_") + UTF8_TO_TCHAR(Script->Photos.front().Name.c_str()) + TEXT(".png"), true, false);
+			static const bool bNoUi = FParse::Param(FCommandLine::Get(), TEXT("RCNoUi")); // capturas limpias para la tienda
+			FScreenshotRequest::RequestScreenshot(CaptureDir / Name + TEXT("_") + UTF8_TO_TCHAR(Script->Photos.front().Name.c_str()) + TEXT(".png"), !bNoUi, false);
 			Script->Photos.erase(Script->Photos.begin());
 		}
 		return;
@@ -799,6 +828,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
 			Sim->Step(rc::FixedDt, In);
 			Accumulator -= rc::FixedDt;
 		}
+		UpdateLost(Dt);
 		HandleEvents();
 		MouseSounds(Dt);
 		const double Speed = FMath::Abs(Sim->V);

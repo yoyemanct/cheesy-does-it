@@ -94,6 +94,7 @@ private:
 	void Notify(ERCSound Event, double Strength, const FVector& Location);
 	void Say(const FText& Text, double Seconds);
 	void Finish();
+	void UpdateLost(double Dt);
 	void SaveNow();
 	FString SaveSlot() const;
 	FString BestKey(int32 LevelIndex) const;
@@ -113,6 +114,8 @@ private:
 	ERCMode Mode = ERCMode::Menu;
 	bool bReady = false;
 	double Clock = 0, Accumulator = 0, ConfettiTime = 0, FinishIn = -1;
+	double LostIn = 0; // cuenta atrás para volver solo tras caer a un tejado sin salida
+	int32 LostFalls = 0;
 	FText MessageText;
 	double MessageTime = 0;
 	float Fade = 0.f, FadeTarget = 0.f;

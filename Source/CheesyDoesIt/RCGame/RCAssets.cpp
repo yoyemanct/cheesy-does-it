@@ -81,7 +81,7 @@ namespace RCAssets
 		return Joint;
 	}
 
-	void AddInstances(AActor* Owner, USceneComponent* Parent, const FRCFallback& Shape, const TArray<FTransform>& Copies)
+	UInstancedStaticMeshComponent* AddInstances(AActor* Owner, USceneComponent* Parent, const FRCFallback& Shape, const TArray<FTransform>& Copies)
 	{
 		UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(Owner);
 		Component->SetMobility(EComponentMobility::Movable);
@@ -94,6 +94,7 @@ namespace RCAssets
 		Owner->AddInstanceComponent(Component);
 		Component->RegisterComponent();
 		Component->AddInstances(Copies, false);
+		return Component;
 	}
 
 	USceneComponent* AddPart(AActor* Owner, USceneComponent* Parent, const FString& MeshName, const FRCFallback& Fallback)

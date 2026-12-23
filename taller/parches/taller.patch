@@ -1,0 +1,783 @@
+diff --git a/Content/Python/create_vals_materials.py b/Content/Python/create_vals_materials.py
+index c9edb98..5291876 100644
+--- a/Content/Python/create_vals_materials.py
++++ b/Content/Python/create_vals_materials.py
+@@ -1,4 +1,4 @@
+-"""Cheesy Does It: crea en /Game/Materials los materiales del vals (París 2, los tres recorridos del cielo y la Plaza Mayor). Unreal 5.9.
++"""Cheesy Does It: crea en /Game/Materials los materiales del vals (París 2, los tres recorridos del cielo, la Plaza Mayor y el taller). Unreal 5.9.
+ 
+ Ejecutar en el editor:  Tools > Execute Python Script...   o en el Output Log (Cmd):  py create_vals_materials.py
+ Se puede repetir: vuelve a escribir los nodos de cada material sin borrar el asset.
+@@ -193,11 +193,65 @@ def plaza():
+     g.done()
+ 
+ 
++def workshop():
++    g = Graph("M_RC_Cielo_taller", two_sided=True, is_sky=True)
++    view = g.custom("return -float3(V.y, V.z, -V.x);", OUT.CMOT_FLOAT3, V=(g.node("MaterialExpressionCameraVectorWS"), ""))
++    g.to(g.custom(shaders.workshop(), OUT.CMOT_FLOAT3, V=(view, "")), "", MP.MP_EMISSIVE_COLOR)
++    g.done()
++
++
++def workshop_light(name, code, strength):
++    """Manchas y rayos de luz pintados: suman luz y la niebla no los toca."""
++    g = Graph("M_RC_Taller_" + name, blend_mode=unreal.BlendMode.BLEND_ADDITIVE, two_sided=True, use_translucency_vertex_fog=False)
++    made = g.custom(code, OUT.CMOT_FLOAT3, UV=(g.node("MaterialExpressionTextureCoordinate"), ""), F=(g.scalar("Fuerza", strength), ""))
++    g.to(made, "", MP.MP_EMISSIVE_COLOR)
++    g.done()
++
++
++def workshop_shadow():
++    g = Graph("M_RC_Taller_Blob", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT)
++    g.to(g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(0.0006, 0.0012, 0.0037, 1.0)), "", MP.MP_EMISSIVE_COLOR)
++    g.to(g.custom(shaders.blob(), OUT.CMOT_FLOAT1, UV=(g.node("MaterialExpressionTextureCoordinate"), "")), "", MP.MP_OPACITY)
++    # dos centímetros más arriba, para que no parpadee contra la mesa
++    g.to(g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(0.0, 0.0, 2.0, 0.0)), "", MP.MP_WORLD_POSITION_OFFSET)
++    g.done()
++
++
++def workshop_glass(name, color, opacity):
++    g = Graph("M_RC_Taller_" + name, shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT, blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True)
++    attempt("luz del vidrio", lambda: g.mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING))
++    g.to(g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(*shaders.linear(color), 1.0)), "", MP.MP_BASE_COLOR)
++    g.to(g.scalar("Aspereza", 0.04), "", MP.MP_ROUGHNESS)
++    g.to(g.scalar("Alfa", opacity), "", MP.MP_OPACITY)
++    g.done()
++
++
++def workshop_drawing(name):
++    """Gran esfera y ventana: dibujo importado con luz propia, sin que la niebla lo apague."""
++    found = [p for p in EAL.list_assets("/Game/Meshes", recursive=True) if ("rl" + name + "_BC") in p]
++    texture = EAL.load_asset(found[0]) if found else None
++    if not isinstance(texture, unreal.Texture2D):
++        raise RuntimeError("no está la textura T_rl%s_BC en /Game/Meshes: importar primero las mallas del taller" % name)
++    g = Graph("M_RC_Taller_" + name, used_with_nanite=True)
++    picture = g.node("MaterialExpressionTextureSample", texture=texture)
++    far = g.node("MaterialExpressionPixelDepth")
++    made = g.custom(shaders.clear(), OUT.CMOT_FLOAT3, C=(picture, "RGB"), F=(g.scalar("Fuerza", 1.0), ""), D=(far, ""))
++    g.to(made, "", MP.MP_EMISSIVE_COLOR)
++    g.done()
++
++
+ def main():
+     EAL.make_directory(FOLDER)
+     jobs = [("luz", light), ("halo", halo), ("bruma", haze), ("brillo", glossy), ("cuerda", string), ("haz", beam), ("brasa", ember), ("cielo plaza", plaza)]
+     for hour in shaders.HOURS:
+         jobs += [("cielo " + hour, lambda q=hour: sky(q)), ("nubes " + hour, lambda q=hour: sea(q))]
++    # el taller usa dibujos de sus mallas: si todavía no se importaron, se salta
++    if EAL.does_asset_exist("/Game/Meshes/SM_Taller_Static"):
++        jobs += [("cielo taller", workshop), ("taller sombra", workshop_shadow),
++                 ("taller vidrio", lambda: workshop_glass("Glass", "#cfe2ff", .13)), ("taller lente", lambda: workshop_glass("Lens", "#bcd8ff", .22)),
++                 ("taller rayo", lambda: workshop_light("Beam", shaders.moonbeam(), .8)), ("taller cono", lambda: workshop_light("Cone", shaders.lampcone(), .3))]
++        jobs += [("taller " + q, lambda n=q: workshop_light(n, shaders.glow(n), .5 if n == "Halo" else 1.0)) for q in shaders.GLOWS]
++        jobs += [("taller " + q, lambda n=q: workshop_drawing(n)) for q in ("Opal", "Glow", "Night")]
+     for name, job in jobs:
+         try:
+             job()
+@@ -215,7 +269,7 @@ def main():
+                 break
+     if errors:
+         raise RuntimeError("Materiales del vals con %d errores:\n  %s" % (len(errors), "\n  ".join(errors)))
+-    unreal.log("[RC] 14 materiales listos")
++    unreal.log("[RC] %d materiales listos" % len(jobs))
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/Content/Python/rc_vals_shaders.py b/Content/Python/rc_vals_shaders.py
+index 6f838d2..c40dcef 100644
+--- a/Content/Python/rc_vals_shaders.py
++++ b/Content/Python/rc_vals_shaders.py
+@@ -205,6 +205,94 @@ def plaza():
+     return "return max(%s - %s * V.z, 0.0);" % tuple(vec(q) for q in PLAZA)
+ 
+ 
++# ---------- taller del relojero ----------
++def linear(text, power=1.0):
++    """'#rrggbb' -> color lineal, que es como lo usan los dos motores."""
++    out = []
++    for i in (1, 3, 5):
++        c = int(text[i:i + 2], 16) / 255
++        out.append((c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4) * power)
++    return tuple(out)
++
++
++# sala de reflejos del prototipo: color, ancho, alto, fondo, centro y fuerza de cada caja, vista desde el origen
++WORKSHOP_BOXES = (("#1a2b50", 60, 40, 80, 0, 8, 0, 1), ("#3a2716", 56, 1, 78, 0, -7, 0, .8), ("#8fb4ff", 12, 20, .5, -15, 9, -38, 4.2),
++                  ("#ffb14e", 14, 14, .5, 14, 7, -38, 3.4), ("#ffd9a0", 9, .5, 9, 12, 24, 12, 9), ("#ffcf94", 34, 14, .5, 4, 13, 38, 1.7),
++                  ("#d9b98a", 30, .5, 22, 2, 25, -20, 1.15), ("#ffc27a", .5, 8, 20, -28, 7, 6, 1.6), ("#6f93e0", .5, 16, 20, 29, 8, -6, 1.1))
++WORKSHOP_FOG = ("#203a78", 26.0, 0.085)  # color, metros hasta donde empieza y densidad: los mismos que ARCEnvironment::ApplySky
++# El navegador suma estas luces sobre la imagen ya terminada y Unreal antes del tono: el exponente 1.5 (2.2 en la sombra) acerca una cosa a la otra.
++# Manchas redondas: color y opacidad en el centro, en el 35 % del radio; en el borde se borran
++GLOWS = {"Halo": ((255, 190, 100, .34), (255, 150, 50, .2)), "Pool": ((255, 200, 120, .75), (255, 165, 80, .35)),
++         "MoonP": ((120, 165, 255, .3), (90, 135, 255, .16))}
++SRGB = "float3 lin(float3 c) { return lerp(c / 12.92, pow((c + 0.055) / 1.055, float3(2.4, 2.4, 2.4)), step(0.04045, c)); }"
++
++
++def workshop():
++    """Cúpula del taller: no se ve desde dentro, da el relleno y los reflejos. Entradas: V (dirección, ejes del prototipo)."""
++    sky_half, ground_half = linear("#7f9ff0", .3), linear("#3a2a3c", .3)
++    even = tuple((s + g) / math.pi for s, g in zip(sky_half, ground_half))
++    up = tuple(1.5 * (s - g) / math.pi for s, g in zip(sky_half, ground_half))
++    boxes = "".join("    caja(v, %s, %s, %s, cerca, c);\n" % (vec((x, y, z)), vec((w / 2, h / 2, d / 2)), vec(linear(color, power * .72)))
++                    for color, w, h, d, x, y, z, power in WORKSHOP_BOXES)
++    return _wrap("""
++void caja(float3 v, float3 centro, float3 medio, float3 color, inout float cerca, inout float3 c)
++{
++    float3 k = 1.0 / v, a = (centro - medio) * k, b = (centro + medio) * k, lo = min(a, b), hi = max(a, b);
++    float entra = max(max(lo.x, lo.y), lo.z), sale = min(min(hi.x, hi.y), hi.z), t = entra > 0.0 ? entra : sale;
++    if (sale > max(entra, 0.0) && t < cerca) { cerca = t; c = color; }
++}
++float3 todo(float3 v)
++{
++    float cerca = 1000000.0;
++    float3 c = float3(0.0, 0.0, 0.0);
++    v = normalize(v + float3(0.00001, 0.00002, 0.00003));
++%s    return c + max(%s + %s * v.y, 0.0);
++}
++""" % (boxes, vec(even), vec(up)), "return f.todo(V);")
++
++
++def glow(name):
++    """Mancha de luz redonda. Entradas: UV, F."""
++    a, b = GLOWS[name]
++    return _wrap(SRGB + """
++float3 mancha(float2 uv, float fuerza)
++{
++    float r = length(uv - 0.5) * 2.0, k = saturate(r / 0.35);
++    float alfa = r < 0.35 ? lerp(%.4f, %.4f, k) : %.4f * saturate((1.0 - r) / 0.65);
++    return lin(lerp(%s, %s, k)) * pow(alfa * fuerza, 1.5);
++}
++""" % (a[3], b[3], b[3], vec([q / 255 for q in a[:3]]), vec([q / 255 for q in b[:3]])), "return f.mancha(UV, F);")
++
++
++def moonbeam():
++    """Rayo de luna: fuerte arriba y suave en los costados. Entradas: UV (V = 1 arriba), F."""
++    return "return %s * pow(0.55 * saturate(UV.y) * saturate(1.0 - abs(UV.x * 2.0 - 1.0)) * F, 1.5);" % vec(linear("#96b9ff"))
++
++
++def lampcone():
++    """Luz que baja de una lámpara. Entradas: UV (V = 1 arriba), F."""
++    return _wrap(SRGB + """
++float3 cono(float2 uv, float fuerza)
++{
++    float k = saturate(1.0 - uv.y);
++    return lin(lerp(%s, %s, k)) * pow(0.5 * (1.0 - k) * fuerza, 1.5);
++}
++""" % (vec([1, 200 / 255, 120 / 255]), vec([1, 180 / 255, 90 / 255])), "return f.cono(UV, F);")
++
++
++def blob():
++    """Opacidad de la sombra redonda pintada bajo las cosas. Entradas: UV."""
++    return """float k = saturate((length(UV - 0.5) * 2.0 - 0.234375) / 0.765625);
++return 1.0 - pow(1.0 - (k < 0.5 ? lerp(0.85, 0.5, k * 2.0) : 1.0 - k), 2.2);"""
++
++
++def clear():
++    """Dibujo con luz propia que la niebla no debe apagar: se le quita por adelantado lo que la niebla le hará. Entradas: C (dibujo), F, D (cm a la cámara)."""
++    color, start, density = WORKSHOP_FOG
++    return """float paso = exp2(-max(D * 0.01 - %.2f, 0.0) * %.5f);
++return max((C * F - %s * (1.0 - paso)) / paso, 0.0);""" % (start, density / 10, vec(linear(color)))
++
++
+ if __name__ == "__main__":  # para Tests/ver_cielo.cjs
+     import json
+     print(json.dumps({"cielo": {q: sky(q) for q in HOURS}, "nubes": {q: sea_color(q) for q in HOURS}, "alto": sea_height(), "bruma": haze()}))
+diff --git a/Content/UI/Textos/textos.tsv b/Content/UI/Textos/textos.tsv
+index f3f5736..d847dbb 100644
+--- a/Content/UI/Textos/textos.tsv
++++ b/Content/UI/Textos/textos.tsv
+@@ -203,6 +203,8 @@ DuelWin	¡Gana el {0}!	Player {0} wins!				{0} = número de jugador
+ LevelWaltz1	El vals del cielo	Sky Waltz				
+ LevelWaltz2	El vals del cielo II	Sky Waltz II				
+ LevelWaltz3	El vals del cielo III	Sky Waltz III				
++LevelClock	El relojero	The Clockmaker				
+ LevelWaltz1Hint	Rueda sobre un acordeón gigante	Roll across a giant accordion				
+ LevelWaltz2Hint	Botones que se hunden bajo la aurora	Buttons that sink under the northern lights				
+ LevelWaltz3Hint	Solo para expertos: llega antes que el sol	Experts only: get there before the sun does				
++LevelClockHint	Péndulos, engranajes y un vals a medianoche	Pendulums, gears and a midnight waltz				
+diff --git a/Source/CheesyDoesIt/RCCore/RCVals.cpp b/Source/CheesyDoesIt/RCCore/RCVals.cpp
+index 418de5b..c18aa12 100644
+--- a/Source/CheesyDoesIt/RCCore/RCVals.cpp
++++ b/Source/CheesyDoesIt/RCCore/RCVals.cpp
+@@ -118,4 +118,51 @@ namespace rc
+ 		Plate.Rot = FromEuler({0, Time * 2 * Pi / (4 * Beat), 0});
+ 		return {Plate, Attach(Plate, {0, 0.05 + 0.13 * std::fabs(std::sin(Time / Beat * Pi)), 0}, {})};
+ 	}
++
++	Pose PieceAt(const Piece& What, double Time, bool bDone)
++	{
++		double Angle = What.A + What.W * Time;
++		if (What.Kind == EPiece::Swing) Angle = What.A * std::sin(What.W * Time + What.Phase);
++		if (What.Kind == EPiece::Bell) Angle = bDone ? 0.55 * std::sin(Time * 13) : What.A * std::sin(What.W * Time + What.Phase);
++		if (What.Kind == EPiece::Escape)
++		{
++			const double Q = What.W * Time + What.Phase;
++			Angle = std::floor(Q / Pi + 0.5) * 2 * Pi / 24 + 0.05 * std::sin(Q);
++		}
++		Pose Out = What.Base;
++		Out.Rot = Mul(What.Base.Rot, FromEuler({0, 0, Angle}));
++		return Out;
++	}
++
++	Pose Dancer(int Index, int Count, const Place& Where, double A, double B, double Lap, double Time, double Beat)
++	{
++		const double K = Frac(Time / (Lap * Beat) + static_cast<double>(Index) / Count), Turn = Pi * (1 - K);
++		const double S = Where.S * std::max(0.001, std::min({1.0, K * 14, (1 - K) * 14}));
++		Pose Out;
++		Out.Pos = {Where.X + std::cos(Turn) * A, Where.Y + 0.1 + 0.28 * std::fabs(std::sin(Time / Beat * Pi * 1.5)), Where.Z + std::sin(Turn) * B};
++		Out.Rot = FromEuler({0, -Time * Pi / Beat, 0});
++		Out.Scale = {S, S, S};
++		return Out;
++	}
++
++	double RouteProgress(const std::vector<Vec3>& Route, double X, double Forward)
++	{
++		double Total = 0, Best = 1e9, At = 0, Before = 0;
++		for (size_t I = 1; I < Route.size(); ++I) Total += std::hypot(Route[I].X - Route[I - 1].X, Route[I].Z - Route[I - 1].Z);
++		for (size_t I = 1; I < Route.size(); ++I)
++		{
++			const double DX = Route[I].X - Route[I - 1].X, DZ = Route[I].Z - Route[I - 1].Z, L = std::hypot(DX, DZ);
++			if (L <= 0) continue;
++			const double K = std::clamp(((X - Route[I - 1].X) * DX + (Forward - Route[I - 1].Z) * DZ) / (L * L), 0.0, 1.0);
++			const double Away = std::hypot(X - Route[I - 1].X - DX * K, Forward - Route[I - 1].Z - DZ * K);
++			if (Away < Best - 0.01) { Best = Away; At = (Before + K * L) / Total; }
++			Before += L;
++		}
++		return At;
++	}
++
++	// la aguja avanza a saltitos, como un reloj de verdad
++	static double Quarter(double Progress) { return (45 + 15 * std::floor(Progress * 180) / 180) / 60; }
++	double MinuteHand(double Progress) { return -Quarter(Progress) * 2 * Pi; }
++	double HourHand(double Progress) { return -(11 + Quarter(Progress)) / 12 * 2 * Pi; }
+ }
+diff --git a/Source/CheesyDoesIt/RCCore/RCVals.h b/Source/CheesyDoesIt/RCCore/RCVals.h
+index 79056ce..8a33ebd 100644
+--- a/Source/CheesyDoesIt/RCCore/RCVals.h
++++ b/Source/CheesyDoesIt/RCCore/RCVals.h
+@@ -55,4 +55,24 @@ namespace rc
+ 	Pose PlazaNote(int Index, const Vec3& Guitar, double Time, double Beat);
+ 	// plato de la caja de música (0) y caballito (1)
+ 	std::vector<Pose> Carousel(const Vec3& Box, double Time, double Beat);
++
++	// ---------- piezas sueltas que se mueven solas (cualquier nivel) ----------
++	enum class EPiece { Turn, Swing, Escape, Bell };
++	struct Piece
++	{
++		Pose Base;
++		EPiece Kind = EPiece::Turn;
++		double A = 0, W = 0, Phase = 0;          // Turn: giro A + W·t. Swing y Bell: A·sen(W·t + Phase). Escape: un diente por medio vaivén
++	};
++	// el giro va sobre el eje Z de la pieza; bDone sacude la campana de la meta
++	Pose PieceAt(const Piece& What, double Time, bool bDone);
++
++	// ---------- taller del relojero ----------
++	// pareja que cruza una repisa en arco de A por B metros con centro en Where, de una puerta a la otra en Lap compases
++	Pose Dancer(int Index, int Count, const Place& Where, double A, double B, double Lap, double Time, double Beat);
++	// avance de 0 a 1 por un camino de tramos rectos (x, avance)
++	double RouteProgress(const std::vector<Vec3>& Route, double X, double Forward);
++	// giro en Z de las agujas: salen a las 11:45 y llegan a medianoche
++	double MinuteHand(double Progress);
++	double HourHand(double Progress);
+ }
+diff --git a/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp b/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp
+index 2eea85d..41194a6 100644
+--- a/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp
+@@ -174,7 +174,7 @@ void ARCEnvironment::ApplyMadrid()
+ 
+ 	// la niebla recta del prototipo va de 40 a 140 m; esta llega a la mitad en el mismo sitio
+ 	Fog->SetWorldLocation(FVector::ZeroVector);
+-	Fog->SetFogDensity(RCLight::Get(TEXT("niebla"), 0.138f));
++	Fog->SetFogDensity(RCLight::Get(TEXT("niebla"), 0.2f));
+ 	Fog->SetFogHeightFalloff(0.001f);
+ 	Fog->SetStartDistance(4000.f);
+ 	Fog->SetFogCutoffDistance(60000.f); // la cúpula, a 900 m, queda limpia
+@@ -189,6 +189,7 @@ void ARCEnvironment::ApplyMadrid()
+ void ARCEnvironment::Apply(ERCAmbience Ambience)
+ {
+ 	SkyLight->SetLightColor(FLinearColor::White);
++	Sun->SetVisibility(true); // [taller] allí las luces las pone ARCVals
+ 	// Lo que solo cambia París se fija siempre aquí, para que al volver a otro nivel no quede nada suyo
+ 	const bool bParis = Ambience == ERCAmbience::Paris, bKitchen = Ambience == ERCAmbience::Kitchen;
+ 	Dome->SetVisibility(bParis);
+@@ -295,6 +296,29 @@ void ARCEnvironment::ApplySky(const FString& Kind)
+ 	FPostProcessSettings& S = Post->Settings;
+ 	if (Kind.IsEmpty() || Kind == TEXT("plaza")) return; // la Plaza se ilumina en ApplyMadrid; lo que cambia aquí lo vuelve a poner Apply en cada nivel
+ 
++	if (Kind == TEXT("taller"))
++	{
++		// [taller] cuarto cerrado de noche: el relleno y los reflejos salen de la cúpula M_RC_Cielo_taller
++		Atmosphere->SetVisibility(false);
++		Clouds->SetVisibility(false);
++		Sun->SetVisibility(false);
++		SkyLight->SetIntensity(RCLight::Get(TEXT("trelleno"), 1.f));
++		SkyLight->bLowerHemisphereIsBlack = false;
++		SkyLight->MarkRenderStateDirty();
++		// la niebla recta del prototipo va de 26 a 215 m; esta es algo más suave porque Unreal la mezcla antes del tono. Si cambia, cambiar WORKSHOP_FOG en rc_vals_shaders.py
++		Fog->SetWorldLocation(FVector::ZeroVector);
++		Fog->SetFogDensity(RCLight::Get(TEXT("tniebla"), 0.085f));
++		Fog->SetFogHeightFalloff(0.001f);
++		Fog->SetStartDistance(2600.f);
++		Fog->SetFogCutoffDistance(60000.f);
++		Fog->SetFogInscatteringColor(FLinearColor(FColor::FromHex(TEXT("203a78"))));
++		S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = true;
++		S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
++		S.AutoExposureBias = RCLight::Get(TEXT("texpo"), FMath::Log2(1.05f) + 0.46f);
++		S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
++		return;
++	}
++
+ 	struct FHour { FVector ToSun; const TCHAR* Sun; float SunPower; const TCHAR* Fog; float FogStart; float Exposure; };
+ 	const FHour Hour = Kind == TEXT("aurora") ? FHour{RCConv::Position(0.45, 0.8, 0.4), TEXT("fff0dc"), 2.8f, TEXT("3f7390"), 7000.f, 1.05f}
+ 		: Kind == TEXT("alba") ? FHour{RCConv::Position(-0.4, 0.75, 0.45), TEXT("ffd9b0"), 3.f, TEXT("c88f98"), 8000.f, 1.f}
+@@ -311,7 +335,7 @@ void ARCEnvironment::ApplySky(const FString& Kind)
+ 
+ 	// la niebla recta del prototipo va de FogStart a 330 m; esta llega a la mitad en el mismo sitio
+ 	Fog->SetWorldLocation(FVector::ZeroVector);
+-	Fog->SetFogDensity(RCLight::Get(TEXT("vniebla"), 0.053f));
++	Fog->SetFogDensity(RCLight::Get(TEXT("vniebla"), 0.077f));
+ 	Fog->SetFogHeightFalloff(0.001f);
+ 	Fog->SetStartDistance(Hour.FogStart);
+ 	Fog->SetFogCutoffDistance(60000.f); // la cúpula, a 900 m, queda limpia
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+index ffaffea..dcffc65 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+@@ -41,7 +41,7 @@ namespace RCNames
+ {
+ 	const TCHAR* LevelId(int32 Index)
+ 	{
+-		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3")};
++		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3"), TEXT("relojero")};
+ 		return Ids[FMath::Clamp(Index, 0, LevelCount - 1)];
+ 	}
+ 
+@@ -75,6 +75,7 @@ namespace RCNames
+ 		if (Index == 3) return RCTEXT("LevelWaltz1", "El vals del cielo");
+ 		if (Index == 4) return RCTEXT("LevelWaltz2", "El vals del cielo II");
+ 		if (Index == 5) return RCTEXT("LevelWaltz3", "El vals del cielo III");
++		if (Index == 6) return RCTEXT("LevelClock", "El relojero"); // [taller]
+ 		// [/vals]
+ 		if (Index == 2) return RCTEXT("LevelParis", "París sobre los tejados");
+ 		return Index == 1 ? RCTEXT("LevelKitchen", "La cocina") : RCTEXT("LevelClouds", "Sobre las nubes");
+@@ -86,6 +87,7 @@ namespace RCNames
+ 		if (Index == 3) return RCTEXT("LevelWaltz1Hint", "Rueda sobre un acordeón gigante");
+ 		if (Index == 4) return RCTEXT("LevelWaltz2Hint", "Botones que se hunden bajo la aurora");
+ 		if (Index == 5) return RCTEXT("LevelWaltz3Hint", "Solo para expertos: llega antes que el sol");
++		if (Index == 6) return RCTEXT("LevelClockHint", "Péndulos, engranajes y un vals a medianoche"); // [taller]
+ 		if (Index == 2) return RCTEXT("LevelParisHint", "Un gato, un globo y un gramófono gigante");
+ 		// [/vals]
+ 		return Index == 1 ? RCTEXT("LevelKitchenHint", "Libros, ollas y una torta") : RCTEXT("LevelCloudsHint", "Tablones, saltos y péndulos");
+@@ -1379,6 +1381,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
+ 	LevelActor->UpdateVisuals(Clock);
+ 	if (MenuStage()) MenuScene->Update(Sim->T);
+ 	Pawn->UpdateCamera(*Sim, Mode == ERCMode::Menu, Dt, Clock, ConfettiTime, Interface.IsValid() ? Interface->MenuFraction() : 0.0);
++	Vals->Follow(*Sim, Dt); // [taller]
+ 	Vals->Update(Sim->T, Pawn->EyeLocation()); // [vals] con el reloj de la física, no con Clock
+ #if RC_PRUEBAS
+ 	if (Script) SplitFrame(Dt);
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.h b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+index 740f903..f0922aa 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.h
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+@@ -25,7 +25,7 @@ enum class ERCMode : uint8 { Menu, Play, Pause, End };
+ // Identificadores internos (archivos y mallas) y textos visibles, por índice
+ namespace RCNames
+ {
+-	constexpr int32 LevelCount = 6, WheelCount = 4, MouseCount = 4;
++	constexpr int32 LevelCount = 7, WheelCount = 4, MouseCount = 4;
+ 	const TCHAR* LevelId(int32 Index);
+ 	const TCHAR* WheelId(int32 Index);
+ 	const TCHAR* MouseId(int32 Index);
+diff --git a/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp b/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp
+index e0d2c00..7c0d909 100644
+--- a/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp
+@@ -114,7 +114,7 @@ void ARCLevelActor::Load(const FString& LevelId)
+ 		SimWorld.Finish.R = 1.5;
+ 	}
+ 
+-	const FString StaticMesh = LevelId.StartsWith(TEXT("cielo")) ? *(TEXT("SM_Cielo") + LevelId.RightChop(5) + TEXT("_Static")) : LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : TEXT("SM_Nubes_Static");
++	const FString StaticMesh = LevelId.StartsWith(TEXT("cielo")) ? *(TEXT("SM_Cielo") + LevelId.RightChop(5) + TEXT("_Static")) : LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : LevelId == TEXT("relojero") ? TEXT("SM_Taller_Static") : TEXT("SM_Nubes_Static");
+ 	if (SimWorld.Cols.size() > 1 && RCAssets::MeshExists(StaticMesh)) RCAssets::AddPart(this, Root, StaticMesh, FRCFallback());
+ 	else
+ 	{
+diff --git a/Source/CheesyDoesIt/RCGame/RCValsActor.cpp b/Source/CheesyDoesIt/RCGame/RCValsActor.cpp
+index 5f7bf98..434d4c3 100644
+--- a/Source/CheesyDoesIt/RCGame/RCValsActor.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCValsActor.cpp
+@@ -1,6 +1,9 @@
+ #include "RCGame/RCValsActor.h"
+ 
++#include "Components/DirectionalLightComponent.h"
+ #include "Components/InstancedStaticMeshComponent.h"
++#include "Components/PointLightComponent.h"
++#include "Components/SpotLightComponent.h"
+ #include "Components/StaticMeshComponent.h"
+ #include "Dom/JsonObject.h"
+ #include "Dom/JsonValue.h"
+@@ -130,6 +133,16 @@ void ARCVals::Clear()
+ 	ArchGlows.Reset();
+ 	Beats.Reset();
+ 	Plate = Horse = nullptr;
++	Pieces.Reset();
++	Dancers.Reset();
++	Hands[0] = Hands[1] = nullptr;
++	Dust = nullptr;
++	Key = nullptr;
++	DialLight = nullptr;
++	Moon = nullptr;
++	Route.clear();
++	Progress = Chime = 0;
++	bKeySet = bRunnerDone = false;
+ 	StrumAt = -1;
+ 	Steady = Bulb = Bulb2 = nullptr;
+ 	Record = Horn = Dome = Sea = nullptr;
+@@ -247,13 +260,14 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
+ 	}
+ 	Beat = FMath::Max(Num(Json, TEXT("compas"), 180.0 / 168.0), 0.01);
+ 	Sky = Str(Json, TEXT("cielo"));
+-	const bool bParis = Sky.IsEmpty(), bPlaza = Sky == TEXT("plaza");
++	const bool bParis = Sky.IsEmpty(), bPlaza = Sky == TEXT("plaza"), bWorkshop = Sky == TEXT("taller");
+ 	if (bParis)
+ 	{
+ 		Bulb = Light(Hex(TEXT("ffc36b")), 2.2f);
+ 		Bulb2 = Light(Hex(TEXT("ff9d2e")), 1.9f);
+ 	}
+ 	else if (bPlaza) PaintPlaza();
++	else if (bWorkshop) PaintWorkshop();
+ 	else Steady = Light(Hex(TEXT("ffc261")), 1.7f);
+ 
+ 	// luces de las mallas que ya puso el nivel
+@@ -418,9 +432,11 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
+ 			Dome->bVisibleInRayTracing = false;
+ 		}
+ 	}
+-	if (bPlaza)
++	AddPieces(Json);
++	if (bPlaza || bWorkshop)
+ 	{
+-		DressPlaza(Json);
++		if (bPlaza) DressPlaza(Json);
++		else DressWorkshop(Json);
+ 		return;
+ 	}
+ 	if (UMaterialInterface* Paint = Material(TEXT("M_RC_Nubes_") + Sky))
+@@ -555,7 +571,6 @@ void ARCVals::UpdatePlaza(double Time, double Beating)
+ 		Strings[Index].Paint->SetScalarParameterValue(TEXT("Amplitud"), static_cast<float>(rc::StringOffset(Index, Time, Swing) * 100));
+ 		Strings[Index].Paint->SetVectorParameterValue(ColorName, FMath::Lerp(Quiet, Loud, static_cast<float>(FMath::Min(1.0, Swing * 13))));
+ 	}
+-	for (const FBeat& Item : Beats) Item.Paint->SetScalarParameterValue(StrengthName, static_cast<float>(Item.Rest + Item.Gain * Beating));
+ 	const auto Set = [this](const FString& Slot, double Value)
+ 	{
+ 		const TObjectPtr<UMaterialInstanceDynamic>* Paint = Paints.Find(Slot);
+@@ -577,6 +592,211 @@ void ARCVals::UpdatePlaza(double Time, double Beating)
+ 	}
+ }
+ 
++// ---------- piezas sueltas ----------
++void ARCVals::AddPieces(const TSharedPtr<FJsonObject>& Json)
++{
++	using namespace RCValsFile;
++	for (const FObj& Item : List(Json, TEXT("piezas")))
++	{
++		FPiece Piece;
++		Piece.Part = AddMesh(Str(Item, TEXT("mesh")));
++		if (!Piece.Part) continue;
++		const FString Kind = Str(Item, TEXT("mov"));
++		Piece.What.Kind = Kind == TEXT("vaiven") ? rc::EPiece::Swing : Kind == TEXT("escape") ? rc::EPiece::Escape : Kind == TEXT("campana") ? rc::EPiece::Bell : rc::EPiece::Turn;
++		Piece.What.A = Num(Item, TEXT("a"));
++		Piece.What.W = Num(Item, TEXT("w"));
++		Piece.What.Phase = Num(Item, TEXT("fase"));
++		const double S = Num(Item, TEXT("s"), 1);
++		Piece.What.Base.Pos = {Num(Item, TEXT("x")), Num(Item, TEXT("y")), Num(Item, TEXT("z"))};
++		Piece.What.Base.Scale = {S, S, S};
++		const TArray<TSharedPtr<FJsonValue>>* Turn = nullptr;
++		rc::Vec3 Euler;
++		if (Item->TryGetArrayField(TEXT("r"), Turn) && Turn && Point(*Turn, Euler)) Piece.What.Base.Rot = rc::FromEuler(Euler);
++		Pieces.Add(Piece);
++	}
++}
++
++// ---------- taller del relojero ----------
++template <class T> T* ARCVals::AddLight(const TCHAR* Color, float Intensity)
++{
++	T* Made = NewObject<T>(this);
++	Made->SetMobility(EComponentMobility::Movable);
++	Made->SetupAttachment(Root);
++	Made->SetLightColor(RCValsFile::Hex(Color));
++	Made->SetIntensity(Intensity);
++	Made->SetCastShadows(false);
++	AddInstanceComponent(Made);
++	Made->RegisterComponent();
++	return Made;
++}
++
++void ARCVals::PaintWorkshop()
++{
++	using namespace RCValsFile;
++	UMaterialInstanceDynamic* Edge = Light(Hex(TEXT("ffb950")), 1.25f);
++	Paints.Add(TEXT("M_rlBorde"), Edge);
++	if (Edge) Beats.Add(FBeat{Edge, 1.25f, 0.75f});
++	// luces pintadas, sombras, vidrio y dibujos con luz propia. UpdateWorkshop cambia la fuerza de la esfera y de su halo
++	const TCHAR* const Slots[] = {TEXT("Halo"), TEXT("Pool"), TEXT("MoonP"), TEXT("Beam"), TEXT("Cone"), TEXT("Blob"), TEXT("Glass"), TEXT("Lens"), TEXT("Opal"), TEXT("Glow"), TEXT("Night")};
++	for (const TCHAR* Slot : Slots)
++	{
++		UMaterialInterface* Base = Material(FString(TEXT("M_RC_Taller_")) + Slot);
++		if (Base) Paints.Add(FString(TEXT("M_rl")) + Slot, UMaterialInstanceDynamic::Create(Base, this));
++	}
++}
++
++void ARCVals::DressWorkshop(const TSharedPtr<FJsonObject>& Json)
++{
++	using namespace RCValsFile;
++	// el cuarto no tapa la luz de la cúpula ni entra en Lumen: en el prototipo el relleno atraviesa los muros
++	if (UStaticMeshComponent* Room = AddMesh(TEXT("SM_Taller_Cuarto")))
++	{
++		Room->SetCastShadow(false);
++		Room->bAffectDynamicIndirectLighting = false;
++		Room->bAffectDistanceFieldLighting = false;
++		Room->bVisibleInRayTracing = false;
++		Room->MarkRenderStateDirty();
++	}
++	const TCHAR* const Soft[] = {TEXT("SM_Taller_Luces"), TEXT("SM_Taller_Sombras"), TEXT("SM_Taller_Vidrio")};
++	for (const TCHAR* Name : Soft)
++	{
++		UStaticMeshComponent* Part = AddMesh(Name);
++		if (!Part) continue;
++		Part->SetCastShadow(false);
++		bool bPainted = true;
++		for (int32 Index = 0; Index < Part->GetNumMaterials(); ++Index) bPainted = bPainted && Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Index));
++		if (!bPainted) Part->SetVisibility(false); // sin su material transparente taparía el nivel
++	}
++
++	const FObj* Item = nullptr;
++	if (Json->TryGetObjectField(TEXT("agujas"), Item) && Item)
++	{
++		const TCHAR* const Names[] = {TEXT("SM_Taller_Minutero"), TEXT("SM_Taller_Horario")};
++		const TCHAR* const Depth[] = {TEXT("minutero"), TEXT("horario")};
++		for (int32 Index = 0; Index < 2; ++Index)
++		{
++			Hands[Index] = AddMesh(Names[Index]);
++			HandsAt[Index] = {Num(*Item, TEXT("x")), Num(*Item, TEXT("y")), Num(*Item, Depth[Index])};
++		}
++	}
++	if (Json->TryGetObjectField(TEXT("parejas"), Item) && Item)
++	{
++		Stage = Where(*Item);
++		StageA = Num(*Item, TEXT("a"));
++		StageB = Num(*Item, TEXT("b"));
++		StageLap = FMath::Max(Num(*Item, TEXT("vuelta"), 20), 0.01);
++		const int32 Count = static_cast<int32>(Num(*Item, TEXT("n")));
++		for (int32 Index = 0; Index < Count; ++Index)
++		{
++			UStaticMeshComponent* Part = AddMesh(FString::Printf(TEXT("SM_Taller_Pareja_%d"), Index + 1));
++			if (!Part) break;
++			Part->SetCastShadow(false);
++			Dancers.Add(Part);
++		}
++	}
++	const TArray<TSharedPtr<FJsonValue>>* Points = nullptr;
++	if (Json->TryGetArrayField(TEXT("ruta"), Points) && Points)
++	{
++		for (const TSharedPtr<FJsonValue>& Value : *Points)
++		{
++			const TArray<TSharedPtr<FJsonValue>>& Pair = Value->AsArray();
++			rc::Vec3 At;
++			if (Pair.Num() == 2 && Pair[0]->TryGetNumber(At.X) && Pair[1]->TryGetNumber(At.Z)) Route.push_back(At);
++		}
++	}
++	UStaticMesh* Ball = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
++	Dust = AddInstances(Ball, Material(TEXT("M_RC_Halo")), 3);
++	if (Dust && Json->TryGetArrayField(TEXT("polvo"), Points) && Points)
++	{
++		const FLinearColor Color = Hex(TEXT("ffdca0")) * 0.75f;
++		for (const TSharedPtr<FJsonValue>& Value : *Points)
++		{
++			rc::Vec3 At;
++			if (!Point(Value->AsArray(), At)) continue;
++			const int32 Index = Dust->AddInstance(FTransform(FQuat::Identity, RCConv::Position(At), FVector(0.09)));
++			Dust->SetCustomDataValue(Index, 0, Color.R);
++			Dust->SetCustomDataValue(Index, 1, Color.G);
++			Dust->SetCustomDataValue(Index, 2, Color.B, true);
++		}
++	}
++	LightWorkshop();
++}
++
++void ARCVals::LightWorkshop()
++{
++	Moon = AddLight<UDirectionalLightComponent>(TEXT("7fa6ff"), 1.1f);
++	Moon->SetAtmosphereSunLight(false);
++	Moon->SetWorldRotation((-RCConv::Position(-34, 40, -90)).Rotation());
++	// La principal alumbra como un sol, pero solo alrededor del jugador: a 42 m, E lux son E·42² candelas
++	Key = AddLight<USpotLightComponent>(TEXT("ffcf8e"), 1.f);
++	Key->SetIntensityUnits(ELightUnits::Candelas);
++	Key->SetAttenuationRadius(12000.f);
++	Key->SetInnerConeAngle(0.f);
++	Key->SetOuterConeAngle(35.5f);
++	Key->SetCastShadows(true);
++	// en el prototipo estas dos caen con la distancia algo más despacio que en la realidad: se compensa a la distancia del camino
++	UPointLightComponent* Lamp = AddLight<UPointLightComponent>(TEXT("ffb765"), 1.f);
++	Lamp->SetIntensityUnits(ELightUnits::Candelas);
++	Lamp->SetIntensity(1050.f);
++	Lamp->SetAttenuationRadius(6000.f);
++	Lamp->SetRelativeLocation(RCConv::Position(-25, 8.5, -63));
++	DialLight = AddLight<UPointLightComponent>(TEXT("ffb04a"), 1.f);
++	DialLight->SetIntensityUnits(ELightUnits::Candelas);
++	DialLight->SetAttenuationRadius(7500.f);
++	DialLight->SetRelativeLocation(RCConv::Position(34, 13, -129));
++}
++
++void ARCVals::Follow(const rc::Sim& Runner, double Dt)
++{
++	bRunnerDone = Runner.bDone;
++	if (Route.size() < 2) return;
++	const double Forward = -Runner.Z, Goal = Runner.bDone ? 1.0 : FMath::Min(0.985, rc::RouteProgress(Route, Runner.X, Forward));
++	Progress += (Goal - Progress) * (1 - FMath::Exp(-3 * Dt));
++	Chime += ((Runner.bDone ? 1.0 : 0.0) - Chime) * (1 - FMath::Exp(-(Runner.bDone ? 5.0 : 2.0) * Dt));
++	// la luz gira con calma detrás del jugador; si reaparece lejos, salta con él
++	const bool bFar = !bKeySet || FMath::Square(Runner.X - KeyAt.X) + FMath::Square(Runner.Z - KeyAt.Z) > 900;
++	KeyYaw = bFar ? Runner.Yaw : KeyYaw + FMath::Atan2(FMath::Sin(Runner.Yaw - KeyYaw), FMath::Cos(Runner.Yaw - KeyYaw)) * (1 - FMath::Exp(-1.6 * Dt));
++	KeyAt = {Runner.X, Runner.Y, Runner.Z};
++	bKeySet = true;
++}
++
++void ARCVals::UpdateWorkshop(double Time, double Beating)
++{
++	using namespace RCValsFile;
++	for (int32 Index = 0; Index < Dancers.Num(); ++Index) Put(Dancers[Index], rc::Dancer(Index, Dancers.Num(), Stage, StageA, StageB, StageLap, Time, Beat));
++	for (int32 Index = 0; Index < 2; ++Index)
++	{
++		rc::Pose Pose;
++		Pose.Pos = HandsAt[Index];
++		Pose.Rot = rc::FromEuler({0, 0, Index == 0 ? rc::MinuteHand(Progress) : rc::HourHand(Progress)});
++		Put(Hands[Index], Pose);
++	}
++	if (Dust) Dust->SetRelativeLocation(RCConv::Position(FMath::Sin(Time * 0.13) * 1.5, FMath::Sin(Time * 0.17) * 0.8, FMath::Cos(Time * 0.11) * 1.5));
++
++	// la esfera se aviva según se llega a medianoche
++	const double Glow = (1 + Progress * 0.12 + Chime * (0.45 + 0.2 * FMath::Sin(Time * 7))) * (1 + 0.13 * Beating);
++	const auto Set = [this](const FString& Slot, double Value)
++	{
++		const TObjectPtr<UMaterialInstanceDynamic>* Paint = Paints.Find(Slot);
++		if (Paint && *Paint) (*Paint)->SetScalarParameterValue(StrengthName, static_cast<float>(Value));
++	};
++	Set(TEXT("M_rlOpal"), Glow);
++	Set(TEXT("M_rlGlow"), Glow * 1.12);
++	Set(TEXT("M_rlHalo"), 0.5 + Progress * 0.15 + Chime * 0.4);
++	if (DialLight) DialLight->SetIntensity(static_cast<float>(1470 * (1 + 1.19 * Chime) * (0.6 + 0.4 * Progress)));
++	if (Moon) Moon->SetIntensity(static_cast<float>(1.5 * FMath::Lerp(0.75, 1.1, FMath::SmoothStep(0.2, 0.45, Progress))));
++	if (Key && bKeySet)
++	{
++		const FVector Target = RCConv::Position(KeyAt.X + FMath::Sin(KeyYaw) * 9, KeyAt.Y - 1, KeyAt.Z - FMath::Cos(KeyYaw) * 9);
++		const FVector From = Target + RCConv::Position(0.5, 0.82, 0.46).GetSafeNormal() * 4200.0;
++		Key->SetWorldLocationAndRotation(From, (Target - From).Rotation());
++		const FLinearColor Start = Hex(TEXT("ffcf8e")), Middle = Hex(TEXT("ffe2bd")), Last = Hex(TEXT("ffc987"));
++		const FLinearColor Half = FMath::Lerp(Start, Middle, static_cast<float>(FMath::SmoothStep(0.22, 0.4, Progress)));
++		Key->SetLightColor(FMath::Lerp(Half, Last, static_cast<float>(FMath::SmoothStep(0.6, 0.85, Progress))));
++		Key->SetIntensity(static_cast<float>(FMath::Lerp(4.4, 3.6, FMath::SmoothStep(0.6, 0.9, Progress)) * 42 * 42));
++	}
++}
++
+ // ---------- cada cuadro ----------
+ void ARCVals::Update(double Time, const FVector& Camera)
+ {
+@@ -614,7 +834,10 @@ void ARCVals::Update(double Time, const FVector& Camera)
+ 	for (const FGiant& Giant : Accordions) Move(Giant, rc::Accordion(Giant.Where, Time, Beat));
+ 	for (const FGiant& Giant : Metronomes) Move(Giant, rc::Metronome(Giant.Where, Time, Beat));
+ 
++	for (const FBeat& Item : Beats) Item.Paint->SetScalarParameterValue(StrengthName, static_cast<float>(Item.Rest + Item.Gain * Beating));
++	for (const FPiece& Item : Pieces) Put(Item.Part, rc::PieceAt(Item.What, Time, bRunnerDone));
+ 	if (Strings.Num() > 0) UpdatePlaza(Time, Beating);
++	if (Route.size() > 1) UpdateWorkshop(Time, Beating);
+ 
+ 	// el cielo y el mar de nubes acompañan a la cámara
+ 	if (Dome) Dome->SetWorldLocation(Camera);
+diff --git a/Source/CheesyDoesIt/RCGame/RCValsActor.h b/Source/CheesyDoesIt/RCGame/RCValsActor.h
+index db24e9b..855a79b 100644
+--- a/Source/CheesyDoesIt/RCGame/RCValsActor.h
++++ b/Source/CheesyDoesIt/RCGame/RCValsActor.h
+@@ -13,6 +13,9 @@ class UMaterialInterface;
+ class UInstancedStaticMeshComponent;
+ class UStaticMesh;
+ class UStaticMeshComponent;
++class UDirectionalLightComponent;
++class UPointLightComponent;
++class USpotLightComponent;
+ 
+ // Disco que se hunde a compás: sombrilla de París, tecla y botón del acordeón. La física ya lo mueve (rc::EMover::Sink);
+ // aquí van la luz del borde, que pasa de cálida a azul antes de hundirse, y el pliegue de la sombrilla.
+@@ -41,7 +44,9 @@ public:
+ 	void Load(const FString& LevelId, ARCLevelActor& Level);
+ 	// Time es Sim->T: con otro reloj la luz de aviso y el vals se separan de los choques
+ 	void Update(double Time, const FVector& Camera);
+-	// "noche", "aurora", "alba" o "plaza" si el nivel trae cielo propio; vacío si no
++	// Lo que mira al jugador: luz principal y agujas del taller. Se llama antes de Update
++	void Follow(const rc::Sim& Runner, double Dt);
++	// "noche", "aurora", "alba", "plaza" o "taller" si el nivel trae cielo propio; vacío si no
+ 	const FString& SkyName() const { return Sky; }
+ 
+ private:
+@@ -64,6 +69,29 @@ private:
+ 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Bulb2;     // bombillas del borde y notas de París
+ 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Windows;
+ 
++	// ---------- piezas sueltas y taller del relojero ----------
++	struct FPiece { UStaticMeshComponent* Part = nullptr; rc::Piece What; };
++	void AddPieces(const TSharedPtr<FJsonObject>& Json);
++	void PaintWorkshop();
++	void DressWorkshop(const TSharedPtr<FJsonObject>& Json);
++	void LightWorkshop();
++	void UpdateWorkshop(double Time, double Beating);
++	template <class T> T* AddLight(const TCHAR* Color, float Intensity);
++	TArray<FPiece> Pieces;
++	TArray<UStaticMeshComponent*> Dancers;
++	UStaticMeshComponent* Hands[2] = {};
++	rc::Vec3 HandsAt[2];
++	UInstancedStaticMeshComponent* Dust = nullptr;
++	USpotLightComponent* Key = nullptr;      // sigue al jugador y da la única sombra
++	UPointLightComponent* DialLight = nullptr;
++	UDirectionalLightComponent* Moon = nullptr;
++	std::vector<rc::Vec3> Route;
++	rc::Place Stage;
++	double StageA = 0, StageB = 0, StageLap = 20;
++	double Progress = 0, Chime = 0, KeyYaw = 0;
++	rc::Vec3 KeyAt;
++	bool bKeySet = false, bRunnerDone = false;
++
+ 	// ---------- Plaza Mayor ----------
+ 	struct FStringPart { UStaticMeshComponent* Part = nullptr; UMaterialInstanceDynamic* Paint = nullptr; };
+ 	struct FArchGlow { UStaticMeshComponent* Parts[3] = {}; };
+diff --git a/Tests/simular.ps1 b/Tests/simular.ps1
+index 0865ffb..de6e2b8 100644
+--- a/Tests/simular.ps1
++++ b/Tests/simular.ps1
+@@ -2,7 +2,7 @@
+ param([string]$Filtro='*')
+ $raiz=Split-Path $PSScriptRoot; $o="$raiz\Saved\Guiones"; New-Item -ItemType Directory -Force "$o\fuera","$o\obj" | Out-Null
+ $inv=[Globalization.CultureInfo]::InvariantCulture; function N($x){ ([double]$x).ToString('R',$inv) }
+-foreach($id in 'nubes','cocina','paris','cielo1','cielo2','cielo3'){ $J=Get-Content "$raiz\Content\Data\$id.json" -Raw | ConvertFrom-Json; $s=$J.start; $g=$J.goal
++foreach($id in 'nubes','cocina','paris','cielo1','cielo2','cielo3','relojero'){ $J=Get-Content "$raiz\Content\Data\$id.json" -Raw | ConvertFrom-Json; $s=$J.start; $g=$J.goal
+  $l=@("floor $(N $J.floor) $(N $J.drop)","start $(N $s.x) $(N $s.y) $(N $s.z) $(N $s.yaw)","goal $(N $g.x) $(N $g.y) $(N $g.z) $(N $g.r)")
+  $l+=foreach($c in $J.cols){ switch($c.t){ 'b'{"box $(N $c.x0) $(N $c.x1) $(N $c.z0) $(N $c.z1) $(N $c.y0) $(N $c.y1) $(N $c.bot) $([int]$c.lost) $($c.mover)"} 'c'{"cyl $(N $c.cx) $(N $c.cz) $(N $c.r) $(N $c.y0) $(N $c.y1) $(N $c.bot) $([int]$c.lost) $($c.mover)"} 's'{"sph $(N $c.cx) $(N $c.cy) $(N $c.cz) $(N $c.r) $($c.mover)"} } }
+  $l+=foreach($m in $J.movers){ switch($m.kind){ 'slide'{"slide $('xyz'.IndexOf($m.axis)) $(N $m.amp) $(N $m.w)"} 'pendulum'{"pend $(N $m.x) $(N $m.y) $(N $m.z) $(N $m.L) $(N $m.amp) $(N $m.w) $(N $m.ph)"} 'pulley'{"pulley $(N $m.range) $(N $m.vmax) $(N $m.acc) $(N $m.wait) $([int]$m.sack)"} 'sink'{"sink $(N $m.amp) $(N $m.ph) $(N $m.beat) $(N $m.cycle) $(N $m.down) $(N $m.ramp)"} 'bellows'{"bellows $(N $m.amp) $(N $m.ph) $(N $m.beat) $(N $m.open) $(N $m.hold) $(N $m.shut)"} 'pulleyMate'{'mate'} 'balloon'{"balloon $(N $m.range) $(N $m.vmax) $(N $m.acc) $(N $m.wait)"} default{throw "pieza desconocida: $($m.kind)"} } }
+diff --git a/Tests/vigilar.cpp b/Tests/vigilar.cpp
+index 0d68e70..30aeef8 100644
+--- a/Tests/vigilar.cpp
++++ b/Tests/vigilar.cpp
+@@ -151,11 +151,11 @@ int main(int Argc, char** Argv)
+ 	const std::string Tests = Argv[2];
+ 	for (int I = 3; I < Argc; ++I) Route(Argv[I]);
+ 	std::printf(" %d rutas\n", Argc - 3);
+-	for (const char* Level : {"nubes", "cocina", "paris", "cielo1", "cielo2", "cielo3"}) Monkey(Level);
++	for (const char* Level : {"nubes", "cocina", "paris", "cielo1", "cielo2", "cielo3", "relojero"}) Monkey(Level);
+ 	for (int Count = 1; Count <= 4; ++Count)
+ 	{
+ 		Shared(Tests + "/guiones_vistas/paris_compartido.txt", Tests + "/guiones_vistas/paris_atajo_compartido.txt", Count, 4);
+-		for (const char* Level : {"cielo1", "cielo2", "cielo3"}) Mixed(Tests + "/guiones/" + Level + ".txt", Count);
++		for (const char* Level : {"cielo1", "cielo2", "cielo3", "relojero"}) Mixed(Tests + "/guiones/" + Level + ".txt", Count);
+ 	}
+ 	for (int Count = 2; Count <= 4; ++Count) Games(Count, 60);
+ 	std::printf("%s\n", Failed ? "HAY FALLOS" : "TODO BIEN");

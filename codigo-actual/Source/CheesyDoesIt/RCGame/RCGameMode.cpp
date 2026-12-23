@@ -7,6 +7,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
+#include "GameFramework/GameUserSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Kismet/GameplayStatics.h"
@@ -15,6 +16,7 @@
 #include "RCGame/RCBurst.h"
 #include "RCGame/RCDuelActor.h"
 #include "RCGame/RCDuelInput.h"
+#include "RCGame/RCRaceActor.h"
 #include "RCGame/RCEnvironment.h"
 #include "RCGame/RCValsActor.h"
 #include "RCGame/RCLevelActor.h"
@@ -41,7 +43,7 @@ namespace RCNames
 {
 	const TCHAR* LevelId(int32 Index)
 	{
-		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3")};
+		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3"), TEXT("relojero"), TEXT("cueva"), TEXT("puerto")};
 		return Ids[FMath::Clamp(Index, 0, LevelCount - 1)];
 	}
 
@@ -75,6 +77,9 @@ namespace RCNames
 		if (Index == 3) return RCTEXT("LevelWaltz1", "El vals del cielo");
 		if (Index == 4) return RCTEXT("LevelWaltz2", "El vals del cielo II");
 		if (Index == 5) return RCTEXT("LevelWaltz3", "El vals del cielo III");
+		if (Index == 6) return RCTEXT("LevelClock", "El relojero"); // [taller]
+		if (Index == 7) return RCTEXT("LevelCave", "La cueva"); // [cueva]
+		if (Index == 8) return RCTEXT("LevelHarbor", "El puerto de los cerros"); // [puerto]
 		// [/vals]
 		if (Index == 2) return RCTEXT("LevelParis", "París sobre los tejados");
 		return Index == 1 ? RCTEXT("LevelKitchen", "La cocina") : RCTEXT("LevelClouds", "Sobre las nubes");
@@ -86,6 +91,9 @@ namespace RCNames
 		if (Index == 3) return RCTEXT("LevelWaltz1Hint", "Rueda sobre un acordeón gigante");
 		if (Index == 4) return RCTEXT("LevelWaltz2Hint", "Botones que se hunden bajo la aurora");
 		if (Index == 5) return RCTEXT("LevelWaltz3Hint", "Solo para expertos: llega antes que el sol");
+		if (Index == 6) return RCTEXT("LevelClockHint", "Péndulos, engranajes y un vals a medianoche"); // [taller]
+		if (Index == 7) return RCTEXT("LevelCaveHint", "La casa de Miga: aprende a rodar y a saltar"); // [cueva]
+		if (Index == 8) return RCTEXT("LevelHarborHint", "Sigue la luz del faro"); // [puerto]
 		if (Index == 2) return RCTEXT("LevelParisHint", "Un gato, un globo y un gramófono gigante");
 		// [/vals]
 		return Index == 1 ? RCTEXT("LevelKitchenHint", "Libros, ollas y una torta") : RCTEXT("LevelCloudsHint", "Tablones, saltos y péndulos");
@@ -200,6 +208,18 @@ bool ARCGameMode::Prepare()
 		FParse::Value(FCommandLine::Get(), TEXT("RCVistas="), SplitViews);
 		FParse::Value(FCommandLine::Get(), TEXT("RCVistasFoto="), SplitPhoto);
 	}
+	if (FParse::Value(FCommandLine::Get(), TEXT("RCCarrera="), RacePlayers))
+	{
+		bUnattended = true;
+		RacePlayers = FMath::Clamp(RacePlayers, 2, 4);
+		if (!FParse::Value(FCommandLine::Get(), TEXT("RCCaptureDir="), CaptureDir)) CaptureDir = FPaths::ProjectSavedDir() / TEXT("Capturas");
+		FParse::Value(FCommandLine::Get(), TEXT("RCCarreras="), RaceGames);
+		FString Shots;
+		TArray<FString> Parts;
+		FParse::Value(FCommandLine::Get(), TEXT("RCCarreraFotos="), Shots);
+		Shots.ParseIntoArray(Parts, TEXT("/"));
+		for (const FString& Part : Parts) RaceShots.Add(FCString::Atod(*Part));
+	}
 	if (FParse::Value(FCommandLine::Get(), TEXT("RCDuel="), DuelPlayers))
 	{
 		bUnattended = true;
@@ -252,6 +272,7 @@ bool ARCGameMode::Prepare()
 		ChangeVolume(2, -2);
 	}
 #endif
+	TuneGraphics();
 	LoadLevel();
 	BuildRig();
 	NewRun();
@@ -297,6 +318,24 @@ void ARCGameMode::OnAppActive(bool bActive)
 }
 
 // ---------- partida ----------
+// La primera vez que se abre: Unreal mide el PC (cerca de un segundo) y se parte en la calidad que aguanta. Después manda lo que se elija en Opciones
+void ARCGameMode::TuneGraphics()
+{
+	UGameUserSettings* User = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	if (GIsEditor || !User || Save->bTuned) return;
+#if RC_PRUEBAS
+	if (bUnattended && !FParse::Param(FCommandLine::Get(), TEXT("RCMedirPC"))) return; // las pruebas fijan su calidad
+#endif
+	User->RunHardwareBenchmark();
+	// un solo nivel para todo, como en Opciones: el del apartado más justo de los que dependen de la tarjeta gráfica
+	const int32 Level = FMath::Clamp(FMath::Min3(User->GetShadowQuality(), User->GetGlobalIlluminationQuality(), User->GetPostProcessingQuality()), 0, 2); // Épica solo a mano: aquí baja París de 88 a 66 fps
+	User->SetOverallScalabilityLevel(Level);
+	User->ApplySettings(false);
+	Save->bTuned = true;
+	SaveNow();
+	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Imagen] calidad inicial %d (procesador %.0f, tarjeta %.0f)"), Level, User->GetLastCPUBenchmarkResult(), User->GetLastGPUBenchmarkResult());
+}
+
 void ARCGameMode::LoadLevel()
 {
 	Sim.Reset(); // apunta al mundo del nivel que se va a borrar
@@ -335,7 +374,7 @@ void ARCGameMode::NewRun()
 void ARCGameMode::SetMode(ERCMode NewMode)
 {
 	Mode = NewMode;
-	if (DuelInput.IsValid()) DuelInput->SetState(!Duel ? FRCDuelInput::EState::Off : Mode == ERCMode::Play ? FRCDuelInput::EState::Playing : Mode == ERCMode::Pause ? FRCDuelInput::EState::Paused : FRCDuelInput::EState::Off);
+	if (DuelInput.IsValid()) DuelInput->SetState(!Duel && !Race ? FRCDuelInput::EState::Off : Mode == ERCMode::Play ? FRCDuelInput::EState::Playing : Mode == ERCMode::Pause ? FRCDuelInput::EState::Paused : FRCDuelInput::EState::Off);
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	if (!PC) return;
 	if (Mode == ERCMode::Play)
@@ -356,6 +395,7 @@ void ARCGameMode::SetMode(ERCMode NewMode)
 
 void ARCGameMode::StartDuel(int32 Players)
 {
+	EndRace();
 	if (!Duel)
 	{
 		Sim.Reset(); // apunta al mundo del nivel que se va a borrar
@@ -414,9 +454,119 @@ void ARCGameMode::FillDuel(rcui::DuelView& Out) const
 	}
 }
 
+bool ARCGameMode::CanRace(int32 LevelIndex) const { return ARCRaceActor::HasRoute(RCNames::LevelId(LevelIndex)); }
+
+// La sala ya decidió quién corre, con qué control y con qué ratón
+void ARCGameMode::StartRace(const std::vector<rcui::Seat>& Line, int32 LevelIndex)
+{
+	if (Line.size() < 2 || !CanRace(LevelIndex)) return;
+	DuelMice.Reset();
+	DuelDevices.Reset();
+	for (const rcui::Seat& Seat : Line)
+	{
+		DuelMice.Add(Seat.Mouse);
+		DuelDevices.Add(Seat.State == rcui::Seat::EState::Free ? FRCDuelInput::Machine : Seat.Device);
+	}
+	if (Duel)
+	{
+		Duel->Destroy();
+		Duel = nullptr;
+	}
+	EndRace(); // puede cambiar la cantidad de vistas
+	Save->LevelIndex = LevelIndex;
+	LoadLevel(); // mundo recién cargado: las piezas móviles parten siempre igual
+	Race = GetWorld()->SpawnActor<ARCRaceActor>();
+	BeginRace();
+}
+
+void ARCGameMode::BeginRace()
+{
+	Accumulator = 0;
+	FinishIn = -1;
+	ConfettiTime = 0;
+	MessageTime = 0;
+	Fade = FadeTarget = 0.f;
+	int32 People = 0; // solo ellas tienen vista; la sala las manda primero
+	for (const int32 Device : DuelDevices) People += Device != FRCDuelInput::Machine ? 1 : 0;
+	if (!Race->Begin(this, LevelActor, Burst, Pawn, DuelInput, RCNames::LevelId(Save->LevelIndex), DuelMice, Save->bEasy, People))
+	{
+		ToMenu();
+		return;
+	}
+	if (DuelDevices.Num() > 0 && DuelInput.IsValid()) DuelInput->Assign(DuelDevices);
+	SetMode(ERCMode::Play);
+}
+
+void ARCGameMode::EndRace()
+{
+	if (!Race) return;
+	Race->Destroy();
+	Race = nullptr;
+	BuildRig(); // el primer ratón vuelve a ser el elegido en «Rueda y ratón»
+}
+
+void ARCGameMode::FillRace(rcui::RaceView& Out) const
+{
+	if (!Race || Race->Count() == 0) return;
+	Race->Fill(Out);
+	Out.Where = TCHAR_TO_UTF8(*RCNames::LevelName(Save->LevelIndex).ToString());
+	for (int32 Player = 0; Player < Race->Count(); ++Player)
+	{
+		rcui::RacePlayer& Item = Out.Players[Player];
+		Item.Name = TCHAR_TO_UTF8(*RCNames::MouseName(DuelMice.IsValidIndex(Player) ? DuelMice[Player] : Player).ToString());
+		Item.Device = DuelDevices.IsValidIndex(Player) ? DuelDevices[Player] : FRCDuelInput::Machine;
+		if (Race->IsBot(Player)) Item.bMeter = false; // a la máquina no se le enseñan teclas
+	}
+}
+
+void ARCGameMode::RaceTick(double RealDt)
+{
+	double Dt = FMath::Min(RealDt, 0.05);
+	if (Mode == ERCMode::Play || Mode == ERCMode::End)
+	{
+		Accumulator += Dt;
+		while (Accumulator >= rc::FixedDt)
+		{
+			Race->Step(rc::FixedDt);
+			Accumulator -= rc::FixedDt;
+		}
+		Race->Frame(Dt);
+		if (Mode == ERCMode::Play && Race->IsDone())
+		{
+			if (FinishIn < 0) FinishIn = 2.5;
+			else if ((FinishIn -= Dt) <= 0)
+			{
+				FinishIn = -1;
+				SetMode(ERCMode::End);
+			}
+		}
+	}
+	else Dt = 0;
+	Clock += Dt;
+	Race->UpdateVisuals(Dt, Clock);
+	Burst->Update(Dt);
+	LevelActor->UpdateVisuals(Clock);
+	Vals->Update(Race->WorldTime(), Pawn->EyeLocation(), Mode == ERCMode::Play); // [vals] con el reloj de la física
+	MessageTime = FMath::Max(0.0, MessageTime - Dt);
+
+	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>())
+	{
+		const float Charge = Race->TopCharge();
+		FRCAudioFrame Frame;
+		Frame.bPaused = Mode == ERCMode::Pause;
+		Frame.MaxSpeed = static_cast<float>(rc::GetWheel(rc::EWheel::Queso).V);
+		if (Mode == ERCMode::Play) Frame.Speed = Race->TopSpeed();
+		Frame.Place = RCNames::LevelId(Save->LevelIndex); // música del lugar, al compás de la simulación
+		if (Mode == ERCMode::Play) Frame.Time = Race->WorldTime();
+		Frame.bCharging = Charge >= 0;
+		Frame.Charge = FMath::Max(0.f, Charge);
+		Audio->Update(Frame, static_cast<float>(RealDt));
+	}
+}
+
 bool ARCGameMode::MenuStage() const
 {
-	return Mode == ERCMode::Menu && !Duel && MenuScene && MenuScene->IsReady() && FCString::Strcmp(RCNames::LevelId(Save->LevelIndex), TEXT("paris")) == 0;
+	return Mode == ERCMode::Menu && !Duel && !Race && MenuScene && MenuScene->IsReady() && FCString::Strcmp(RCNames::LevelId(Save->LevelIndex), TEXT("paris")) == 0;
 }
 
 void ARCGameMode::DuelStartButton()
@@ -485,6 +635,11 @@ void ARCGameMode::DuelTick(double RealDt)
 
 void ARCGameMode::StartRun()
 {
+	if (Race)
+	{
+		BeginRace();
+		return;
+	}
 	if (Duel)
 	{
 		StartDuel(Duel->Count());
@@ -496,14 +651,14 @@ void ARCGameMode::StartRun()
 
 void ARCGameMode::Restart()
 {
-	if (Duel) return; // en la partida se empieza de nuevo desde la pausa
+	if (Duel || Race) return; // en la partida se empieza de nuevo desde la pausa
 	NewRun();
 	Say(RCTEXT("Go", "¡A rodar!"), 1.3);
 }
 
 void ARCGameMode::Retry()
 {
-	if (Mode != ERCMode::Play || !Sim || Sim->bDone) return;
+	if (Race || Mode != ERCMode::Play || !Sim || Sim->bDone) return;
 	if (LostIn > 0) Sim->Falls = LostFalls;
 	else if (Sim->State == rc::EState::Play && !Sim->bGround && Sim->Y < Sim->CP.Y - 1) ++Sim->Falls;
 	LostIn = 0;
@@ -525,6 +680,7 @@ void ARCGameMode::Resume()
 
 void ARCGameMode::ToMenu()
 {
+	EndRace();
 	if (Duel)
 	{
 		Duel->Destroy();
@@ -1293,6 +1449,65 @@ void ARCGameMode::DuelKeys(double RealDt)
 	++DuelStage;
 }
 
+void ARCGameMode::RaceTest(double RealDt)
+{
+	if (RaceSettle < 3)
+	{
+#if WITH_EDITOR
+		if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) { RaceSettle = 0; return; }
+#endif
+		RaceSettle += RealDt;
+		return;
+	}
+	if (!Race)
+	{
+		FString Place = TEXT("paris");
+		FParse::Value(FCommandLine::Get(), TEXT("RCCarreraLugar="), Place);
+		int32 Where = 0;
+		while (Where < RCNames::LevelCount - 1 && Place != RCNames::LevelId(Where)) ++Where;
+		std::vector<rcui::Seat> Line(static_cast<size_t>(RacePlayers)); // todos libres: corre la máquina
+		for (int32 Player = 0; Player < RacePlayers; ++Player) Line[Player].Mouse = Player;
+		CaptureFrames.Reset();
+		StartRace(Line, Where);
+		if (!Race) RacePlayers = 0;
+		return;
+	}
+	const rc::Race* Rules = Race->Rules();
+	if (Rules->T > 0 && !Rules->bDone) CaptureFrames.Add(RealDt);
+	if (RaceShots.Num() > 0 && Rules->T >= RaceShots[0])
+	{
+		FScreenshotRequest::RequestScreenshot(CaptureDir / FString::Printf(TEXT("carrera%d_%.0f.png"), Race->Count(), RaceShots[0]), true, false);
+		RaceShots.RemoveAt(0);
+	}
+	if (Mode != ERCMode::End) return;
+	const bool bShoot = RaceAfter < 0.8 && RaceAfter + RealDt >= 0.8;
+	RaceAfter += RealDt;
+	if (bShoot) FScreenshotRequest::RequestScreenshot(CaptureDir / FString::Printf(TEXT("carrera%d_final.png"), Race->Count()), true, false);
+	if (RaceAfter < 1.5) return;
+	RaceAfter = 0;
+	FString Times;
+	int32 Falls = 0;
+	for (int32 Player = 0; Player < Race->Count(); ++Player)
+	{
+		Times += FString::Printf(TEXT("%s%.2f"), Player ? TEXT("/") : TEXT(""), Rules->Finish[Player]);
+		Falls += Rules->Sims[Player]->Falls;
+	}
+	double Total = 0;
+	for (double One : CaptureFrames) Total += One;
+	CaptureFrames.Sort();
+	const int32 Frames = CaptureFrames.Num();
+	const FString Result = FString::Printf(TEXT("carrera %d vistas=%d llegadas=%s caidas=%d fps=%.1f fps1%%=%.1f fpsmin=%.1f | %s"), ++RacePlayed, Race->Count(), *Times, Falls,
+		Total > 0 ? Frames / Total : 0.0, Frames > 0 ? 1.0 / CaptureFrames[FMath::Min(Frames - 1, Frames * 99 / 100)] : 0.0, Frames > 0 ? 1.0 / CaptureFrames.Last() : 0.0, *Race->WatchReport());
+	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] %s"), *Result);
+	// Shipping no escribe registro: el resultado queda también en un archivo
+	FFileHelper::SaveStringToFile(Result + LINE_TERMINATOR, *(CaptureDir / TEXT("carreras.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+	CaptureFrames.Reset();
+	if (RacePlayed < RaceGames) { Rematch(); return; }
+	RacePlayers = 0;
+	ToMenu(); // comprueba de paso que las vistas se cierran
+	UKismetSystemLibrary::QuitGame(this, GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
+}
+
 // Antes de los pasos de cada cuadro: empieza, fotografía y cierra los guiones
 void ARCGameMode::ScriptFrame(double RealDt)
 {
@@ -1388,7 +1603,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (!bReady && !Prepare()) return;
-	if ((!Sim && !Duel) || !IsValid(Pawn)) return;
+	if ((!Sim && !Duel && !Race) || !IsValid(Pawn)) return;
 
 #if RC_PRUEBAS
 	if (CaptureStep >= 0) CaptureTick(DeltaSeconds);
@@ -1396,12 +1611,18 @@ void ARCGameMode::Tick(float DeltaSeconds)
 	PauseTest(DeltaSeconds);
 	if (SweepLines.Num() > 0) LightSweep(DeltaSeconds);
 	if (DuelPlayers > 0) DuelTest(DeltaSeconds);
+	if (RacePlayers > 0) RaceTest(DeltaSeconds);
 	if (UiLines.Num() > 0) UiTest(DeltaSeconds);
 #endif
 	if (MenuScene) MenuScene->SetActorHiddenInGame(!MenuStage()); // sus casas ocupan el sitio del recorrido
 	if (Duel)
 	{
 		DuelTick(DeltaSeconds);
+		return;
+	}
+	if (Race)
+	{
+		RaceTick(DeltaSeconds);
 		return;
 	}
 	double Dt = FMath::Min(static_cast<double>(DeltaSeconds), 0.05);
@@ -1495,6 +1716,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
 	LevelActor->UpdateVisuals(Clock);
 	if (MenuStage()) MenuScene->Update(Sim->T);
 	Pawn->UpdateCamera(*Sim, Mode == ERCMode::Menu, Dt, Clock, ConfettiTime, Interface.IsValid() ? Interface->MenuFraction() : 0.0);
+	Vals->Follow(*Sim, Dt); // [taller]
 	Vals->Update(Sim->T, Pawn->EyeLocation(), Mode == ERCMode::Play); // [vals] con el reloj de la física, no con Clock
 #if RC_PRUEBAS
 	if (Script) SplitFrame(Dt);
@@ -1509,6 +1731,9 @@ void ARCGameMode::Tick(float DeltaSeconds)
 		if (FinishIn <= 0) Finish();
 	}
 }
+
+FString ARCGameMode::Lesson() const { return Sim && !Sim->bDone && Vals ? Vals->LessonAt(-Sim->Z) : FString(); }
+bool ARCGameMode::HasLessons() const { return Vals && Vals->HasLessons(); }
 
 bool ARCGameMode::ChargeRing(FVector2D& OutFraction, float& OutCharge) const
 {

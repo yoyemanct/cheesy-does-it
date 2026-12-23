@@ -28,6 +28,7 @@ namespace rc
 		void Note(const char* What, const Sim& S, double Value);
 		bool bAir = false;
 		int Loose = 0;
+		int Wedged = 0;                 // pasos seguidos rozando un sólido al caer
 		double Top = 0, LastVY = 0;
 		std::vector<double> Last;
 	};

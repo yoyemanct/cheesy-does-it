@@ -248,15 +248,25 @@ rcui::Vec2 SRCRoot::Measure(rcui::EFont Font, float Size, const std::string& S) 
 	return {static_cast<float>(Is.X), static_cast<float>(Is.Y)};
 }
 
-// ---------- datos ----------
-// Tiempos de oro, plata y bronce. PROVISIONALES: salen de las partidas del robot en París (65-68 s; 57-60 s por el atajo).
+// Tiempos de oro, plata y bronce, en segundos. PROVISIONALES: salen de los jugadores simulados (oro, cerca de 1,1 veces una vuelta limpia; plata, 1,3; bronce, 1,8). Ajustar con personas.
 static void RCMedals(rcui::Level& Level)
 {
-	if (Level.Id == "paris")
+	struct FMedals { const char* Id; double Gold, Silver, Bronze; };
+	static const FMedals All[] = {
+		{"cueva", 43, 52, 68},
+		{"paris", 60, 72, 90},
+		{"cielo1", 31, 37, 50},
+		{"cielo2", 41, 50, 66},
+		{"cielo3", 47, 56, 75},
+		{"relojero", 43, 52, 70},
+		{"puerto", 46, 55, 74},
+	};
+	for (const FMedals& One : All)
 	{
-		Level.Gold = 60;
-		Level.Silver = 72;
-		Level.Bronze = 90;
+		if (Level.Id != One.Id) continue;
+		Level.Gold = One.Gold;
+		Level.Silver = One.Silver;
+		Level.Bronze = One.Bronze;
 	}
 }
 
@@ -295,6 +305,7 @@ void SRCRoot::FillModel()
 		if (const int32* Bits = Save.LevelBits.Find(Id)) Level.BitsTotal = *Bits;
 		if (Index == Save.LevelIndex) Level.BitsTotal = Game->BitsTotal();
 		RCMedals(Level);
+		Level.bRace = RCNames::LevelShown(Index) && Game->CanRace(Index);
 		int32 At = 0;
 		while (At < Orders.Num() && Orders[At] <= Order) ++At;
 		Orders.Insert(Order, At);
@@ -304,6 +315,14 @@ void SRCRoot::FillModel()
 	for (size_t Index = 0; Index < Model.Levels.size(); ++Index)
 	{
 		if (Model.Levels[Index].GameIndex == Save.LevelIndex) Model.LevelIndex = static_cast<int>(Index);
+	}
+	// quien nunca terminó un lugar empieza por la cueva; mientras no pulse «Jugar», detrás del menú sigue el lugar cargado
+	Model.bNewcomer = false;
+	for (size_t Index = 0; Index < Model.Levels.size() && Model.Mode == rcui::EMode::Menu && Save.BestTimes.Num() == 0; ++Index)
+	{
+		if (Model.Levels[Index].Id != "cueva") continue;
+		Model.LevelIndex = static_cast<int>(Index);
+		Model.bNewcomer = true;
 	}
 
 	Model.Wheels.clear();
@@ -337,8 +356,11 @@ void SRCRoot::FillModel()
 
 	Model.bFriends = Game->HasFriends();
 	Model.bBots = Game->HasBots();
+	Model.bRaceBots = Game->HasRaceBots();
 	Model.Duel = rcui::DuelView();
 	Game->FillDuel(Model.Duel);
+	Model.Race = rcui::RaceView();
+	Game->FillRace(Model.Race);
 	FillRun();
 }
 
@@ -362,6 +384,8 @@ void SRCRoot::FillRun()
 	Model.bRolling = FMath::Abs(Sim->V) > 2;
 	Model.bTurning = FMath::Abs(Sim->YawR) > 0.4;
 	Model.bJumped = Sim->bJumped;
+	Model.bLessons = Game->HasLessons();
+	Model.Lesson = TCHAR_TO_UTF8(*Game->Lesson());
 
 	if (Sim->W->Finish.bValid)
 	{
@@ -405,6 +429,7 @@ void SRCRoot::SetShake(bool bOn) { if (Game.IsValid()) Game->ChooseShake(bOn); }
 void SRCRoot::SetHints(bool bOn) { if (Game.IsValid()) Game->ChooseHints(bOn); }
 void SRCRoot::ChangeLanguage(int Dir) { if (Game.IsValid()) Game->ChooseLanguage(RCLang::Step(Dir)); }
 void SRCRoot::ChangeVolume(int Which, int Step) { if (Game.IsValid()) Game->ChangeVolume(Which, Step); }
+void SRCRoot::StartRace(const std::vector<rcui::Seat>& Line, int GameIndex) { if (Game.IsValid()) Game->StartRace(Line, GameIndex); }
 void SRCRoot::StartFriends(const std::vector<rcui::Seat>& Line) { if (Game.IsValid()) Game->StartFriends(Line); }
 void SRCRoot::Rematch() { if (Game.IsValid()) Game->Rematch(); }
 void SRCRoot::TurnCamera(double Pixels) { if (Game.IsValid()) Game->TurnMenuCamera(Pixels * 0.006); }

@@ -10,6 +10,7 @@ class UPostProcessComponent;
 class USceneComponent;
 class USkyAtmosphereComponent;
 class USkyLightComponent;
+class UMaterialInterface;
 class UStaticMeshComponent;
 class UVolumetricCloudComponent;
 
@@ -47,8 +48,11 @@ private:
 	UPROPERTY() TObjectPtr<USkyLightComponent> SkyLight;
 	UPROPERTY() TObjectPtr<UExponentialHeightFogComponent> Fog;
 	UPROPERTY() TObjectPtr<UPostProcessComponent> Post;
+	UPROPERTY() TObjectPtr<UMaterialInterface> CaveFog; // niebla de la cueva: va sobre la imagen ya iluminada
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Dome; // cielo pintado de París; los otros niveles usan la atmósfera
 
 	void ApplyParis();
 	void ApplyMadrid();
+	void ApplyCave();
+	void LeaveCave();
 };

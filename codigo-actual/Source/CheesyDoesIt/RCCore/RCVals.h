@@ -55,4 +55,68 @@ namespace rc
 	Pose PlazaNote(int Index, const Vec3& Guitar, double Time, double Beat);
 	// plato de la caja de música (0) y caballito (1)
 	std::vector<Pose> Carousel(const Vec3& Box, double Time, double Beat);
+
+	// ---------- piezas sueltas que se mueven solas (cualquier nivel) ----------
+	enum class EPiece { Turn, Swing, Escape, Bell };
+	struct Piece
+	{
+		Pose Base;
+		EPiece Kind = EPiece::Turn;
+		double A = 0, W = 0, Phase = 0;          // Turn: giro A + W·t. Swing y Bell: A·sen(W·t + Phase). Escape: un diente por medio vaivén
+	};
+	// el giro va sobre el eje Z de la pieza; bDone sacude la campana de la meta
+	Pose PieceAt(const Piece& What, double Time, bool bDone);
+
+	// ---------- taller del relojero ----------
+	// pareja que cruza una repisa en arco de A por B metros con centro en Where, de una puerta a la otra en Lap compases
+	Pose Dancer(int Index, int Count, const Place& Where, double A, double B, double Lap, double Time, double Beat);
+	// avance de 0 a 1 por un camino de tramos rectos (x, avance)
+	double RouteProgress(const std::vector<Vec3>& Route, double X, double Forward);
+	// giro en Z de las agujas: salen a las 11:45 y llegan a medianoche
+	double MinuteHand(double Progress);
+	double HourHand(double Progress);
+
+	// ---------- sonidos de cada lugar ----------
+	// el ciclo de Cycle compases pasó por At entre los dos instantes. Phase son compases de retraso, al revés que Mover::Ph
+	bool Passed(double Before, double Now, double Beat, double Cycle, double Phase, double At);
+
+	// ---------- cueva ----------
+	// barca con farol que da vueltas por el lago
+	Pose Boat(double Time);
+	constexpr Vec3 BoatLamp{0, 3.2, -3.1};
+	struct Candle { Vec3 At; double I = 1; };
+	// Una sola luz que en At alumbra como todas las velas juntas: devuelve sus candelas y deja en Where dónde ponerla
+	double CandleLight(const std::vector<Candle>& Candles, const Vec3& At, Vec3& Where);
+
+	// ---------- puerto de los cerros ----------
+	// Toldo que sale de una fachada. Wall mira de modo que la tela crece hacia su -x; su borde coincide con el choque
+	struct Awning
+	{
+		Pose Wall;
+		double Long = 1, Slide = 0;              // metros que mide abierto y cuánto se recoge
+		double Half = 1;                         // distancia de cada brazo al centro
+	};
+	// Open de 0 a 1. Salen lona, borde y los dos brazos; con la lona recogida del todo, bCloth es falso
+	std::vector<Pose> AwningAt(const Awning& Item, double Open, bool& bCloth);
+
+	// rueda del cable; Travel son los metros que lleva el carro y Side el sentido
+	Pose CableWheel(const Vec3& At, double Side, double Travel);
+
+	// barco que se mece en su sitio
+	Pose Boat(const Place& Where, double Time);
+	// los dos carros de la vía lejana, que va de From a From + Along; uno sube mientras el otro baja
+	Pose FarCar(int Index, const Vec3& From, const Vec3& Along, double Yaw, double Time);
+	Pose Breath(const Place& Cat, double Time);
+
+	struct Gull { double X = 0, Y = 0, Z = 0, R = 0, W = 0, Phase = 0, S = 1; };
+	// 0 cuerpo, 1 ala derecha, 2 ala izquierda
+	std::vector<Pose> GullAt(const Gull& Bird, double Time);
+
+	// el haz da media vuelta cada seis compases y mira al jugador justo cuando se abre el primer toldo
+	double BeamYaw(double Time, double Beat);
+	// diámetro del destello de la lámpara: crece cuando un haz mira a la cámara
+	double LampFlash(double Yaw, const Vec3& Lamp, const Vec3& Eye);
+
+	// bocanada de una chimenea; Alpha es cuánto se ve
+	Pose Puff(const Place& Chimney, int Index, int Count, double Time, double& Alpha);
 }

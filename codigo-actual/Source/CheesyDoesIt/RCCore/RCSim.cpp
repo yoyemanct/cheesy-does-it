@@ -106,6 +106,20 @@ namespace rc
 		return 0;
 	}
 
+	double CycleBeat(const Mover& M, double Time) { return Phase(Time, M.Beat, M.Ph, M.Cycle); }
+
+	double Glided(const Mover& M, double Time)
+	{
+		const double B = CycleBeat(M, Time);
+		return Smooth((B - M.Start) / M.Open) - Smooth((B - M.Start - M.Open - M.Hold) / M.Shut);
+	}
+
+	bool Leaving(const Mover& M, double Time, double Lead)
+	{
+		const double B = CycleBeat(M, Time), Go = M.Start + M.Open + M.Hold;
+		return B > Go - Lead && B < Go + M.Shut;
+	}
+
 	void Sim::MoveWorld(double Dt)
 	{
 		for (size_t I = 0; I < W->Movers.size(); ++I)
@@ -126,7 +140,12 @@ namespace rc
 				continue;
 			}
 			const double Off = M.Kind == EMover::Sink ? -M.Amp * Sunk(M, T) : M.Kind == EMover::Bellows ? -M.Amp * Opened(M, T) : M.Amp * (1 - std::cos(T * M.W));
-			const double A = M.Axis == 0 ? Off : 0, B = M.Axis == 1 ? Off : 0, D = M.Axis == 2 ? Off : 0;
+			double A = M.Axis == 0 ? Off : 0, B = M.Axis == 1 ? Off : 0, D = M.Axis == 2 ? Off : 0;
+			if (M.Kind == EMover::Glide)
+			{
+				const double Along = M.bBack ? 1 - Glided(M, T) : Glided(M, T);
+				A = M.X * Along; B = M.Y * Along; D = M.Z * Along;
+			}
 			const double DX = A - M.OX, DY = B - M.OY, DZ = D - M.OZ;
 			M.OX = A; M.OY = B; M.OZ = D;
 			for (Collider& C : W->Cols)
@@ -202,8 +221,42 @@ namespace rc
 		}
 	}
 
+	// ida y vuelta con descanso en los dos extremos; Rest = parte del ciclo que espera al salir
+	static double There(double Time, double Cycle, double Rest)
+	{
+		const double C = std::fmod(Time, Cycle) / Cycle, Ride = 0.5 - Rest;
+		return C < 0.5 ? Smooth((C - Rest) / Ride) : 1 - Smooth((C - 0.5 - Rest) / Ride);
+	}
+
+	void Sim::StepTimetable(double Dt)
+	{
+		for (int I = 0; I < static_cast<int>(W->Movers.size()); ++I)
+		{
+			Mover& M = W->Movers[I];
+			if (M.Kind != EMover::Pulley && M.Kind != EMover::Balloon) continue;
+			const bool bPulley = M.Kind == EMover::Pulley;
+			const double Next = M.Range * (bPulley ? There(T, W->PulleyCycle, 0.2) : There(T, W->BalloonCycle, 0.16));
+			const double Delta = Next - M.Pos;
+			M.Pos = Next;
+			M.Vel = Delta / Dt;
+			if (bPulley)
+			{
+				M.OY = Next;
+				W->Movers[I + 1].OY = -Next;
+				ShiftColliders(*W, I, Delta, 0, M.Vel, 0);
+				ShiftColliders(*W, I + 1, -Delta, 0, -M.Vel, 0);
+			}
+			else
+			{
+				M.OZ = -Next;
+				ShiftColliders(*W, I, 0, -Delta, 0, -M.Vel);
+			}
+		}
+	}
+
 	void Sim::StepReactive(double Dt)
 	{
+		if (W->bTimetable) return StepTimetable(Dt);
 		for (int I = 0; I < static_cast<int>(W->Movers.size()); ++I)
 		{
 			Mover& M = W->Movers[I];
@@ -259,7 +312,7 @@ namespace rc
 	// Al aterrizar con fuerza tu cesta cede, y quien esté quieto en la otra sale despedido.
 	void Sim::LandReactive(double Impact)
 	{
-		if (Impact < 1.5 || On < 0) return;
+		if (Impact < 1.5 || On < 0 || W->bTimetable) return;
 		const int Index = W->Cols[On].Mover;
 		if (Index < 0) return;
 		const EMover Kind = W->Movers[Index].Kind;
@@ -634,7 +687,12 @@ namespace rc
 	{
 		const double FX = std::sin(Yaw), FZ = -std::cos(Yaw), Foot = Y;
 		// los discos que se hunden empujan primero: así lo fijo tiene la última palabra y no meten al ratón en un tejado
-		const auto Sinks = [this](const Collider& C) { return C.Mover >= 0 && W->Movers[static_cast<size_t>(C.Mover)].Kind == EMover::Sink; };
+		const auto Sinks = [this](const Collider& C)
+		{
+			if (C.Mover < 0) return false;
+			const EMover Kind = W->Movers[static_cast<size_t>(C.Mover)].Kind;
+			return Kind == EMover::Sink || Kind == EMover::Glide; // un toldo que se recoge tampoco lo mete en la fachada
+		};
 		for (int Pass = 0; Pass < 2; ++Pass)
 		for (const Collider& C : W->Cols)
 		{

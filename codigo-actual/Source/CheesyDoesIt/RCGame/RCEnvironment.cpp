@@ -7,6 +7,7 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/BlendableInterface.h"
 #include "Engine/StaticMesh.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -189,6 +190,8 @@ void ARCEnvironment::ApplyMadrid()
 void ARCEnvironment::Apply(ERCAmbience Ambience)
 {
 	SkyLight->SetLightColor(FLinearColor::White);
+	Sun->SetVisibility(true); // [taller] allí las luces las pone ARCVals
+	LeaveCave();
 	// Lo que solo cambia París se fija siempre aquí, para que al volver a otro nivel no quede nada suyo
 	const bool bParis = Ambience == ERCAmbience::Paris, bKitchen = Ambience == ERCAmbience::Kitchen;
 	Dome->SetVisibility(bParis);
@@ -289,11 +292,115 @@ void ARCEnvironment::Apply(ERCAmbience Ambience)
 	S.ColorSaturation = FVector4(1.08, 1.08, 1.08, 1.0);
 }
 
+// La cueva: el sol entra por ocho agujeros, el relleno va pintado en la piedra y la niebla se pone sobre la imagen
+void ARCEnvironment::ApplyCave()
+{
+	Atmosphere->SetVisibility(false);
+	Clouds->SetVisibility(false);
+	Fog->SetFogDensity(0.f);
+
+	Sun->SetWorldRotation((-RCConv::Position(-0.5, 0.72, 0.48).GetSafeNormal()).Rotation());
+	Sun->SetLightColor(FLinearColor(FColor::FromHex(TEXT("fff0d2"))));
+	Sun->SetIntensity(RCLight::Get(TEXT("csol"), 7.5f * 1.12f)); // M_RC_Cueva_Sol devuelve el recorte dividido por 1,12
+	Sun->LightingChannels.bChannel2 = true;
+	UMaterialInterface* Mask = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RC_Cueva_Sol.M_RC_Cueva_Sol"));
+	if (!Mask) UE_LOG(LogCheesyDoesIt, Error, TEXT("Falta M_RC_Cueva_Sol: ejecuta Content/Python/create_cave_materials.py."));
+	Sun->SetLightFunctionMaterial(Mask);
+	Sun->MarkRenderStateDirty();
+
+	// la cúpula M_RC_Cielo_cueva solo alumbra al ratón y a las piezas sueltas
+	SkyLight->SetIntensity(RCLight::Get(TEXT("crelleno"), 1.f));
+	SkyLight->bLowerHemisphereIsBlack = false;
+	SkyLight->MarkRenderStateDirty();
+
+	FPostProcessSettings& S = Post->Settings;
+	CaveFog = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RC_Cueva_Niebla.M_RC_Cueva_Niebla"));
+	if (CaveFog) S.AddBlendable(CaveFog.Get(), 1.f);
+	// sin Lumen: toda la luz rebotada está pintada
+	S.bOverride_DynamicGlobalIlluminationMethod = S.bOverride_ReflectionMethod = true;
+	S.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
+	S.ReflectionMethod = EReflectionMethod::None;
+	// el material lleva la oclusión a cero; sin esto Unreal apaga también el brillo pintado de lo que está cerca
+	S.bOverride_AmbientOcclusionStaticFraction = true;
+	S.AmbientOcclusionStaticFraction = 0.f;
+	S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = true;
+	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
+	S.AutoExposureBias = RCLight::Get(TEXT("cexpo"), FMath::Log2(1.05f) + 0.46f);
+	S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
+}
+
+void ARCEnvironment::LeaveCave()
+{
+	FPostProcessSettings& S = Post->Settings;
+	if (CaveFog) S.RemoveBlendable(CaveFog.Get());
+	CaveFog = nullptr;
+	S.bOverride_DynamicGlobalIlluminationMethod = S.bOverride_ReflectionMethod = false;
+	S.bOverride_AmbientOcclusionStaticFraction = false;
+	Sun->LightingChannels.bChannel2 = false;
+	Sun->SetLightFunctionMaterial(nullptr);
+	Sun->MarkRenderStateDirty();
+}
+
 // Los tres recorridos del vals traen su propio cielo (ARCVals): aquí van la luz, la niebla y la exposición que lo acompañan.
 void ARCEnvironment::ApplySky(const FString& Kind)
 {
 	FPostProcessSettings& S = Post->Settings;
 	if (Kind.IsEmpty() || Kind == TEXT("plaza")) return; // la Plaza se ilumina en ApplyMadrid; lo que cambia aquí lo vuelve a poner Apply en cada nivel
+
+	if (Kind == TEXT("cueva"))
+	{
+		ApplyCave();
+		return;
+	}
+	if (Kind == TEXT("taller"))
+	{
+		// [taller] cuarto cerrado de noche: el relleno y los reflejos salen de la cúpula M_RC_Cielo_taller
+		Atmosphere->SetVisibility(false);
+		Clouds->SetVisibility(false);
+		Sun->SetVisibility(false);
+		SkyLight->SetIntensity(RCLight::Get(TEXT("trelleno"), 1.f));
+		SkyLight->bLowerHemisphereIsBlack = false;
+		SkyLight->MarkRenderStateDirty();
+		// la niebla recta del prototipo va de 26 a 215 m; esta es algo más suave porque Unreal la mezcla antes del tono. Si cambia, cambiar WORKSHOP_FOG en rc_vals_shaders.py
+		Fog->SetWorldLocation(FVector::ZeroVector);
+		Fog->SetFogDensity(RCLight::Get(TEXT("tniebla"), 0.085f));
+		Fog->SetFogHeightFalloff(0.001f);
+		Fog->SetStartDistance(2600.f);
+		Fog->SetFogCutoffDistance(60000.f);
+		Fog->SetFogInscatteringColor(FLinearColor(FColor::FromHex(TEXT("203a78"))));
+		S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = true;
+		S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
+		S.AutoExposureBias = RCLight::Get(TEXT("texpo"), FMath::Log2(1.05f) + 0.46f);
+		S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
+		return;
+	}
+
+	if (Kind == TEXT("puerto"))
+	{
+		// [puerto] atardecer sobre la bahía: el sol entra bajo por la izquierda y el relleno sale de la cúpula M_RC_Cielo_puerto
+		Atmosphere->SetVisibility(false);
+		Clouds->SetVisibility(false);
+		Sun->SetWorldRotation((-RCConv::Position(-0.74, 0.4, -0.5).GetSafeNormal()).Rotation());
+		Sun->SetLightColor(FLinearColor(FColor::FromHex(TEXT("ffa055"))));
+		Sun->SetIntensity(RCLight::Get(TEXT("psol"), 7.f));
+		SkyLight->SetIntensity(RCLight::Get(TEXT("prelleno"), 3.75f));
+		SkyLight->SetLightColor(FLinearColor(0.613f, 0.96f, 1.f)); // el prototipo suma una luz azulada desde arriba
+		SkyLight->bLowerHemisphereIsBlack = true;
+		SkyLight->SetLowerHemisphereColor(FLinearColor(0.0913f, 0.0285f, 0.0597f));
+		SkyLight->MarkRenderStateDirty();
+		// el mar lleva su propia bruma. El corte deja limpia la cúpula, a 3 km
+		Fog->SetWorldLocation(FVector::ZeroVector);
+		Fog->SetFogDensity(RCLight::Get(TEXT("pniebla"), 0.0164f));
+		Fog->SetFogHeightFalloff(0.001f);
+		Fog->SetStartDistance(12000.f);
+		Fog->SetFogCutoffDistance(240000.f);
+		Fog->SetFogInscatteringColor(FLinearColor(0.506f, 0.164f, 0.119f));
+		S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = true;
+		S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
+		S.AutoExposureBias = RCLight::Get(TEXT("pexpo"), FMath::Log2(1.05f) + 0.46f);
+		S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
+		return;
+	}
 
 	struct FHour { FVector ToSun; const TCHAR* Sun; float SunPower; const TCHAR* Fog; float FogStart; float Exposure; };
 	const FHour Hour = Kind == TEXT("aurora") ? FHour{RCConv::Position(0.45, 0.8, 0.4), TEXT("fff0dc"), 2.8f, TEXT("3f7390"), 7000.f, 1.05f}

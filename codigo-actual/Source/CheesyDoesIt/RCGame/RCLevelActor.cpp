@@ -114,7 +114,7 @@ void ARCLevelActor::Load(const FString& LevelId)
 		SimWorld.Finish.R = 1.5;
 	}
 
-	const FString StaticMesh = LevelId.StartsWith(TEXT("cielo")) ? *(TEXT("SM_Cielo") + LevelId.RightChop(5) + TEXT("_Static")) : LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : TEXT("SM_Nubes_Static");
+	const FString StaticMesh = LevelId.StartsWith(TEXT("cielo")) ? *(TEXT("SM_Cielo") + LevelId.RightChop(5) + TEXT("_Static")) : LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : LevelId == TEXT("relojero") ? TEXT("SM_Taller_Static") : LevelId == TEXT("cueva") ? TEXT("SM_Cueva_Static") : LevelId == TEXT("puerto") ? TEXT("SM_Puerto_Static") : TEXT("SM_Nubes_Static");
 	if (SimWorld.Cols.size() > 1 && RCAssets::MeshExists(StaticMesh)) RCAssets::AddPart(this, Root, StaticMesh, FRCFallback());
 	else
 	{
@@ -166,6 +166,11 @@ bool ARCLevelActor::ReadJson(const FString& LevelId)
 		SimWorld.Finish.Y = Num(Finish, TEXT("y"));
 		SimWorld.Finish.Z = Num(Finish, TEXT("z"));
 		SimWorld.Finish.R = Num(Finish, TEXT("r"), 1.5);
+	}
+	if (const FObj Cup = Child(Json, TEXT("cup")); Cup.IsValid()) // copa del lugar: apartada de la meta y más grande
+	{
+		CupAt = {Num(Cup, TEXT("x")), Num(Cup, TEXT("y")), Num(Cup, TEXT("z"))};
+		CupSize = Num(Cup, TEXT("s"), 1);
 	}
 	bDuel = Str(Json, TEXT("mode")) == TEXT("duel");
 	for (const FObj& Item : List(Json, TEXT("starts"))) Starts.push_back(Spot(Item));
@@ -222,6 +227,21 @@ bool ARCLevelActor::ReadJson(const FString& LevelId)
 			Mover.Open = FMath::Max(Num(Item, TEXT("open"), 1), 0.01);
 			Mover.Hold = FMath::Max(Num(Item, TEXT("hold"), 1), 0.0);
 			Mover.Shut = FMath::Max(Num(Item, TEXT("shut"), 1), 0.0);
+		}
+		else if (Str(Item, TEXT("kind")) == TEXT("glide"))
+		{
+			Mover.Kind = rc::EMover::Glide;
+			Mover.X = Num(Item, TEXT("x"));
+			Mover.Y = Num(Item, TEXT("y"));
+			Mover.Z = Num(Item, TEXT("z"));
+			Mover.Ph = Num(Item, TEXT("ph"));
+			Mover.Beat = FMath::Max(Num(Item, TEXT("beat"), 1), 0.01);
+			Mover.Cycle = FMath::Max(Num(Item, TEXT("cycle"), 4), 0.01);
+			Mover.Start = Num(Item, TEXT("start"));
+			Mover.Open = FMath::Max(Num(Item, TEXT("open"), 1), 0.01);
+			Mover.Hold = FMath::Max(Num(Item, TEXT("hold"), 1), 0.0);
+			Mover.Shut = FMath::Max(Num(Item, TEXT("shut"), 1), 0.01);
+			Item->TryGetBoolField(TEXT("back"), Mover.bBack);
 		}
 		else if (Str(Item, TEXT("kind")) == TEXT("pulleyMate")) Mover.Kind = rc::EMover::PulleyMate;
 		else
@@ -386,7 +406,12 @@ void ARCLevelActor::UpdateVisuals(double Time)
 			RCConv::Position(Bit.X, Bit.Y + FMath::Sin(Time * 2.4 + Bit.Z) * 0.08, Bit.Z),
 			RCConv::Rotation(rc::Vec3{0, Time * 2 + Bit.X, 0}));
 	}
-	if (CupPart)
+	if (CupPart && CupSize > 0)
+	{
+		CupPart->SetRelativeLocationAndRotation(RCConv::Position(CupAt.X, CupAt.Y + FMath::Sin(Time * 1.6) * 0.12, CupAt.Z), RCConv::Rotation(rc::Vec3{0, Time * 0.9, 0}));
+		CupPart->SetRelativeScale3D(FVector(CupSize));
+	}
+	else if (CupPart)
 	{
 		const rc::Goal& Goal = SimWorld.Finish;
 		CupPart->SetRelativeLocationAndRotation(

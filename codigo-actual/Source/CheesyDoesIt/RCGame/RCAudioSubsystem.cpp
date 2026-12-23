@@ -100,8 +100,8 @@ void URCAudioSubsystem::Start()
 		if (Info.Variants == 0) Find(Info.Name);
 		for (int32 Variant = 1; Variant <= Info.Variants; ++Variant) Find(FString::Printf(TEXT("%s_%d"), Info.Name, Variant));
 	}
-	for (const TCHAR* Id : {TEXT("paris"), TEXT("madrid"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3")}) Find(FString(TEXT("S_Musica_")) + Id);
-	for (const TCHAR* Id : {TEXT("paris"), TEXT("madrid"), TEXT("cielo")}) Find(FString(TEXT("S_Meta_")) + Id);
+	for (const TCHAR* Id : {TEXT("paris"), TEXT("madrid"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3"), TEXT("taller")}) Find(FString(TEXT("S_Musica_")) + Id);
+	for (const TCHAR* Id : {TEXT("paris"), TEXT("madrid"), TEXT("cielo"), TEXT("taller")}) Find(FString(TEXT("S_Meta_")) + Id);
 #if RC_PRUEBAS
 	bRollMax = FParse::Param(FCommandLine::Get(), TEXT("RCRollMax"));
 	FString Text;
@@ -119,7 +119,7 @@ void URCAudioSubsystem::Start()
 
 void URCAudioSubsystem::SetMusic(const TCHAR* InPlace, double Time)
 {
-	Place = InPlace ? InPlace : TEXT("");
+	Place = InPlace ? InPlace : TEXT(""); if (Place == TEXT("relojero")) Place = TEXT("taller"); // sus sonidos se llaman como el sitio
 	FString Name = TEXT("S_Musica_") + Place;
 	if (Place.IsEmpty() || !Find(Name)) Name = TEXT("S_Musica");
 	if (Name == MusicName) return;
@@ -211,7 +211,8 @@ void URCAudioSubsystem::Play(ERCSound Sound, float Strength)
 {
 	const FString GoalName = TEXT("S_Meta_") + (Place.StartsWith(TEXT("cielo")) ? FString(TEXT("cielo")) : Place);
 	const bool bPlaceGoal = Sound == ERCSound::Goal && !Place.IsEmpty() && Find(GoalName);
-	const float Volume = (bPlaceGoal ? 0.60f : Level(Sound, Strength)) * MasterVolume * SfxVolume;
+	const bool bLesson = Sound == ERCSound::Check && Place == TEXT("cueva") && Find(TEXT("S_Leccion")); // cada control de la cueva cierra una lección
+	const float Volume = (bPlaceGoal ? 0.60f : bLesson ? 0.35f : Level(Sound, Strength)) * MasterVolume * SfxVolume;
 	if (Volume <= 0.f) return;
 	// un mismo choque puede avisar por varios lados a la vez: suena uno solo
 	const double Now = FPlatformTime::Seconds();
@@ -220,7 +221,7 @@ void URCAudioSubsystem::Play(ERCSound Sound, float Strength)
 	Last = Now;
 
 	const FRCSoundInfo Info = SoundInfo(Sound);
-	FString Name = bPlaceGoal ? GoalName : FString(Info.Name);
+	FString Name = bPlaceGoal ? GoalName : bLesson ? FString(TEXT("S_Leccion")) : FString(Info.Name);
 	float Pitch = 1.f;
 	if (Sound == ERCSound::Strum) Name += FString::Printf(TEXT("_%d"), FMath::Clamp(FMath::RoundToInt32(Strength), 1, Info.Variants)); // cada jugador tiene el suyo
 	else if (Info.Variants > 0)
@@ -241,6 +242,36 @@ void URCAudioSubsystem::Play(ERCSound Sound, float Strength)
 		bReadyPlayed = false;
 	}
 	else if (USoundBase* Asset = Find(Name)) UGameplayStatics::PlaySound2D(GetGameInstance(), Asset, Volume, Pitch);
+}
+
+void URCAudioSubsystem::PlayNamed(const FString& InName, int32 Variants, float InVolume)
+{
+	const float Volume = InVolume * MasterVolume * SfxVolume;
+	if (Volume <= 0.001f) return;
+	FString Name = InName;
+	float Pitch = 1.f;
+	if (Variants > 0)
+	{
+		int32& Variant = LastNamed.FindOrAdd(InName, 0);
+		Variant = Variant == 0 || Variants == 1 ? Random.RandRange(1, Variants) : (Variant - 1 + Random.RandRange(1, Variants - 1)) % Variants + 1;
+		Name += FString::Printf(TEXT("_%d"), Variant);
+		Pitch = Random.FRandRange(0.96f, 1.04f);
+	}
+#if RC_PRUEBAS
+	if (Recorder) Recorder->Mark(FString::Printf(TEXT("%s %.3f"), *Name, Volume));
+#endif
+	if (USoundBase* Asset = Find(Name)) UGameplayStatics::PlaySound2D(GetGameInstance(), Asset, Volume, Pitch);
+}
+
+void URCAudioSubsystem::SetAmbient(const FString& Name, float Volume)
+{
+	if (Name != AmbientName)
+	{
+		if (IsValid(Ambient)) Ambient->FadeOut(0.3f, 0.f);
+		Ambient = Name.IsEmpty() ? nullptr : Spawn(Name, 0.f, true);
+		AmbientName = Name;
+	}
+	if (IsValid(Ambient)) Ambient->SetVolumeMultiplier(Volume * Duck * MasterVolume * SfxVolume);
 }
 
 void URCAudioSubsystem::Update(const FRCAudioFrame& Frame, float RealDt)

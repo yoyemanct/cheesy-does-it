@@ -64,6 +64,7 @@ private:
 	virtual void ChangeGraphics(int Which, int Step) override;
 	virtual void ApplyGraphics() override;
 	virtual void StartFriends(const std::vector<rcui::Seat>& Line) override;
+	virtual void StartRace(const std::vector<rcui::Seat>& Line, int GameIndex) override;
 	virtual void Rematch() override;
 	virtual void TurnCamera(double Pixels) override;
 

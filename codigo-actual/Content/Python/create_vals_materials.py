@@ -1,4 +1,4 @@
-"""Cheesy Does It: crea en /Game/Materials los materiales del vals (París 2, los tres recorridos del cielo y la Plaza Mayor). Unreal 5.9.
+"""Cheesy Does It: crea en /Game/Materials los materiales del vals (París 2, los tres recorridos del cielo, la Plaza Mayor, el taller y el puerto). Unreal 5.9.
 
 Ejecutar en el editor:  Tools > Execute Python Script...   o en el Output Log (Cmd):  py create_vals_materials.py
 Se puede repetir: vuelve a escribir los nodos de cada material sin borrar el asset.
@@ -6,6 +6,7 @@ Se puede repetir: vuelve a escribir los nodos de cada material sin borrar el ass
 ESTE SCRIPT NO SE HA EJECUTADO NUNCA DENTRO DE UNREAL. Los textos HLSL sí están comparados con el prototipo en WebGL
 (Tests/ver_cielo.cjs). Lo que depende de la versión va en attempt() y deja un aviso.
 """
+import json
 import os
 import sys
 
@@ -193,11 +194,117 @@ def plaza():
     g.done()
 
 
+def workshop():
+    g = Graph("M_RC_Cielo_taller", two_sided=True, is_sky=True)
+    view = g.custom("return -float3(V.y, V.z, -V.x);", OUT.CMOT_FLOAT3, V=(g.node("MaterialExpressionCameraVectorWS"), ""))
+    g.to(g.custom(shaders.workshop(), OUT.CMOT_FLOAT3, V=(view, "")), "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+def workshop_light(name, code, strength):
+    """Manchas y rayos de luz pintados: suman luz y la niebla no los toca."""
+    g = Graph("M_RC_Taller_" + name, blend_mode=unreal.BlendMode.BLEND_ADDITIVE, two_sided=True, use_translucency_vertex_fog=False)
+    made = g.custom(code, OUT.CMOT_FLOAT3, UV=(g.node("MaterialExpressionTextureCoordinate"), ""), F=(g.scalar("Fuerza", strength), ""))
+    g.to(made, "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+def workshop_shadow():
+    g = Graph("M_RC_Taller_Blob", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT)
+    g.to(g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(0.0006, 0.0012, 0.0037, 1.0)), "", MP.MP_EMISSIVE_COLOR)
+    g.to(g.custom(shaders.blob(), OUT.CMOT_FLOAT1, UV=(g.node("MaterialExpressionTextureCoordinate"), "")), "", MP.MP_OPACITY)
+    # dos centímetros más arriba, para que no parpadee contra la mesa
+    g.to(g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(0.0, 0.0, 2.0, 0.0)), "", MP.MP_WORLD_POSITION_OFFSET)
+    g.done()
+
+
+def workshop_glass(name, color, opacity):
+    g = Graph("M_RC_Taller_" + name, shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT, blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True)
+    attempt("luz del vidrio", lambda: g.mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING))
+    g.to(g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(*shaders.linear(color), 1.0)), "", MP.MP_BASE_COLOR)
+    g.to(g.scalar("Aspereza", 0.04), "", MP.MP_ROUGHNESS)
+    g.to(g.scalar("Alfa", opacity), "", MP.MP_OPACITY)
+    g.done()
+
+
+def drawing(name):
+    found = [p for p in EAL.list_assets("/Game/Meshes", recursive=True) if (name + "_BC") in p]
+    texture = EAL.load_asset(found[0]) if found else None
+    if not isinstance(texture, unreal.Texture2D):
+        raise RuntimeError("no está la textura T_%s_BC en /Game/Meshes: importar primero las mallas" % name)
+    return texture
+
+
+def workshop_drawing(name):
+    """Gran esfera y ventana: dibujo importado con luz propia, sin que la niebla lo apague."""
+    texture = drawing("rl" + name)
+    g = Graph("M_RC_Taller_" + name, used_with_nanite=True)
+    picture = g.node("MaterialExpressionTextureSample", texture=texture)
+    far = g.node("MaterialExpressionPixelDepth")
+    made = g.custom(shaders.clear(), OUT.CMOT_FLOAT3, C=(picture, "RGB"), F=(g.scalar("Fuerza", 1.0), ""), D=(far, ""))
+    g.to(made, "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+TO_PROTOTYPE = "return float3(W.y, W.z, -W.x) * 0.01;"  # cm y ejes de Unreal -> metros y ejes del prototipo
+
+
+def harbor_sky():
+    g = Graph("M_RC_Cielo_puerto", two_sided=True, is_sky=True)
+    view = g.custom("return -float3(V.y, V.z, -V.x);", OUT.CMOT_FLOAT3, V=(g.node("MaterialExpressionCameraVectorWS"), ""))
+    g.to(g.custom(shaders.harbor_sky(), OUT.CMOT_FLOAT3, V=(view, ""), T=(g.time(), "")), "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+def harbor_sea():
+    data = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()), "Data", "puerto_extra.json")
+    with open(data, encoding="utf-8") as f:
+        lights = json.load(f)["reflejos"]
+    g = Graph("M_RC_Mar_puerto", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, use_translucency_vertex_fog=False)  # translúcido solo para que la niebla no lo tiña
+    place, eye = (g.custom(TO_PROTOTYPE, OUT.CMOT_FLOAT3, W=(g.small(g.node(q)), "")) for q in ("MaterialExpressionWorldPosition", "MaterialExpressionCameraPositionWS"))
+    made = g.custom(shaders.harbor_sea(lights), OUT.CMOT_FLOAT3, P=(place, ""), O=(eye, ""), T=(g.time(), ""))
+    g.to(made, "", MP.MP_EMISSIVE_COLOR)
+    g.to(g.node("MaterialExpressionConstant", r=1.0), "", MP.MP_OPACITY)
+    g.done()
+
+
+def harbor_beam():
+    g = Graph("M_RC_Haz_puerto", blend_mode=unreal.BlendMode.BLEND_ADDITIVE, two_sided=True, use_translucency_vertex_fog=False)
+    made = g.custom(shaders.harbor_beam(), OUT.CMOT_FLOAT3, N=(g.node("MaterialExpressionVertexNormalWS"), ""), V=(g.node("MaterialExpressionCameraVectorWS"), ""),
+                    UV=(g.node("MaterialExpressionTextureCoordinate"), ""), F=(g.scalar("Fuerza", 0.32), ""))
+    g.to(made, "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+def harbor_flag():
+    """Bandera que ondea: la tela se mueve en el material y Fase la pone ARCVals al compás."""
+    g = Graph("M_RC_Bandera", shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT, two_sided=True, tangent_space_normal=False)
+    picture = g.node("MaterialExpressionTextureSample", texture=drawing("puBandera"))
+    place, phase = g.node("MaterialExpressionTextureCoordinate"), g.scalar("Fase", 0.0)
+    g.to(picture, "RGB", MP.MP_BASE_COLOR)
+    g.to(g.scalar("Aspereza", 0.85), "", MP.MP_ROUGHNESS)
+    g.to(g.custom("return C * F;", OUT.CMOT_FLOAT3, C=(picture, "RGB"), F=(g.scalar("Brillo", 0.42), "")), "", MP.MP_EMISSIVE_COLOR)
+    move = g.custom(shaders.harbor_flag(), OUT.CMOT_FLOAT3, UV=(place, ""), S=(phase, ""))
+    g.to(g.custom("return float3(-W.z, W.x, W.y) * 100.0;", OUT.CMOT_FLOAT3, W=(move, "")), "", MP.MP_WORLD_POSITION_OFFSET)
+    face = g.custom(shaders.harbor_flag_normal(), OUT.CMOT_FLOAT3, UV=(place, ""), S=(phase, ""))
+    g.to(g.custom("return float3(-W.z, W.x, W.y);", OUT.CMOT_FLOAT3, W=(face, "")), "", MP.MP_NORMAL)
+    g.done()
+
+
 def main():
     EAL.make_directory(FOLDER)
     jobs = [("luz", light), ("halo", halo), ("bruma", haze), ("brillo", glossy), ("cuerda", string), ("haz", beam), ("brasa", ember), ("cielo plaza", plaza)]
     for hour in shaders.HOURS:
         jobs += [("cielo " + hour, lambda q=hour: sky(q)), ("nubes " + hour, lambda q=hour: sea(q))]
+    # el taller usa dibujos de sus mallas: si todavía no se importaron, se salta
+    if EAL.does_asset_exist("/Game/Meshes/SM_Taller_Static"):
+        jobs += [("cielo taller", workshop), ("taller sombra", workshop_shadow),
+                 ("taller vidrio", lambda: workshop_glass("Glass", "#cfe2ff", .13)), ("taller lente", lambda: workshop_glass("Lens", "#bcd8ff", .22)),
+                 ("taller rayo", lambda: workshop_light("Beam", shaders.moonbeam(), .8)), ("taller cono", lambda: workshop_light("Cone", shaders.lampcone(), .3))]
+        jobs += [("taller " + q, lambda n=q: workshop_light(n, shaders.glow(n), .5 if n == "Halo" else 1.0)) for q in shaders.GLOWS]
+        jobs += [("taller " + q, lambda n=q: workshop_drawing(n)) for q in ("Opal", "Glow", "Night")]
+    if EAL.does_asset_exist("/Game/Meshes/SM_Puerto_Static"):
+        jobs += [("cielo puerto", harbor_sky), ("mar del puerto", harbor_sea), ("haz del faro", harbor_beam), ("bandera", harbor_flag)]
     for name, job in jobs:
         try:
             job()
@@ -215,7 +322,7 @@ def main():
                 break
     if errors:
         raise RuntimeError("Materiales del vals con %d errores:\n  %s" % (len(errors), "\n  ".join(errors)))
-    unreal.log("[RC] 14 materiales listos")
+    unreal.log("[RC] %d materiales listos" % len(jobs))
 
 
 if __name__ == "__main__":

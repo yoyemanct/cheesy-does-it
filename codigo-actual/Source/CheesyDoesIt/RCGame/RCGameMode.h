@@ -16,6 +16,7 @@ class ARCVals;
 class ARCLevelActor;
 class ARCMenuScene;
 class ARCPawn;
+class ARCRaceActor;
 class FRCDuelInput;
 class SRCRoot;
 class URCSaveGame;
@@ -25,7 +26,7 @@ enum class ERCMode : uint8 { Menu, Play, Pause, End };
 // Identificadores internos (archivos y mallas) y textos visibles, por índice
 namespace RCNames
 {
-	constexpr int32 LevelCount = 6, WheelCount = 4, MouseCount = 4;
+	constexpr int32 LevelCount = 9, WheelCount = 4, MouseCount = 4;
 	const TCHAR* LevelId(int32 Index);
 	const TCHAR* WheelId(int32 Index);
 	const TCHAR* MouseId(int32 Index);
@@ -80,6 +81,11 @@ public:
 	bool HasBots() const { return true; } // la máquina ocupa los puestos vacíos
 	void StartFriends(const std::vector<rcui::Seat>& Line); // en orden de jugador; State Free = máquina
 	void Rematch() { StartRun(); }
+	// CARRERA: 2 a 4 en el mismo recorrido, con la pantalla dividida
+	bool CanRace(int32 LevelIndex) const;
+	bool HasRaceBots() const { return true; }
+	void StartRace(const std::vector<rcui::Seat>& Line, int32 LevelIndex);
+	void FillRace(rcui::RaceView& Out) const;
 	void FillDuel(rcui::DuelView& Out) const; // bActive = true durante la partida, su pausa y su final
 
 	// --- lo que lee la interfaz ---
@@ -95,6 +101,9 @@ public:
 	float MessageOpacity() const { return static_cast<float>(FMath::Clamp(MessageTime * 4.0, 0.0, 1.0)); }
 	float FadeOpacity() const { return Fade; }
 	// Centro del anillo de carga como fracción de la pantalla; falso si no toca dibujarlo
+	// [cueva] lección que toca donde está el ratón; vacío si ninguna
+	FString Lesson() const;
+	bool HasLessons() const;
 	bool ChargeRing(FVector2D& OutFraction, float& OutCharge) const;
 	const ARCDuelActor* GetDuel() const { return Duel; } // nulo si se juega solo
 	// Dónde va el número de un jugador, como fracción de la pantalla
@@ -117,7 +126,11 @@ private:
 	void HandleEvents();
 	void MouseSounds(double RealDt);
 	void UpdateAudio(double RealDt);
+	void TuneGraphics();
 	void DuelTick(double RealDt);
+	void RaceTick(double RealDt);
+	void BeginRace(); // también la revancha: repite lugar y reparto
+	void EndRace();
 	void DuelStartButton();
 	bool MenuStage() const; // INTERFAZ: el ratón está en la azotea del menú y no en la salida del nivel
 	void Finish();
@@ -134,6 +147,7 @@ private:
 	UPROPERTY() TObjectPtr<ARCPawn> Pawn;
 	UPROPERTY() TObjectPtr<URCSaveGame> Save;
 	UPROPERTY() TObjectPtr<ARCDuelActor> Duel;
+	UPROPERTY() TObjectPtr<ARCRaceActor> Race;
 	UPROPERTY() TObjectPtr<ARCMenuScene> MenuScene;
 	TArray<int32> DuelMice, DuelDevices; // INTERFAZ: ratón y control de cada lugar, según la sala; vacíos = reparto automático
 	// Referencias duras para que el empaquetado incluya las formas básicas del motor
@@ -191,6 +205,11 @@ private:
 	// Partidas solas: -RCDuel=2..4 [-RCDuelGames=3] [-RCSpeed=1] [-RCDuelShots=5/12] ; -RCDuelKeys prueba teclado, mandos simulados, pausa y revancha
 	void DuelTest(double RealDt);
 	void DuelKeys(double RealDt);
+	// Carreras solas: -RCCarrera=2..4 [-RCCarreras=3] [-RCCarreraLugar=paris] [-RCCarreraFotos=2/20/40]; anota fps, llegadas y vigilancia
+	void RaceTest(double RealDt);
+	int32 RacePlayers = 0, RaceGames = 1, RacePlayed = 0;
+	double RaceSettle = 0, RaceAfter = 0;
+	TArray<double> RaceShots;
 	// Recorre la interfaz por el camino real de las teclas: -RCUi=archivo [-RCCaptureDir=carpeta]. Una orden por línea:
 	// 'espera s', 'foto nombre', 'tecla Nombre', 'baja Nombre', 'sube Nombre', 'mando 1|2 Nombre', 'palanca 1|2 x y', 'estado texto', 'meta', 'gana jugador'
 	void UiTest(double RealDt);

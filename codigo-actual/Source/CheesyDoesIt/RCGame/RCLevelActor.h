@@ -55,6 +55,8 @@ private:
 	TArray<FSpinnerPart> SpinnerParts;
 	TArray<USceneComponent*> BitParts;
 	USceneComponent* CupPart = nullptr;
+	rc::Vec3 CupAt;
+	double CupSize = 0; // 0: la copa flota sobre la meta
 	struct FCablePart { USceneComponent* Part = nullptr; int32 Mover = 0; double Top = 0; rc::Vec3 Foot; };
 	TArray<FCablePart> Cables; // cuerda que se acorta al subir la cesta
 	USceneComponent* SackPart = nullptr;

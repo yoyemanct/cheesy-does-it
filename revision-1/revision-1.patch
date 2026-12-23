@@ -1,0 +1,369 @@
+diff --git a/Content/UI/Textos/textos.tsv b/Content/UI/Textos/textos.tsv
+index 4599a6c..aad09cc 100644
+--- a/Content/UI/Textos/textos.tsv
++++ b/Content/UI/Textos/textos.tsv
+@@ -180,13 +180,13 @@ UiParisText	Tejados al atardecer, dos cestas con polea y un globo que te lleva.
+ UiRelojeroName	El relojero	The Clockmaker				
+ UiRelojeroText	Engranajes que giran y péndulos que barren el paso.	Turning gears, and pendulums that sweep the path.				
+ UiJaponName	Japón	Japan				
+-UiJaponText	Cañas de bambú que se vuelcan justo cuando pasas.	Bamboo spouts that tip over just as you pass.				
++UiJaponText	Cañas de bambú que te suben y un gato gigante que te echa una pata.	Bamboo spouts that lift you up, and a giant cat that lends a paw.				
+ UiChinaName	China	China				
+ UiChinaText	El camino es un dragón de papel, y no se queda quieto.	The road is a paper dragon, and it won't sit still.				
+ UiCielo1Name	El vals del cielo	Sky Waltz				
+ UiCielo1Text	Un acordeón gigante entre las nubes. Muévete al compás del vals.	A giant accordion among the clouds. Move in time with the waltz.				
+ UiCielo2Name	El vals del cielo II	Sky Waltz II				
+-UiCielo2Text	Bajo la aurora, los botones se hunden cuando los pisas.	Under the northern lights, the buttons sink when you step on them.				
++UiCielo2Text	Bajo la aurora, los botones se hunden al compás del vals.	Under the northern lights, the buttons sink in time with the waltz.				
+ UiCielo3Name	El vals del cielo III	Sky Waltz III				
+ UiCielo3Text	Solo para expertos: llega antes que el sol.	Experts only: get there before the sun does.				
+ UiNocheName	París de noche	Paris by Night				
+diff --git a/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.cpp b/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.cpp
+index ef9cf00..a1357f2 100644
+--- a/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.cpp
+@@ -100,8 +100,6 @@ void URCAudioSubsystem::Start()
+ 		if (Info.Variants == 0) Find(Info.Name);
+ 		for (int32 Variant = 1; Variant <= Info.Variants; ++Variant) Find(FString::Printf(TEXT("%s_%d"), Info.Name, Variant));
+ 	}
+-	for (const TCHAR* Id : {TEXT("paris"), TEXT("madrid"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3"), TEXT("taller")}) Find(FString(TEXT("S_Musica_")) + Id);
+-	for (const TCHAR* Id : {TEXT("paris"), TEXT("madrid"), TEXT("cielo"), TEXT("taller")}) Find(FString(TEXT("S_Meta_")) + Id);
+ #if RC_PRUEBAS
+ 	bRollMax = FParse::Param(FCommandLine::Get(), TEXT("RCRollMax"));
+ 	FString Text;
+@@ -117,9 +115,26 @@ void URCAudioSubsystem::Start()
+ 	Roll = Spawn(TEXT("S_Rodar"), 0.f, false);
+ }
+ 
++// Los sonidos del relojero se llaman como el sitio
++static FString RCSoundPlace(const FString& LevelId) { return LevelId == TEXT("relojero") ? FString(TEXT("taller")) : LevelId; }
++
++void URCAudioSubsystem::PreparePlace(const FString& LevelId)
++{
++	const FString Id = RCSoundPlace(LevelId);
++	Find(TEXT("S_Musica_") + Id);
++	Find(TEXT("S_Meta_") + (Id.StartsWith(TEXT("cielo")) ? FString(TEXT("cielo")) : Id));
++	if (Id == TEXT("cueva")) Find(TEXT("S_Leccion"));
++}
++
++void URCAudioSubsystem::PrepareNamed(const FString& Name, int32 Variants)
++{
++	if (Variants <= 0) Find(Name);
++	for (int32 Variant = 1; Variant <= Variants; ++Variant) Find(FString::Printf(TEXT("%s_%d"), *Name, Variant));
++}
++
+ void URCAudioSubsystem::SetMusic(const TCHAR* InPlace, double Time)
+ {
+-	Place = InPlace ? InPlace : TEXT(""); if (Place == TEXT("relojero")) Place = TEXT("taller"); // sus sonidos se llaman como el sitio
++	Place = RCSoundPlace(InPlace ? InPlace : TEXT(""));
+ 	FString Name = TEXT("S_Musica_") + Place;
+ 	if (Place.IsEmpty() || !Find(Name)) Name = TEXT("S_Musica");
+ 	if (Name == MusicName) return;
+diff --git a/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.h b/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.h
+index e8ed0c2..d18e4aa 100644
+--- a/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.h
++++ b/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.h
+@@ -35,6 +35,9 @@ public:
+ 
+ 	// Carga los sonidos y arranca la música y la rueda; las llamadas siguientes no hacen nada
+ 	void Start();
++	// Al cargar un lugar: su música, su meta y sus sonidos quedan listos. Cargarlos al sonar por primera vez da un tirón en plena carrera
++	void PreparePlace(const FString& LevelId);
++	void PrepareNamed(const FString& Name, int32 Variants);
+ 	void SetVolumes(float InMaster, float InMusic, float InSfx);
+ 	// Strength: velocidad del golpe en m/s, carga del salto de 0 a 1, número de jugador en Strum, o cercanía de 0 a 1 en las piezas del vals (Fold a Bellows)
+ 	void Play(ERCSound Sound, float Strength = 1.f);
+diff --git a/Source/CheesyDoesIt/RCGame/RCDuelInput.cpp b/Source/CheesyDoesIt/RCGame/RCDuelInput.cpp
+index a87a9ba..46feca8 100644
+--- a/Source/CheesyDoesIt/RCGame/RCDuelInput.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCDuelInput.cpp
+@@ -66,9 +66,32 @@ void FRCDuelInput::SetState(EState InState)
+ 	Release(); // lo que se suelte fuera del juego no se ve: se empieza de cero
+ }
+ 
++bool FRCDuelInput::Lose(int32 Device)
++{
++	FPad* Item = Pads.FindByPredicate([Device](const FPad& Other) { return Other.Device == Device; });
++	if (!Item) return false;
++	Item->bGone = true;
++	Item->X = Item->Y = 0;
++	Item->Down.Reset();
++	return Item->Seat >= 0 && bTaken[Item->Seat];
++}
++
+ // Un mando que aparece a mitad de partida toma el último lugar que nadie esté usando
+ void FRCDuelInput::Join(FPad& Item)
+ {
++	Item.bGone = false;
++	if (Item.Seat >= 0)
++	{
++		bTaken[Item.Seat] = true;
++		return;
++	}
++	if (FPad* Gone = Pads.FindByPredicate([](const FPad& Other) { return Other.bGone && Other.Seat >= 0; }))
++	{
++		Item.Seat = Gone->Seat;
++		Gone->Seat = -1;
++		bTaken[Item.Seat] = true;
++		return;
++	}
+ 	if (!bOpen) return;
+ 	for (int32 Seat = Seats - 1; Seat >= 0 && Item.Seat < 0; --Seat)
+ 	{
+diff --git a/Source/CheesyDoesIt/RCGame/RCDuelInput.h b/Source/CheesyDoesIt/RCGame/RCDuelInput.h
+index 27b07ea..fd9e2e0 100644
+--- a/Source/CheesyDoesIt/RCGame/RCDuelInput.h
++++ b/Source/CheesyDoesIt/RCGame/RCDuelInput.h
+@@ -23,6 +23,8 @@ public:
+ 	void SetState(EState InState);
+ 	// En la carrera nadie entra a medias: los puestos de la máquina no tienen vista
+ 	void CloseSeats() { bOpen = false; }
++	// Se desconectó ese mando; verdadero si alguien jugaba con él. Su lugar lo toma el mismo mando al volver, o el primero libre que se use
++	bool Lose(int32 Device);
+ 	// Palanca relativa a la pantalla: X a la derecha, Z hacia la cámara
+ 	void Read(int32 Seat, double& OutX, double& OutZ, bool& bOutJump) const;
+ 	// Lo mismo con cámara detrás de la rueda, para la carrera: avanzar, frenar, girar, saltar y equilibrio (Q y E, N y M, LB y RB)
+@@ -41,7 +43,7 @@ public:
+ 	virtual const TCHAR* GetDebugName() const override { return TEXT("RCDuelInput"); }
+ 
+ private:
+-	struct FPad { int32 Device = 0; int32 Seat = -1; float X = 0, Y = 0; TSet<FKey> Down; };
++	struct FPad { int32 Device = 0; int32 Seat = -1; float X = 0, Y = 0; TSet<FKey> Down; bool bGone = false; };
+ 	FPad& Pad(int32 Device);
+ 	void Join(FPad& Item);
+ 	void Release();
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+index 59e52fa..0b4eabb 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+@@ -286,6 +286,10 @@ bool ARCGameMode::Prepare()
+ 	SAssignNew(Interface, SRCRoot).Game(this);
+ 	World->GetGameViewport()->AddViewportWidgetContent(Interface.ToSharedRef(), 10);
+ 	AppActiveHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &ARCGameMode::OnAppActive);
++	PadHandle = IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().AddWeakLambda(this, [this](EInputDeviceConnectionState State, FPlatformUserId, FInputDeviceId Device)
++	{
++		if (State == EInputDeviceConnectionState::Disconnected) OnPadLost(Device.GetId());
++	});
+ 	DuelInput = MakeShared<FRCDuelInput>();
+ 	DuelInput->OnStart = [this]() { DuelStartButton(); };
+ 	FSlateApplication::Get().RegisterInputPreProcessor(DuelInput);
+@@ -300,6 +304,7 @@ void ARCGameMode::EndPlay(const EEndPlayReason::Type Reason)
+ 	{
+ 		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(AppActiveHandle);
+ 	}
++	if (PadHandle.IsValid()) IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Remove(PadHandle);
+ 	if (DuelInput.IsValid())
+ 	{
+ 		DuelInput->OnStart = nullptr;
+@@ -323,6 +328,13 @@ void ARCGameMode::OnAppActive(bool bActive)
+ 	if (!bActive) PauseRun();
+ }
+ 
++// Se quedó sin pila o se soltó el cable: se pausa si alguien estaba jugando con ese mando
++void ARCGameMode::OnPadLost(int32 Device)
++{
++	const bool bUsed = Duel || Race ? DuelInput.IsValid() && DuelInput->Lose(Device) : Interface.IsValid() && Interface->UsesPad();
++	if (bUsed) PauseRun();
++}
++
+ // ---------- partida ----------
+ // La primera vez que se abre: Unreal mide el PC (cerca de un segundo) y se parte en la calidad que aguanta. Después manda lo que se elija en Opciones
+ void ARCGameMode::TuneGraphics()
+@@ -346,6 +358,7 @@ void ARCGameMode::LoadLevel()
+ {
+ 	Sim.Reset(); // apunta al mundo del nivel que se va a borrar
+ 	LevelActor->Load(RCNames::LevelId(Save->LevelIndex));
++	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->PreparePlace(RCNames::LevelId(Save->LevelIndex));
+ 	Vals->Load(RCNames::LevelId(Save->LevelIndex), *LevelActor); // [vals]
+ 	Environment->Apply(Save->LevelIndex == 2 ? ERCAmbience::Paris : Save->LevelIndex == 1 ? ERCAmbience::Kitchen : ERCAmbience::Clouds);
+ 	Environment->ApplySky(Vals->SkyName()); // [vals]
+@@ -369,6 +382,7 @@ void ARCGameMode::NewRun()
+ 	Sim = MakeUnique<rc::Sim>(LevelActor->SimWorld, static_cast<rc::EWheel>(Save->WheelIndex), Save->bEasy);
+ 	Accumulator = 0;
+ 	ConfettiTime = 0;
++	if (FinishIn > 0) SaveNow(); // tocó la meta y no esperó a la pantalla final
+ 	FinishIn = -1;
+ 	LostIn = 0;
+ 	MessageTime = 0;
+@@ -406,6 +420,7 @@ void ARCGameMode::StartDuel(int32 Players)
+ 	{
+ 		Sim.Reset(); // apunta al mundo del nivel que se va a borrar
+ 		LevelActor->Load(TEXT("madrid"));
++		if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->PreparePlace(TEXT("madrid"));
+ 		Vals->Load(TEXT("madrid"), *LevelActor); // [vals] quita lo del nivel anterior
+ 		if (!LevelActor->bDuel || LevelActor->Arches.empty() || LevelActor->Starts.size() < 2)
+ 		{
+@@ -830,7 +845,7 @@ void ARCGameMode::Say(const FText& Text, double Seconds)
+ 	MessageTime = Seconds;
+ }
+ 
+-void ARCGameMode::Finish()
++void ARCGameMode::KeepRecord()
+ {
+ 	OldBest = BestTime(Save->LevelIndex);
+ 	bRecord = OldBest < 0 || Sim->Time < OldBest;
+@@ -838,6 +853,10 @@ void ARCGameMode::Finish()
+ 	int32& Bits = Save->BestBits.FindOrAdd(FString(RCNames::LevelId(Save->LevelIndex)));
+ 	Bits = FMath::Max(Bits, BitsTaken());
+ 	Save->LevelBits.Add(FString(RCNames::LevelId(Save->LevelIndex)), BitsTotal());
++}
++
++void ARCGameMode::Finish()
++{
+ 	SaveNow();
+ 	SetMode(ERCMode::End);
+ }
+@@ -928,6 +947,7 @@ void ARCGameMode::HandleEvents()
+ 		case rc::EEvent::Goal:
+ 			ConfettiTime = 2.2;
+ 			FinishIn = 2.3;
++			KeepRecord();
+ 			Say(RCTEXT("GoalReached", "¡Meta!"), 1.8);
+ 			Notify(ERCSound::Goal, 1, Here);
+ 			break;
+@@ -1331,6 +1351,11 @@ void ARCGameMode::UiTest(double RealDt)
+ 			App.OnControllerAnalog(EKeys::Gamepad_LeftY.GetFName(), User, Device, Part.IsValidIndex(3) ? FCString::Atof(*Part[3]) : 0.f);
+ 		}
+ 	}
++	else if (Part[0] == TEXT("desconecta"))
++	{
++		const int32 Id = FCString::Atoi(*Arg);
++		IPlatformInputDeviceMapper::Get().Internal_MapInputDeviceToUser(FInputDeviceId::CreateFromInternalId(Id), FPlatformUserId::CreateFromInternalId(Id), EInputDeviceConnectionState::Disconnected);
++	}
+ 	else if (Part[0] == TEXT("llegada") && Sim) // a 8 m de la meta: rodando se ve el festejo de verdad
+ 	{
+ 		const rc::Goal& End = LevelActor->SimWorld.Finish;
+@@ -1339,6 +1364,7 @@ void ARCGameMode::UiTest(double RealDt)
+ 	else if (Part[0] == TEXT("meta") && Sim)
+ 	{
+ 		Sim->Time = 71.5;
++		KeepRecord();
+ 		Finish();
+ 	}
+ 	else if (Part[0] == TEXT("gana") && Duel) Duel->TestWin(FCString::Atoi(*Arg) - 1);
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.h b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+index 1d19791..6c3ae3a 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.h
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+@@ -134,11 +134,13 @@ private:
+ 	void DuelStartButton();
+ 	bool MenuStage() const; // INTERFAZ: el ratón está en la azotea del menú y no en la salida del nivel
+ 	void Finish();
++	void KeepRecord(); // apunta tiempo y quesitos al tocar la meta; se escriben en disco en Finish o en NewRun
+ 	void UpdateLost(double Dt);
+ 	void SaveNow();
+ 	FString SaveSlot() const;
+ 	FString BestKey(int32 LevelIndex) const;
+ 	void OnAppActive(bool bActive);
++	void OnPadLost(int32 Device);
+ 
+ 	UPROPERTY() TObjectPtr<ARCLevelActor> LevelActor;
+ 	UPROPERTY() TObjectPtr<ARCEnvironment> Environment;
+@@ -156,7 +158,7 @@ private:
+ 	TUniquePtr<rc::Sim> Sim;
+ 	TSharedPtr<SRCRoot> Interface;
+ 	TSharedPtr<FRCDuelInput> DuelInput;
+-	FDelegateHandle AppActiveHandle;
++	FDelegateHandle AppActiveHandle, PadHandle;
+ 	ERCMode Mode = ERCMode::Menu;
+ 	bool bReady = false;
+ 	double Clock = 0, Accumulator = 0, ConfettiTime = 0, FinishIn = -1;
+@@ -211,7 +213,7 @@ private:
+ 	double RaceSettle = 0, RaceAfter = 0;
+ 	TArray<double> RaceShots;
+ 	// Recorre la interfaz por el camino real de las teclas: -RCUi=archivo [-RCCaptureDir=carpeta]. Una orden por línea:
+-	// 'espera s', 'foto nombre', 'tecla Nombre', 'baja Nombre', 'sube Nombre', 'mando 1|2 Nombre', 'palanca 1|2 x y', 'estado texto', 'meta', 'gana jugador'
++	// 'espera s', 'foto nombre', 'tecla Nombre', 'baja Nombre', 'sube Nombre', 'mando 1|2 Nombre', 'palanca 1|2 x y', 'desconecta 1|2', 'estado texto', 'meta', 'gana jugador'
+ 	void UiTest(double RealDt);
+ 	TArray<FString> UiLines;
+ 	int32 UiIndex = 0;
+diff --git a/Source/CheesyDoesIt/RCGame/RCValsActor.cpp b/Source/CheesyDoesIt/RCGame/RCValsActor.cpp
+index fb73cac..1f94601 100644
+--- a/Source/CheesyDoesIt/RCGame/RCValsActor.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCValsActor.cpp
+@@ -965,6 +965,7 @@ FString ARCVals::LessonAt(double Forward) const
+ void ARCVals::ReadCues(const TSharedPtr<FJsonObject>& Json)
+ {
+ 	using namespace RCValsFile;
++	URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>();
+ 	for (const FObj& Item : List(Json, TEXT("sonidos")))
+ 	{
+ 		FCue Cue;
+@@ -986,7 +987,9 @@ void ARCVals::ReadCues(const TSharedPtr<FJsonObject>& Json)
+ 			Cue.Step.Last = static_cast<int32>((*Range)[1]->AsNumber());
+ 			Cue.Step.Every = Num(Item, TEXT("repite"));
+ 		}
+-		if (!Cue.Name.IsEmpty()) Cues.Add(Cue);
++		if (Cue.Name.IsEmpty()) continue;
++		if (Audio) Audio->PrepareNamed(Cue.Name, Cue.Variants);
++		Cues.Add(Cue);
+ 	}
+ }
+ 
+diff --git a/Source/CheesyDoesIt/RCUI/SRCRoot.h b/Source/CheesyDoesIt/RCUI/SRCRoot.h
+index d871e02..fcf3153 100644
+--- a/Source/CheesyDoesIt/RCUI/SRCRoot.h
++++ b/Source/CheesyDoesIt/RCUI/SRCRoot.h
+@@ -38,6 +38,7 @@ public:
+ 
+ 	// Lo llama FRCInputWatch antes que nadie: qué dispositivo se está usando
+ 	void SawDevice(bool bInPad) { bPad = bInPad; }
++	bool UsesPad() const { return bPad; }
+ 	// Teclas de la sala de amigos, con su dispositivo. Verdadero si se la quedó.
+ 	bool LobbyKeyDown(const FKeyEvent& Event);
+ 
+diff --git a/Tests/guiones_interfaz/mando_perdido.txt b/Tests/guiones_interfaz/mando_perdido.txt
+new file mode 100644
+index 0000000..60d45cd
+--- /dev/null
++++ b/Tests/guiones_interfaz/mando_perdido.txt
+@@ -0,0 +1,24 @@
++# Un mando que se desconecta pausa la partida, y otro mando puede tomar su lugar
++espera 1
++tecla Down
++tecla Enter
++espera 0.6
++tecla SpaceBar
++mando 1 Gamepad_FaceButton_Bottom
++espera 0.3
++tecla SpaceBar
++mando 1 Gamepad_FaceButton_Bottom
++espera 0.3
++mando 1 Gamepad_FaceButton_Bottom
++espera 1
++estado empieza
++desconecta 1
++espera 0.6
++estado debe_decir_pausa
++foto mando_perdido
++tecla Escape
++espera 0.4
++mando 2 Gamepad_FaceButton_Bottom
++palanca 2 -1 0
++espera 0.8
++estado sigue_con_el_mando_2
+diff --git a/docs/licencias.md b/docs/licencias.md
+new file mode 100644
+index 0000000..ee4490c
+--- /dev/null
++++ b/docs/licencias.md
+@@ -0,0 +1,19 @@
++# Licencias y declaraciones
++Todo lo que lleva el juego y de dónde sale. Se actualiza cada vez que entra algo de fuera.
++
++| Qué | Origen | Licencia | Obligación |
++|---|---|---|---|
++| Unreal Engine 5.9 | Epic Games | EULA de Unreal | Aviso en los créditos; revisar el texto vigente antes de lanzar |
++| Letra Chango | Fontstage | SIL OFL 1.1 | Incluir Content/UI/Licencias/Chango-OFL.txt; no vender la letra sola |
++| Letra Rubik (500 y 700) | The Rubik Project Authors | SIL OFL 1.1 | Incluir Content/UI/Licencias/Rubik-OFL.txt; no vender la letra sola |
++| Instrumentos: VCSL y VSCO-2-CE (sgossner), spanish-classical-guitar y button-accordion-HN (freepats), aliexpress-erhu (sfzinstruments), RPG Audio (Kenney) | Grabaciones reales; versiones exactas en docs/sonido.md y en la entrega de sonido | CC0 1.0 | Ninguna; se agradecen en los créditos |
++| Modelos, texturas, animaciones, imágenes de la interfaz, música, efectos, niveles y textos | Hechos para este juego, con código escrito con Claude | Propios | Declararlo en Steam |
++
++## Aviso de Unreal para los créditos (borrador)
++Cheesy Does It uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere.
++Unreal® Engine, Copyright 1998 - 2027, Epic Games, Inc. All rights reserved.
++
++## Steam: contenido hecho con IA
++Steam pide describir lo generado con IA que llega al jugador (dibujo, sonido, textos, traducciones); las herramientas para programar no son el foco de la pregunta. Leído el 23-dic-2026 en partner.steamgames.com/doc/gettingstarted/contentsurvey.
++- Generado antes de publicar: sí. Generado mientras se juega: no.
++- Borrador: "The game's 3D models, textures, interface art, levels, texts and translations were made with AI assistance, using code written with Claude. The music and some sound effects were composed and arranged the same way, from public-domain recordings of real instruments. No content is generated while you play."

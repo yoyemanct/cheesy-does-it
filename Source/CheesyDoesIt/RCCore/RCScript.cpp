@@ -1,6 +1,6 @@
 #include "RCCore/RCScript.h"
 
-#if !defined(UE_BUILD_SHIPPING) || !UE_BUILD_SHIPPING
+#if !defined(RC_PRUEBAS) || RC_PRUEBAS
 #include <cmath>
 #include <cstdio>
 #include <sstream>

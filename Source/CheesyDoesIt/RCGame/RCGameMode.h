@@ -1,5 +1,6 @@
 #pragma once
 
+#include <deque>
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "RCCore/RCScript.h"
@@ -136,7 +137,7 @@ private:
 	bool bWasBack = false, bAirJump = false, bAirSqueak = false;
 	double SqueakWait = 0;
 
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 	// Recorrido automático para revisar imágenes y medir fps: -RCCapture=0|1 [-RCCaptureDir=carpeta]
 	void CaptureTick(double RealDt);
 	void CaptureShot(const FString& Name);
@@ -176,6 +177,13 @@ private:
 	rc::Respawn DuelFrom[4]; // solo para comparar posiciones
 	TArray<double> DuelShots;
 	TArray<FString> DuelLights; // -RCDuelLights=archivo: una variante de luz por foto
+	// Solo para medir la pantalla dividida: -RCVistas=2..4 con -RCScript. Las vistas de más repiten el recorrido con 4, 8 y 12 s de retraso
+	void SplitStart();
+	void SplitFrame(double RealDt);
+	TArray<ARCPawn*> SplitPawns; // los mantiene vivos el nivel
+	std::deque<rc::Sim> SplitPast;
+	int32 SplitViews = 1;
+	double SplitPhoto = -1; // -RCVistasFoto=T
 	void PauseTest(double RealDt);
 	double PauseAt = -1, PauseTime = 0;
 	int32 PauseStep = 0;

@@ -3,7 +3,7 @@
 
 #include "CoreMinimal.h"
 
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 #include "HAL/CriticalSection.h"
 #include "ISubmixBufferListener.h"
 

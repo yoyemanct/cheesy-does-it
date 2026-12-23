@@ -17,7 +17,7 @@
 #include "RCGame/RCAssets.h"
 #include "UObject/ConstructorHelpers.h"
 
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 namespace RCLight
 {
 	static TMap<FString, float> Changed;
@@ -227,7 +227,7 @@ void ARCEnvironment::Apply(ERCAmbience Ambience)
 
 	// El material del motor trae muy pocas nubes (cobertura -0.2): aquí hace falta un mar de nubes
 	double Coverage = 0.0, Density = 0.08, Layer = 1.35, Scale = 30;
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 	// Para comparar sin recompilar: -RCClouds=cobertura/densidad/alto de la capa en km/escala del dibujo en km
 	FString CloudText;
 	TArray<FString> CloudPart;
@@ -248,7 +248,7 @@ void ARCEnvironment::Apply(ERCAmbience Ambience)
 		const float Scatter = RCLight::Get(TEXT("disp"), 0.85f); // cuánto se aclara la nube por dentro
 		Sea->SetVectorParameterValue(TEXT("Multiscatter_Controls"), FLinearColor(Scatter, 0.25f, 0.18f, 1.f));
 		Sea->SetScalarParameterValue(TEXT("Layout_CloudGlobalScale"), static_cast<float>(Scale));
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 		static bool bListed = false;
 		if (!bListed)
 		{
@@ -264,7 +264,7 @@ void ARCEnvironment::Apply(ERCAmbience Ambience)
 		Clouds->SetMaterial(Sea);
 		Clouds->SetLayerHeight(static_cast<float>(Layer));
 	}
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 	// Para comparar nieblas sin recompilar: -RCFog=densidad/caida/altura en m/inicio en m
 	FString Text;
 	TArray<FString> Part;

@@ -84,7 +84,7 @@ void URCAudioSubsystem::Start()
 		if (Info.Variants == 0) Find(Info.Name);
 		for (int32 Variant = 1; Variant <= Info.Variants; ++Variant) Find(FString::Printf(TEXT("%s_%d"), Info.Name, Variant));
 	}
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 	bRollMax = FParse::Param(FCommandLine::Get(), TEXT("RCRollMax"));
 	FString Text;
 	TArray<FString> Part;
@@ -101,7 +101,7 @@ void URCAudioSubsystem::Start()
 
 void URCAudioSubsystem::Deinitialize()
 {
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 	if (Recorder) Recorder->End();
 	Recorder.Reset();
 #endif
@@ -136,7 +136,7 @@ void URCAudioSubsystem::Play(ERCSound Sound, float Strength)
 		Name += FString::Printf(TEXT("_%d"), Variant);
 		Pitch = Random.FRandRange(0.96f, 1.04f);
 	}
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 	if (Recorder) Recorder->Mark(FString::Printf(TEXT("%s %.3f"), *Name, Volume));
 #endif
 	if (Sound == ERCSound::Charge)
@@ -160,7 +160,7 @@ void URCAudioSubsystem::Update(const FRCAudioFrame& Frame, float RealDt)
 		if (Frame.bCharging) Charge->SetPaused(Frame.bPaused);
 		else
 		{
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 			if (Recorder) Recorder->Mark(TEXT("corte_carga"));
 #endif
 			Charge->SetPaused(false);
@@ -176,7 +176,7 @@ void URCAudioSubsystem::Update(const FRCAudioFrame& Frame, float RealDt)
 	if (IsValid(Roll))
 	{
 		float Speed = Frame.Speed;
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 		if (bRollMax) Speed = Frame.MaxSpeed;
 #endif
 		Roll->SetVolumeMultiplier(RollLevel * FMath::Clamp(Speed / FMath::Max(1.f, Frame.MaxSpeed), 0.f, 1.f) * MasterVolume * SfxVolume);

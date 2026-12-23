@@ -17,7 +17,7 @@ class UVolumetricCloudComponent;
 // o en marcha con -RCLightSweep (ver ARCGameMode::LightSweep).
 namespace RCLight
 {
-#if UE_BUILD_SHIPPING
+#if !RC_PRUEBAS
 	inline float Get(const TCHAR*, float Default) { return Default; }
 #else
 	float Get(const TCHAR* Key, float Default);

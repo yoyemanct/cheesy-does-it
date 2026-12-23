@@ -53,7 +53,7 @@ private:
 	float Duck = 1.f; // 0,5 en pausa
 	float MasterVolume = 1.f, MusicVolume = 1.f, SfxVolume = 1.f;
 
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 	TSharedPtr<FRCAudioRecorder, ESPMode::ThreadSafe> Recorder; // -RCAudioOut=archivo.wav
 	bool bRollMax = false;                                      // -RCRollMax: rueda siempre a velocidad máxima
 #endif

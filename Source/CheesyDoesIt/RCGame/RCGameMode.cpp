@@ -5,6 +5,9 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
+#include <algorithm>
+#include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Kismet/GameplayStatics.h"
@@ -130,7 +133,7 @@ bool ARCGameMode::Prepare()
 	Save->WheelIndex = FMath::Clamp(Save->WheelIndex, 0, RCNames::WheelCount - 1);
 	Save->MouseIndex = FMath::Clamp(Save->MouseIndex, 0, RCNames::MouseCount - 1);
 
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 	int32 CaptureLevel = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("RCCapture="), CaptureLevel))
 	{
@@ -164,6 +167,8 @@ bool ARCGameMode::Prepare()
 		CaptureDir = ScriptOut;
 		FParse::Value(FCommandLine::Get(), TEXT("RCSpeed="), ScriptSpeed);
 		FParse::Value(FCommandLine::Get(), TEXT("RCPauseAt="), PauseAt);
+		FParse::Value(FCommandLine::Get(), TEXT("RCVistas="), SplitViews);
+		FParse::Value(FCommandLine::Get(), TEXT("RCVistasFoto="), SplitPhoto);
 	}
 	if (FParse::Value(FCommandLine::Get(), TEXT("RCDuel="), DuelPlayers))
 	{
@@ -201,7 +206,7 @@ bool ARCGameMode::Prepare()
 		Audio->SetVolumes(Save->MasterVolume, Save->MusicVolume, Save->SfxVolume);
 		Audio->Start();
 	}
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 	if (FParse::Param(FCommandLine::Get(), TEXT("RCVolStep")))
 	{
 		ChangeVolume(0, -1);
@@ -247,7 +252,7 @@ void ARCGameMode::EndPlay(const EEndPlayReason::Type Reason)
 
 void ARCGameMode::OnAppActive(bool bActive)
 {
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 	if (bUnattended) return;
 #endif
 	if (!bActive) PauseRun();
@@ -354,7 +359,7 @@ bool ARCGameMode::DuelTag(int32 Player, FVector2D& OutFraction) const
 void ARCGameMode::DuelTick(double RealDt)
 {
 	double Dt = FMath::Min(RealDt, 0.05);
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 	Dt *= DuelPlayers > 0 ? ScriptSpeed : 1.0;
 #endif
 	if (Mode == ERCMode::Play || Mode == ERCMode::End)
@@ -511,7 +516,7 @@ void ARCGameMode::ButtonSound()
 FString ARCGameMode::SaveSlot() const
 {
 	FString Slot = TEXT("CheesyDoesIt");
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 	FParse::Value(FCommandLine::Get(), TEXT("RCSaveSlot="), Slot); // para probar el guardado sin tocar la partida real
 #endif
 	return Slot;
@@ -519,7 +524,7 @@ FString ARCGameMode::SaveSlot() const
 
 void ARCGameMode::SaveNow()
 {
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 	if (bUnattended && SaveSlot() == TEXT("CheesyDoesIt")) return;
 #endif
 	if (Save && !UGameplayStatics::SaveGameToSlot(Save, SaveSlot(), 0)) UE_LOG(LogCheesyDoesIt, Warning, TEXT("No se pudo guardar la partida."));
@@ -717,7 +722,7 @@ void ARCGameMode::UpdateAudio(double RealDt)
 	Audio->Update(Frame, static_cast<float>(RealDt));
 }
 
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 void ARCGameMode::CaptureShot(const FString& Name)
 {
 	double Total = 0, Worst = 0;
@@ -753,6 +758,7 @@ void ARCGameMode::ScriptStart()
 	Sim->T = Script->Phase;
 	if (Script->bSpawn) Sim->Spawn(Script->SpawnAt);
 	Pawn->Follow.Reset(Sim->Yaw);
+	SplitStart();
 	ScriptRows = rc::Script::Header();
 	ScriptStep = ScriptFrameIndex = 0;
 	ScriptAfter = 0;
@@ -768,9 +774,54 @@ void ARCGameMode::ScriptEnd()
 	for (double Frame : CaptureFrames) Total += Frame;
 	CaptureFrames.Sort();
 	const int32 Count = CaptureFrames.Num();
-	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guion] %s t=%.2f meta=%d caidas=%d quesitos=%d fps=%.1f fps1%%=%.1f fpsmin=%.1f cuadros=%d guardado=%d"), *Name, ScriptStep * rc::FixedDt, Sim->bDone ? 1 : 0, Sim->Falls,
-		BitsTaken(), Total > 0 ? Count / Total : 0.0, Count > 0 ? 1.0 / CaptureFrames[FMath::Min(Count - 1, Count * 99 / 100)] : 0.0, Count > 0 ? 1.0 / CaptureFrames.Last() : 0.0, Count, bSaved ? 1 : 0);
+	const FString Result = FString::Printf(TEXT("%s t=%.2f meta=%d caidas=%d quesitos=%d fps=%.1f fps1%%=%.1f fpsmin=%.1f cuadros=%d guardado=%d vistas=%d"), *Name, ScriptStep * rc::FixedDt, Sim->bDone ? 1 : 0, Sim->Falls,
+		BitsTaken(), Total > 0 ? Count / Total : 0.0, Count > 0 ? 1.0 / CaptureFrames[FMath::Min(Count - 1, Count * 99 / 100)] : 0.0, Count > 0 ? 1.0 / CaptureFrames.Last() : 0.0, Count, bSaved ? 1 : 0, 1 + SplitPawns.Num());
+	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guion] %s"), *Result);
+	// Shipping no escribe registro: el resultado queda también en un archivo
+	FFileHelper::SaveStringToFile(Result + LINE_TERMINATOR, *(ScriptOut / TEXT("resumen.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 	Script.Reset();
+}
+
+void ARCGameMode::SplitStart()
+{
+	SplitPast.clear();
+	for (int32 View = SplitPawns.Num() + 1; View < FMath::Min(SplitViews, 4); ++View)
+	{
+		FString Error;
+		const ULocalPlayer* Player = GetGameInstance()->CreateLocalPlayer(View, Error, true);
+		ARCPawn* Other = Player && Player->PlayerController ? Cast<ARCPawn>(Player->PlayerController->GetPawn()) : nullptr;
+		if (!Other)
+		{
+			UE_LOG(LogCheesyDoesIt, Error, TEXT("[Guion] vista %d: %s"), View + 1, *Error);
+			continue;
+		}
+		Other->BuildRig(static_cast<rc::EWheel>(Save->WheelIndex), RCNames::WheelId(Save->WheelIndex), RCNames::MouseId(View % RCNames::MouseCount));
+		SplitPawns.Add(Other);
+	}
+	for (ARCPawn* Other : SplitPawns)
+	{
+		Other->Rig.Reset();
+		Other->Follow.Reset(Sim->Yaw);
+	}
+}
+
+void ARCGameMode::SplitFrame(double RealDt)
+{
+	SplitPast.push_back(*Sim);
+	while (SplitPast.size() > 2 && SplitPast[1].Time < Sim->Time - 12) SplitPast.pop_front();
+	for (int32 Index = 0; Index < SplitPawns.Num(); ++Index)
+	{
+		const double At = Sim->Time - 4.0 * (Index + 1);
+		const auto Found = std::lower_bound(SplitPast.begin(), SplitPast.end(), At, [](const rc::Sim& Past, double Time) { return Past.Time < Time; });
+		rc::Sim& Past = Found == SplitPast.end() ? SplitPast.back() : *Found;
+		SplitPawns[Index]->UpdateRig(Past, RealDt, Clock);
+		SplitPawns[Index]->UpdateCamera(Past, false, RealDt, Clock, 0, 0);
+	}
+	if (SplitPhoto > 0 && Sim->Time >= SplitPhoto)
+	{
+		SplitPhoto = -1;
+		FScreenshotRequest::RequestScreenshot(ScriptOut / FString::Printf(TEXT("vistas%d.png"), 1 + SplitPawns.Num()), false, false);
+	}
 }
 
 void ARCGameMode::LightSweep(double RealDt)
@@ -1074,7 +1125,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
 	if (!bReady && !Prepare()) return;
 	if ((!Sim && !Duel) || !IsValid(Pawn)) return;
 
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 	if (CaptureStep >= 0) CaptureTick(DeltaSeconds);
 	if (ScriptFiles.Num() > 0) ScriptFrame(DeltaSeconds);
 	PauseTest(DeltaSeconds);
@@ -1091,7 +1142,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
 	if (Mode == ERCMode::Play || Mode == ERCMode::End)
 	{
 		rc::Input In = Mode == ERCMode::Play && !Sim->bDone ? Pawn->ReadInput() : rc::Input();
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 		if (CaptureStep >= 0) In = CaptureInput;
 		const double Speed120 = Script ? ScriptSpeed : 1.0;
 #else
@@ -1100,7 +1151,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
 		Accumulator += Dt * Speed120;
 		while (Accumulator >= rc::FixedDt)
 		{
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 			if (Script && ScriptAfter == 0)
 			{
 				if (Script->Finished(*Sim)) break;
@@ -1163,6 +1214,9 @@ void ARCGameMode::Tick(float DeltaSeconds)
 	Burst->Update(Dt);
 	LevelActor->UpdateVisuals(Clock);
 	Pawn->UpdateCamera(*Sim, Mode == ERCMode::Menu, Dt, Clock, ConfettiTime, Interface.IsValid() ? Interface->MenuFraction() : 0.0);
+#if RC_PRUEBAS
+	if (SplitPawns.Num() > 0) SplitFrame(Dt);
+#endif
 
 	MessageTime = FMath::Max(0.0, MessageTime - Dt);
 	Fade = FMath::FInterpConstantTo(Fade, FadeTarget, static_cast<float>(Dt), 3.6f);

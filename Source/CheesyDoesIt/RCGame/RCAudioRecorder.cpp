@@ -1,6 +1,6 @@
 #include "RCGame/RCAudioRecorder.h"
 
-#if !UE_BUILD_SHIPPING
+#if RC_PRUEBAS
 #include "AudioDevice.h"
 #include "CheesyDoesIt.h"
 #include "Engine/Engine.h"

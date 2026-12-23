@@ -12,6 +12,7 @@
 #include "Engine/World.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
 #include "InputActionValue.h"
@@ -234,7 +235,11 @@ double ARCPawn::ScreenAspect()
 
 void ARCPawn::PlaceCamera(bool bMenu, double MenuPanel)
 {
-	const double HalfWidth = FMath::Tan(FMath::DegreesToRadians(Follow.View.FovY) / 2) * ScreenAspect();
+	double Aspect = ScreenAspect();
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	const ULocalPlayer* Local = PC ? PC->GetLocalPlayer() : nullptr;
+	if (Local && Local->Size.X > 0 && Local->Size.Y > 0) Aspect *= Local->Size.X / Local->Size.Y; // su parte de la pantalla
+	const double HalfWidth = FMath::Tan(FMath::DegreesToRadians(Follow.View.FovY) / 2) * Aspect;
 
 	FVector Location = RCConv::Position(Follow.View.Pos);
 	const FRotator Rotation = (RCConv::Position(Follow.View.Look) - Location).Rotation();

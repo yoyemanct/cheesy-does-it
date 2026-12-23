@@ -1,5 +1,6 @@
 # Carrera en Unreal (23-dic). SIN COMPILAR
 Orden dentro de la parte 8, desde Source/CheesyDoesIt: 1) `carrera/carrera.patch` (núcleo) · 2) `carrera/interfaz/` (RCUI + Content/UI) · 3) `carrera/unreal/carrera-unreal.patch` (`patch -p1 -l`) y copiar `carrera/unreal/Content/Data/Rutas` a `Content/Data/Rutas`. No copiar `carrera/RCCore`: ya es el resultado final de 1+3.
+4) `carrera/interfaz-2/carrera-2.patch` (`patch -p1 -l`) y su textos.tsv: una sola persona corre a pantalla completa contra la máquina; solo las personas tienen vista. Mirar también ese caso (1 persona y 3 máquinas) y volver al menú. Compilar una sola vez, con los cuatro pasos puestos.
 Comprobar que `Content/Data/Rutas` entra en el paquete: sin ese archivo no aparece la carrera (`CanRace`).
 
 Qué añade

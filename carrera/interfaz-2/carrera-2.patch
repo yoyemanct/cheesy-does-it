@@ -1,0 +1,430 @@
+diff -ruN a/RCGame/RCDuelInput.cpp b/RCGame/RCDuelInput.cpp
+--- a/RCGame/RCDuelInput.cpp	2026-12-23 07:24:26.217407088 +0000
++++ b/RCGame/RCDuelInput.cpp	2026-12-23 07:24:26.344870551 +0000
+@@ -30,6 +30,7 @@
+ 
+ void FRCDuelInput::Begin(int32 InSeats)
+ {
++	bOpen = true;
+ 	Seats = FMath::Clamp(InSeats, 0, MaxSeats);
+ 	LeftSeat = 0;
+ 	RightSeat = 1;
+@@ -68,6 +69,7 @@
+ // Un mando que aparece a mitad de partida toma el último lugar que nadie esté usando
+ void FRCDuelInput::Join(FPad& Item)
+ {
++	if (!bOpen) return;
+ 	for (int32 Seat = Seats - 1; Seat >= 0 && Item.Seat < 0; --Seat)
+ 	{
+ 		const bool bOwned = Pads.ContainsByPredicate([Seat](const FPad& Other) { return Other.Seat == Seat; });
+@@ -90,7 +92,7 @@
+ 		}
+ 		if (State != EState::Playing) return false;
+ 		const bool bUsed = Key == EKeys::Gamepad_FaceButton_Bottom || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_DPad_Down || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right
+-			|| Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder || Key == EKeys::Gamepad_FaceButton_Left;
++			|| Key == EKeys::Gamepad_RightTrigger || Key == EKeys::Gamepad_LeftTrigger || Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder || Key == EKeys::Gamepad_FaceButton_Left;
+ 		if (bUsed && !Event.IsRepeat())
+ 		{
+ 			Join(Item);
+@@ -178,6 +180,12 @@
+ 	// los mismos umbrales que ARCPawn::ReadInput
+ 	Out.bGo = Z < -0.5;
+ 	Out.bBrake = Z > 0.5;
++	for (const FPad& Item : Pads) // RT y LT, como con un jugador
++	{
++		if (Item.Seat != Seat) continue;
++		Out.bGo |= Item.Down.Contains(EKeys::Gamepad_RightTrigger);
++		Out.bBrake |= Item.Down.Contains(EKeys::Gamepad_LeftTrigger);
++	}
+ 	Out.Steer = FMath::Abs(X) > 0.18 ? FMath::Clamp(X, -1.0, 1.0) : 0.0;
+ 	Out.Bal = FMath::Clamp(Lean, -1.0, 1.0);
+ 	return Out;
+diff -ruN a/RCGame/RCDuelInput.h b/RCGame/RCDuelInput.h
+--- a/RCGame/RCDuelInput.h	2026-12-23 07:24:26.217455775 +0000
++++ b/RCGame/RCDuelInput.h	2026-12-23 07:24:26.344826491 +0000
+@@ -4,6 +4,7 @@
+ #include "Framework/Application/IInputProcessor.h"
+ #include "InputCoreTypes.h"
+ #include "RCCore/RCSim.h"
++#include "RCUI/Core/RCUICore.h"
+ 
+ // Controles de la partida en una pantalla: dos lugares en el teclado y hasta cuatro mandos, leídos antes que la interfaz.
+ // Así no hacen falta varios jugadores locales de Unreal ni pantalla dividida.
+@@ -17,9 +18,11 @@
+ 	// Empieza una partida: suelta todo, reparte los mandos conocidos y deja los lugares sin dueño
+ 	void Begin(int32 InSeats);
+ 	// Reparto que viene de la sala, después de Begin: un control por lugar. -1 = WASD y Espacio, -2 = flechas y Enter, 0 o más = mando, Machine = nadie
+-	static constexpr int32 Machine = -100;
++	static constexpr int32 Machine = rcui::Machine;
+ 	void Assign(const TArray<int32>& Devices);
+ 	void SetState(EState InState);
++	// En la carrera nadie entra a medias: los puestos de la máquina no tienen vista
++	void CloseSeats() { bOpen = false; }
+ 	// Palanca relativa a la pantalla: X a la derecha, Z hacia la cámara
+ 	void Read(int32 Seat, double& OutX, double& OutZ, bool& bOutJump) const;
+ 	// Lo mismo con cámara detrás de la rueda, para la carrera: avanzar, frenar, girar, saltar y equilibrio (Q y E, N y M, LB y RB)
+@@ -48,6 +51,7 @@
+ 	TSet<FKey> Keys;
+ 	bool bTaken[MaxSeats] = {};
+ 	bool bRetry[MaxSeats] = {};
++	bool bOpen = true;
+ 	int32 Seats = 0;
+ 	int32 LeftSeat = 0, RightSeat = 1; // lugar de cada mitad del teclado; -1 = ninguno
+ 	EState State = EState::Off;
+diff -ruN a/RCGame/RCGameMode.cpp b/RCGame/RCGameMode.cpp
+--- a/RCGame/RCGameMode.cpp	2026-12-23 07:24:26.333386706 +0000
++++ b/RCGame/RCGameMode.cpp	2026-12-23 07:24:26.346994001 +0000
+@@ -451,7 +451,9 @@
+ 	ConfettiTime = 0;
+ 	MessageTime = 0;
+ 	Fade = FadeTarget = 0.f;
+-	if (!Race->Begin(this, LevelActor, Burst, Pawn, DuelInput, RCNames::LevelId(Save->LevelIndex), DuelMice, Save->bEasy))
++	int32 People = 0; // solo ellas tienen vista; la sala las manda primero
++	for (const int32 Device : DuelDevices) People += Device != FRCDuelInput::Machine ? 1 : 0;
++	if (!Race->Begin(this, LevelActor, Burst, Pawn, DuelInput, RCNames::LevelId(Save->LevelIndex), DuelMice, Save->bEasy, People))
+ 	{
+ 		ToMenu();
+ 		return;
+diff -ruN a/RCGame/RCRaceActor.cpp b/RCGame/RCRaceActor.cpp
+--- a/RCGame/RCRaceActor.cpp	2026-12-23 07:24:26.217479165 +0000
++++ b/RCGame/RCRaceActor.cpp	2026-12-23 07:24:26.344892691 +0000
+@@ -54,9 +54,8 @@
+ void ARCRaceActor::Layout() const
+ {
+ 	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+-	const int32 Views = Mice.Num();
+ 	if (!Viewport || Views < 2) return;
+-	const auto Set = [Viewport, Views](ESplitScreenType::Type Kind)
++	const auto Set = [this, Viewport](ESplitScreenType::Type Kind)
+ 	{
+ 		if (!Viewport->SplitscreenInfo.IsValidIndex(Kind)) return;
+ 		TArray<FPerPlayerSplitscreenData>& Areas = Viewport->SplitscreenInfo[Kind].PlayerData;
+@@ -82,7 +81,7 @@
+ 	else Set(ESplitScreenType::FourPlayer_Grid);
+ }
+ 
+-bool ARCRaceActor::Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* InBurst, ARCPawn* First, const TSharedPtr<FRCDuelInput>& InInput, const FString& LevelId, const TArray<int32>& Skins, bool bEasy)
++bool ARCRaceActor::Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* InBurst, ARCPawn* First, const TSharedPtr<FRCDuelInput>& InInput, const FString& LevelId, const TArray<int32>& Skins, bool bEasy, int32 People)
+ {
+ 	Game = InGame;
+ 	Level = InLevel;
+@@ -96,6 +95,7 @@
+ 	Random.Initialize(FMath::Rand());
+ 	const auto Dice = [this]() { return FMath::Min(static_cast<double>(Random.FRand()), 0.999999); };
+ 	const int32 Players = FMath::Clamp(Skins.Num(), 2, 4);
++	Views = People > 0 ? FMath::Min(People, Players) : Players;
+ 
+ 	FString Route;
+ 	if (!FFileHelper::LoadFileToString(Route, *RouteFile(LevelId)))
+@@ -106,6 +106,13 @@
+ 	if (Mice.Num() == 0) Mice.Add(First);
+ 	while (Mice.Num() < Players)
+ 	{
++		if (Mice.Num() >= Views) // la máquina corre sin vista propia
++		{
++			ARCPawn* Rival = GetWorld()->SpawnActor<ARCPawn>(First->GetClass());
++			if (!Rival) return false;
++			Mice.Add(Rival);
++			continue;
++		}
+ 		FString Reason;
+ 		ULocalPlayer* Local = GetGameInstance()->CreateLocalPlayer(Mice.Num(), Reason, true);
+ 		ARCPawn* Mouse = Local && Local->PlayerController ? Cast<ARCPawn>(Local->PlayerController->GetPawn()) : nullptr;
+@@ -125,6 +132,7 @@
+ 	Race = MakeUnique<rc::Race>(Level->SimWorld, std::vector<rc::EWheel>(Total, rc::EWheel::Queso), std::vector<bool>(Total, bEasy), Dice);
+ 	Feed.Begin(Players);
+ 	Input->Begin(Players);
++	Input->CloseSeats();
+ 
+ 	Bots.clear();
+ 	const std::string RouteText = TCHAR_TO_UTF8(*Route);
+@@ -365,10 +373,12 @@
+ {
+ 	if (!Race) return;
+ 	Feed.Fill(*Race, Level->SimWorld, Out);
++	Out.Views = Views;
+ 	for (int32 Player = 0; Player < Count(); ++Player)
+ 	{
+ 		const rc::Sim& S = *Race->Sims[static_cast<size_t>(Player)];
+ 		rcui::RacePlayer& Item = Out.Players[Player];
++		if (Player >= Views) continue;
+ 		Item.bMeter = Project(Player, RCConv::Position(S.X, S.Y + 1.3, S.Z), Item.Mouse) && Item.bMeter;
+ 		const double Yaw = Mice[Player]->Follow.Yaw;
+ 		if (Item.Charge >= 0 && !Project(Player, RCConv::Position(S.X + FMath::Cos(Yaw) * 0.95, S.Y + 1.5, S.Z + FMath::Sin(Yaw) * 0.95), Item.Ring)) Item.Charge = -1;
+diff -ruN a/RCGame/RCRaceActor.h b/RCGame/RCRaceActor.h
+--- a/RCGame/RCRaceActor.h	2026-12-23 07:24:26.217508099 +0000
++++ b/RCGame/RCRaceActor.h	2026-12-23 07:24:26.344852698 +0000
+@@ -29,8 +29,9 @@
+ 	// Hay una ruta medida para la máquina en Content/Data/Rutas: solo en esos lugares se corre
+ 	static bool HasRoute(const FString& LevelId);
+ 
+-	// Empieza de cero; sirve también para la revancha. First es el ratón de la primera vista; Skins, el índice de RCNames::MouseId por jugador
+-	bool Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* InBurst, ARCPawn* First, const TSharedPtr<FRCDuelInput>& InInput, const FString& LevelId, const TArray<int32>& Skins, bool bEasy);
++	// Empieza de cero; sirve también para la revancha. First es el ratón de la primera vista; Skins, el índice de RCNames::MouseId por jugador.
++	// People: cuántas personas corren; van delante en la lista y solo ellas tienen vista (0 = prueba sola: una vista por ratón)
++	bool Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* InBurst, ARCPawn* First, const TSharedPtr<FRCDuelInput>& InInput, const FString& LevelId, const TArray<int32>& Skins, bool bEasy, int32 People);
+ 	void Step(double Dt);
+ 	void Frame(double Dt);                      // una vez por cuadro, después de los pasos: avisos y sonidos
+ 	void UpdateVisuals(double Dt, double Time);
+@@ -56,7 +57,7 @@
+ 	UPROPERTY() TObjectPtr<ARCGameMode> Game;
+ 	UPROPERTY() TObjectPtr<ARCLevelActor> Level;
+ 	UPROPERTY() TObjectPtr<ARCBurst> Burst;
+-	UPROPERTY() TArray<TObjectPtr<ARCPawn>> Mice; // uno por vista; el primero es el del juego
++	UPROPERTY() TArray<TObjectPtr<ARCPawn>> Mice; // uno por corredor, los de las personas primero; el primero es el del juego
+ 	UPROPERTY() TArray<TObjectPtr<ULocalPlayer>> Extra; // los que crea la carrera: se quitan al salir
+ 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Rings;
+ 	TSharedPtr<FRCDuelInput> Input;
+@@ -64,6 +65,7 @@
+ 	std::vector<rc::RaceBot> Bots; // no TArray: guardan std::function, que no se puede mover copiando bytes
+ 	FRCRaceFeed Feed;
+ 	FRandomStream Random;
++	int32 Views = 1;
+ 	double Confetti = 0;
+ 	double Home[4] = {}; // segundos desde que llegó cada uno: la cámara da la vuelta a su alrededor
+ 	bool bWon = false;
+diff -ruN a/RCUI/Core/RCUICore.cpp b/RCUI/Core/RCUICore.cpp
+--- a/RCUI/Core/RCUICore.cpp	2026-12-23 07:24:25.260452176 +0000
++++ b/RCUI/Core/RCUICore.cpp	2026-12-23 07:24:26.339995724 +0000
+@@ -740,7 +740,10 @@
+ 	{
+ 		const std::vector<int> Where = Races();
+ 		H->Sound();
+-		if (Game > 0 && Game <= static_cast<int>(Where.size())) H->StartRace(Room.Line(), M.Levels[static_cast<size_t>(Where[static_cast<size_t>(Game) - 1])].GameIndex);
++		std::vector<Seat> Line = Room.Line();
++		// en la carrera, las personas delante: solo ellas tienen vista
++		std::stable_partition(Line.begin(), Line.end(), [](const Seat& S) { return S.State != Seat::EState::Free; });
++		if (Game > 0 && Game <= static_cast<int>(Where.size())) H->StartRace(Line, M.Levels[static_cast<size_t>(Where[static_cast<size_t>(Game) - 1])].GameIndex);
+ 		else H->StartFriends(Room.Line());
+ 	}
+ 
+@@ -847,24 +850,28 @@
+ 		}
+ 		else if (Tab == 3)
+ 		{
+-			Str(T(EText::Keyboard), IX + 730, Y + 14, EFont::Bold, 24, Brown, 1);
+-			Str(T(EText::Pad), IX + 1040, Y + 14, EFont::Bold, 24, Brown, 1);
++			// con amigos, una columna más: la otra mitad del teclado
++			const float First = M.bFriends ? 565.f : 730.f, Second = 815, Last = M.bFriends ? 1070.f : 1040.f, Wide = M.bFriends ? 236.f : 290.f;
++			Str(T(EText::Keyboard), IX + First, Y + 14, EFont::Bold, 24, Brown, 1, Wide);
++			if (M.bFriends) Str(T(EText::Keyboard2), IX + Second, Y + 14, EFont::Bold, 24, Brown, 1, Wide);
++			Str(T(EText::Pad), IX + Last, Y + 14, EFont::Bold, 24, Brown, 1, Wide);
+ 			Y += 40;
+-			const auto Info = [&](EText What, const std::string& Key, const std::string& Pad)
++			const auto Info = [&](EText What, const std::string& Key, const std::string& Other, const std::string& Pad)
+ 			{
+-				Str(T(What), IX + 26, Y + 30, EFont::Bold, 29, Wine, 0, 540);
+-				Str(Key, IX + 730, Y + 30, EFont::Text, 27, Wine, 1, 290);
+-				Str(Pad, IX + 1040, Y + 30, EFont::Text, 27, Wine, 1, 310);
++				Str(T(What), IX + 26, Y + 30, EFont::Bold, 29, Wine, 0, M.bFriends ? 410.f : 540.f);
++				Str(Key, IX + First, Y + 30, EFont::Text, 27, Wine, 1, Wide);
++				if (M.bFriends) Str(Other, IX + Second, Y + 30, EFont::Text, 27, Wine, 1, Wide);
++				Str(Pad, IX + Last, Y + 30, EFont::Text, 27, Wine, 1, Wide);
+ 				Y += 68;
+ 			};
+-			Info(EText::CtlRoll, T(EText::KeyRoll), T(EText::PadRoll));
+-			Info(EText::CtlTurn, T(EText::KeyTurn), T(EText::PadStick));
+-			Info(EText::CtlJump, T(EText::KeySpace), "A");
+-			Info(EText::CtlLean, T(EText::KeyLean), T(EText::PadLean));
+-			Info(EText::CtlCamera, "C", "Y");
+-			Info(EText::CtlRetry, "F", "X");
+-			Info(EText::CtlRestart, "R", T(EText::PadView));
+-			Info(EText::CtlPause, T(EText::KeyEsc), T(EText::PadMenu));
++			Info(EText::CtlRoll, T(EText::KeyRoll), T(EText::KeyRoll2), T(EText::PadRoll));
++			Info(EText::CtlTurn, T(EText::KeyTurn), T(EText::KeyTurn2), T(EText::PadStick));
++			Info(EText::CtlJump, T(EText::KeySpace), T(EText::KeyEnter), "A");
++			Info(EText::CtlLean, T(EText::KeyLean), T(EText::KeyLean2), T(EText::PadLean));
++			Info(EText::CtlCamera, "C", "", "Y");
++			Info(EText::CtlRetry, "F", T(EText::KeyBackspace), "X");
++			Info(EText::CtlRestart, "R", "", T(EText::PadView));
++			Info(EText::CtlPause, T(EText::KeyEsc), T(EText::KeyEsc), T(EText::PadMenu));
+ 		}
+ 		else
+ 		{
+@@ -1178,7 +1185,7 @@
+ 
+ 	void UI::DrawRace(double Dt)
+ 	{
+-		const int Count = std::min(4, static_cast<int>(M.Race.Players.size()));
++		const int All = std::min(4, static_cast<int>(M.Race.Players.size())), Count = M.Race.Views > 0 ? std::min(All, M.Race.Views) : All;
+ 		for (int Index = 0; Index < Count; ++Index)
+ 		{
+ 			const Area V = SplitArea(Count, Index);
+@@ -1216,11 +1223,11 @@
+ 		if (bRun) Ring(X + P.Ring.X * InW, Y + P.Ring.Y * InH, P.Charge);
+ 
+ 		// marcador: quién es, puesto, avance de todos y reloj
+-		const float MidY = Y + 54;
+-		Box(X + 20, Y + 20, InW - 40, 68, 34, Wine, 0.86f);
+-		Tag(Player, X + 54, MidY, 48);
+-		if (R.T >= 0) Str(PlaceName(P.Place), X + 92, MidY, EFont::Title, 42, P.Place == 0 ? Cheese : White, 0, 108);
+-		const float From = X + 222, Long = InW - 222 - 224;
++		const float MidY = Y + 54, BarW = std::min(InW, 1140.f), BarX = CX - BarW / 2; // con una sola vista no cruza toda la pantalla
++		Box(BarX + 20, Y + 20, BarW - 40, 68, 34, Wine, 0.86f);
++		Tag(Player, BarX + 54, MidY, 48);
++		if (R.T >= 0) Str(PlaceName(P.Place), BarX + 92, MidY, EFont::Title, 42, P.Place == 0 ? Cheese : White, 0, 108);
++		const float From = BarX + 222, Long = BarW - 222 - 224;
+ 		Box(From - 5, MidY - 5, Long + 10, 10, 5, 0x907166);
+ 		Box(From - 5, MidY - 5, Long * Clamp01(P.At) + 10, 10, 5, PlayerColor[Player % 4]);
+ 		Image("Bandera", From + Long - 6, MidY - 34, 32, 46);
+@@ -1233,7 +1240,7 @@
+ 		}
+ 		Box(From + Long * Clamp01(P.At) - 20, MidY - 20, 40, 40, 20, White);
+ 		Tag(Player, From + Long * Clamp01(P.At), MidY, 32);
+-		const float ClockX = X + InW - 172;
++		const float ClockX = BarX + BarW - 172;
+ 		if (R.Left >= 0 && !bHome) // lo que queda para llegar
+ 		{
+ 			Box(ClockX - 16, Y + 26, 162, 56, 28, Danger);
+@@ -1242,6 +1249,8 @@
+ 		}
+ 		else Digits(Time(bHome ? P.Finish : std::max(0.0, R.T)), ClockX - 12, MidY, 34, White);
+ 
++		if (R.T < 0 || (P.bRetry && bRun)) RaceKeys(P, CX, Y + InH - 58, InW - 60, R.T < 0);
++
+ 		// avisos: uno a la vez, el más importante
+ 		const float Big = InH > 700 ? 1.f : 0.72f, SayY = Y + 150;
+ 		if (R.T < 0)
+@@ -1273,6 +1282,33 @@
+ 		else if (P.MessageOpacity > 0) Str(P.Message, CX, SayY, EFont::Title, 42, White, 1, InW - 80, 5, Clamp01(P.MessageOpacity));
+ 	}
+ 
++	// Las teclas de este jugador, al pie de su vista: todas en la cuenta atrás, solo la de volver cuando la necesita
++	void UI::RaceKeys(const RacePlayer& P, float CX, float CenterY, float MaxW, bool bLean)
++	{
++		if (P.Device == Machine) return;
++		const bool bWas = M.bPad, bB = P.Device == KeysB;
++		M.bPad = P.Device >= 0; // cada vista con los dibujos de su control
++		const std::string Lean[2] = {bB ? "N" : "Q", bB ? "M" : "E"}, Back = bB ? T(EText::KeyBackspace) : "F";
++		const std::string Says[2] = {T(EText::CtlLean), T(EText::CtlRetry)};
++		const auto Cap = [this](const std::string& S) { return std::max(40.f, H->Measure(EFont::Bold, 21, S).X + (M.bPad && S.size() < 3 ? 14.f : 22.f)); };
++		const float Keys = bLean ? Cap(M.bPad ? "LB" : Lean[0]) + 6 + Cap(M.bPad ? "RB" : Lean[1]) + 10 + 34 : 0, BackW = Cap(M.bPad ? "X" : Back) + 10;
++		float Size = 25;
++		const auto Words = [&]() { return (bLean ? H->Measure(EFont::Bold, Size, Says[0]).X : 0.f) + H->Measure(EFont::Bold, Size, Says[1]).X; };
++		while (Size > 14 && Keys + BackW + Words() + 40 > MaxW) --Size;
++		const float Wide = Keys + BackW + Words();
++		float X = CX - Wide / 2;
++		Box(X - 20, CenterY - 32, Wide + 40, 64, 32, Wine, 0.86f);
++		if (bLean)
++		{
++			X += KeyCap(Lean[0], "LB", X, CenterY) + 6;
++			X += KeyCap(Lean[1], "RB", X, CenterY) + 10;
++			X += Str(Says[0], X, CenterY, EFont::Bold, Size, Cream) + 34;
++		}
++		X += KeyCap(Back, "X", X, CenterY) + 10;
++		Str(Says[1], X, CenterY, EFont::Bold, Size, Cream);
++		M.bPad = bWas;
++	}
++
+ 	// Con tres jugadores sobra un cuadro: el recorrido visto desde arriba, de la salida (izquierda) a la meta (derecha), y los puestos
+ 	void UI::DrawRaceMap(float X, float Y, float InW, float InH)
+ 	{
+@@ -1334,7 +1370,7 @@
+ 		for (size_t Index = 0; Index < R.Players.size(); ++Index)
+ 		{
+ 			const RacePlayer& P = R.Players[Index];
+-			Rows[Index] = {static_cast<int>(Index), PlaceName(P.Place), P.Name, P.Finish >= 0 ? Time(P.Finish) : T(EText::NotArrived)};
++			Rows[Index] = {static_cast<int>(Index), PlaceName(P.Place), P.Device == Machine ? T(EText::BotName, {P.Name}) : P.Name, P.Finish >= 0 ? Time(P.Finish) : T(EText::NotArrived)};
+ 			if (P.Place == 0) First = P.Name;
+ 		}
+ 		std::stable_sort(Rows.begin(), Rows.end(), [&](const Score& A, const Score& B) { return R.Players[static_cast<size_t>(A.Player)].Place < R.Players[static_cast<size_t>(B.Player)].Place; });
+diff -ruN a/RCUI/Core/RCUICore.h b/RCUI/Core/RCUICore.h
+--- a/RCUI/Core/RCUICore.h	2026-12-23 07:24:25.364452182 +0000
++++ b/RCUI/Core/RCUICore.h	2026-12-23 07:24:26.339960928 +0000
+@@ -80,11 +80,12 @@
+ 	struct RacePlayer
+ 	{
+ 		std::string Name;
+-		int Device = 0;                         // KeysA, KeysB o mando: decide qué teclas de equilibrio se dibujan: Q y E, N y M, LB y RB
++		int Device = 0;                         // KeysA, KeysB, Machine o mando: decide qué teclas de equilibrio se dibujan: Q y E, N y M, LB y RB
+ 		int Place = 0;                          // 0 = va primero
+ 		double At = 0;                          // avance, 0 a 1
+ 		double Finish = -1;                     // tiempo de llegada; negativo si no ha llegado
+ 		Vec3 Spot;                              // dónde está, para el recorrido
++		bool bRetry = false;                    // está tumbado o atascado: recordarle la tecla para volver al último control
+ 		double Lifted = 0;                      // segundos que quedan del aviso de que reapareció más adelante
+ 		// lo que sigue va en fracciones de su propia vista
+ 		bool bMeter = false;
+@@ -97,6 +98,7 @@
+ 	struct RaceView
+ 	{
+ 		bool bActive = false, bDone = false;
++		int Views = 0;                          // personas con vista propia: los primeros de Players; 0 = todos
+ 		std::string Where;                      // nombre del lugar
+ 		double T = 0;                           // negativo en la cuenta atrás
+ 		double Left = -1, LastCall = 30;        // lo que queda tras la primera llegada (negativo si nadie llegó) y cuánto se da
+@@ -147,6 +149,7 @@
+ 		int Mouse = 0;
+ 	};
+ 	constexpr int KeysA = -1, KeysB = -2;       // teclado: A, D y Espacio; flechas y Enter
++	constexpr int Machine = -100;               // en la carrera: corre la máquina
+ 
+ 	// Sala de «Con amigos». Entrar, elegir ratón, listo, empezar.
+ 	struct Lobby
+@@ -285,6 +288,7 @@
+ 		void Tag(int Player, float CX, float CY, float Size);
+ 		void DrawRace(double Dt);
+ 		void DrawRaceView(int Player, float X, float Y, float InW, float InH, double Dt);
++		void RaceKeys(const RacePlayer& P, float CX, float CenterY, float MaxW, bool bLean);
+ 		void DrawRaceMap(float X, float Y, float InW, float InH);
+ 		void DrawRaceEnd();
+ 		void DrawGames(float Right);
+diff -ruN a/RCUI/Core/RCUITexts.inl b/RCUI/Core/RCUITexts.inl
+--- a/RCUI/Core/RCUITexts.inl	2026-12-23 07:24:25.596452196 +0000
++++ b/RCUI/Core/RCUITexts.inl	2026-12-23 07:24:26.340101697 +0000
+@@ -163,6 +163,12 @@
+ RCT(FirstHome, "¡{0} ya llegó!")
+ RCT(TimeLeft, "Quedan {0} segundos")
+ RCT(NotArrived, "Sin llegar")
++RCT(BotName, "{0} (máquina)")
++RCT(KeyBackspace, "Retroceso")
++RCT(Keyboard2, "Flechas (con amigos)")
++RCT(KeyRoll2, "Arriba y abajo")
++RCT(KeyTurn2, "Izquierda y derecha")
++RCT(KeyLean2, "N y M")
+ RCT(CuevaName, "La cueva")
+ RCT(CuevaText, "La casa de Miga. Aprende a rodar, girar y saltar.")
+ RCT(ParisName, "París")
+diff -ruN a/RCUI/RCRaceFeed.cpp b/RCUI/RCRaceFeed.cpp
+--- a/RCUI/RCRaceFeed.cpp	2026-12-23 07:24:25.828452210 +0000
++++ b/RCUI/RCRaceFeed.cpp	2026-12-23 07:24:26.340478651 +0000
+@@ -6,7 +6,7 @@
+ void FRCRaceFeed::Begin(int Players)
+ {
+ 	Lifted.assign(static_cast<size_t>(Players), 0.0);
+-	Fade.assign(static_cast<size_t>(Players), 0.0);
++	Fade = Still = Help = Lifted;
+ }
+ 
+ void FRCRaceFeed::Step(const rc::Race& Race, double Dt)
+@@ -15,6 +15,12 @@
+ 	for (size_t Index = 0; Index < Lifted.size(); ++Index)
+ 	{
+ 		Lifted[Index] = std::max(0.0, Lifted[Index] - Dt);
++		// la tecla de volver se recuerda al quedar tumbado, o tras 8 s quieto (más de lo que tarda una cesta)
++		const rc::Sim& Sim = *Race.Sims[Index];
++		Still[Index] = Race.T > 0 && Sim.State == rc::EState::Play && !Sim.bDone && std::fabs(Sim.V) < 0.3 ? Still[Index] + Dt : 0;
++		if (Sim.State == rc::EState::Void || Sim.bDone) Help[Index] = 0;
++		else if (Sim.State == rc::EState::Fall || Still[Index] > 8) Help[Index] = 1.5;
++		else Help[Index] = std::max(0.0, Help[Index] - Dt);
+ 		const double To = Race.Sims[Index]->State == rc::EState::Void ? 1 : 0, Move = 3.6 * Dt; // el mismo ritmo que con un jugador
+ 		Fade[Index] += std::min(Move, std::max(-Move, To - Fade[Index]));
+ 	}
+@@ -50,6 +56,7 @@
+ 		Player.Lean = Sim.Phi / Sim.LeanLimit();
+ 		Player.Charge = Sim.State == rc::EState::Play && Sim.bCharging ? Sim.Charge : -1;
+ 		Player.bMeter = Sim.State == rc::EState::Play && !Sim.bDone;
++		Player.bRetry = Index < Help.size() && Help[Index] > 0 && !Race.bDone;
+ 		Player.Lifted = Index < Lifted.size() ? Lifted[Index] : 0;
+ 		Player.Fade = Index < Fade.size() ? Fade[Index] : 0;
+ 	}
+diff -ruN a/RCUI/RCRaceFeed.h b/RCUI/RCRaceFeed.h
+--- a/RCUI/RCRaceFeed.h	2026-12-23 07:24:25.900452214 +0000
++++ b/RCUI/RCRaceFeed.h	2026-12-23 07:24:26.340462991 +0000
+@@ -12,5 +12,5 @@
+ 	void Fill(const rc::Race& Race, const rc::World& World, rcui::RaceView& Out) const;
+ 
+ private:
+-	std::vector<double> Lifted, Fade;
++	std::vector<double> Lifted, Fade, Still, Help;
+ };

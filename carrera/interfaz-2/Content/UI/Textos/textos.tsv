@@ -1,0 +1,232 @@
+clave	es	en	pt	ja	zh	nota
+Idioma	Español	English				nombre del idioma, escrito en ese idioma
+Decimal	,	.				separador de decimales
+LetraTitulo	Chango-Regular.ttf	Chango-Regular.ttf				archivo en UI/Fonts
+LetraNegrita	Rubik-700.ttf	Rubik-700.ttf				archivo en UI/Fonts
+LetraTexto	Rubik-500.ttf	Rubik-500.ttf				archivo en UI/Fonts
+UiPlay	Jugar	Play				
+UiPlayHint	{0}, tu mejor tiempo es {1}	{0}, your best time is {1}				
+UiPlayFirst	Empieza por {0}	Start with {0}				
+UiFriends	Con amigos	With friends				
+UiFriendsHint	De 2 a 4 en la misma pantalla	2 to 4 on one screen				
+UiGarage	Rueda y ratón	Wheel and mouse				
+UiSettings	Ajustes	Settings				
+UiQuit	Salir	Quit				
+UiMove	Moverse	Move				
+UiChoose	Elegir	Select				
+UiBack	Volver	Back				
+UiChange	Cambiar	Change				
+UiWhereTo	¿A dónde vamos?	Where to?				
+UiBitsOf	{0} de {1}	{0} of {1}				
+UiChangePlace	Cambiar de lugar	Change place				
+UiBalanceEasy	Modo: Relajado	Mode: Relaxed				
+UiBalanceReal	Modo: Real	Mode: Real				
+UiDifficulty	Dificultad {0} de 5	Difficulty {0} of 5				
+UiDifficultyShort	{0} de 5, {1}	{0} of 5, {1}				{1} = Grade1 a Grade5
+UiGrade1	Fresco	Fresh				curación del queso, de menos a más
+UiGrade2	Tierno	Young				
+UiGrade3	Semicurado	Medium				
+UiGrade4	Curado	Aged				
+UiGrade5	Añejo	Vintage				
+UiLevel1	para aprender	to learn				
+UiLevel2	fácil	easy				
+UiLevel3	medio	medium				
+UiLevel4	difícil	hard				
+UiLevel5	experto	expert				
+UiYourBest	Tu récord	Your best				
+UiNoBest	Sin récord	No time yet				
+UiBits	Quesitos	Cheese bits				los trozos de queso que se juntan
+UiGold	Oro	Gold				
+UiMouse	Ratón	Mouse				el animal, no el del computador
+UiWheel	Rueda	Wheel				
+UiSpeed	Velocidad	Speed				
+UiJump	Salto	Jump				
+UiBalance	Equilibrio	Balance				
+UiCountOf	{0} de {1}	{0} of {1}				
+UiPause	Pausa	Paused				
+UiPauseInfo	{0}, {1}, {2}	{0}, {1}, {2}				lugar, tiempo, caídas
+UiFalls0	sin caídas	no falls				
+UiFalls1	1 caída	1 fall				
+UiFallsN	{0} caídas	{0} falls				
+UiResume	Seguir	Resume				
+UiLastCheck	Volver al último control	Back to last checkpoint				
+UiStartOver	Empezar de nuevo	Start over				
+UiOtherPlace	Elegir otro lugar	Choose another place				
+UiMainMenu	Menú principal	Main menu				
+UiArrived	¡Llegaste!	You made it!				
+UiNewRecord	¡Nuevo récord!	New record!				
+UiLessTime	{0} s menos	{0} s faster				
+UiYourBestIs	Tu récord: {0}	Your best: {0}				
+UiMissingFor	Te faltaron {0} s para {1}.	You were {0} s away from {1}.				{1} = TheGold, TheSilver o TheBronze
+UiTheGold	el oro	gold				va dentro de MissingFor
+UiTheSilver	la plata	silver				
+UiTheBronze	el bronce	bronze				
+UiAllMedals	Tienes el oro. Más curado no se puede.	You have the gold. Cheese gets no finer.				
+UiNextPlace	Siguiente lugar	Next place				
+UiAgain	Repetir	Play again				
+UiPlaces	Lugares	Places				
+UiTabGame	Juego	Game				
+UiTabSound	Sonido	Sound				
+UiTabImage	Imagen	Video				
+UiTabControls	Controles	Controls				
+UiOtherTab	Otra pestaña	Next tab				
+UiVolumeAll	Volumen general	Master volume				
+UiVolumeMusic	Música	Music				
+UiVolumeSfx	Efectos	Effects				
+UiPercent	{0} %	{0}%				cada idioma decide si lleva espacio
+UiWindow	Pantalla	Display				
+UiResolution	Resolución	Resolution				
+UiQuality	Calidad	Quality				
+UiVSync	Sincronía vertical	VSync				
+UiVSyncHint	Evita cortes en la imagen	Prevents screen tearing				
+UiApply	Aplicar imagen	Apply video settings				
+UiApplyHint	Los cambios de esta pestaña se ven al aplicar	Changes on this tab show once applied				
+UiFullscreen	Completa	Fullscreen				
+UiBorderless	Sin bordes	Borderless				
+UiWindowed	Ventana	Windowed				
+UiLow	Baja	Low				
+UiMedium	Media	Medium				
+UiHigh	Alta	High				
+UiEpic	Épica	Epic				
+UiYes	Sí	On				encendido
+UiNo	No	Off				apagado
+UiLanguage	Idioma	Language				
+UiLanguageHint	Language	Idioma				la palabra «idioma» en otra lengua, para quien se equivocó
+UiMode	Modo de juego	Game mode				
+UiModeHint	Relajado te ayuda a no caer. Real te exige enderezar	Relaxed helps you stay up. In Real you must straighten up yourself				
+UiEasy	Relajado	Relaxed				
+UiReal	Real	Real				modo sin ayuda de equilibrio
+UiMeter	Medidor de equilibrio	Balance meter				
+UiMeterHint	Cuándo aparece junto al ratón	When it appears next to the mouse				
+UiMeterAuto	Automático	Automatic				
+UiMeterAlways	Siempre	Always				
+UiMeterNever	Nunca	Never				
+UiShake	Temblor de cámara	Camera shake				
+UiHints	Consejos en pantalla	On-screen tips				
+UiKeyboard	Teclado	Keyboard				
+UiPad	Mando	Controller				
+UiCtlRoll	Rodar y frenar	Roll and brake				
+UiCtlTurn	Girar	Turn				
+UiCtlJump	Saltar: mantén y suelta	Jump: hold and release				
+UiCtlLean	Equilibrio	Balance				
+UiCtlCamera	Cámara	Camera				
+UiCtlRetry	Volver al último control	Back to last checkpoint				
+UiCtlRestart	Empezar de nuevo	Start over				
+UiCtlPause	Pausa	Pause				
+UiKeyRoll	W y S	W and S				
+UiKeyTurn	A y D	A and D				
+UiKeySpace	Espacio	Space				
+UiKeyLean	Q y E	Q and E				
+UiPadRoll	RT y LT	RT and LT				
+UiPadStick	Palanca izquierda	Left stick				
+UiPadLean	LB y RB	LB and RB				
+UiPadView	View	View				
+UiPadMenu	Menu	Menu				
+UiKeyEnter	Enter	Enter				
+UiKeyEsc	Esc	Esc				
+UiKeyTab	Tab	Tab				
+UiTipRoll	Rueda hacia delante	Roll forward				
+UiTipTurn	Gira	Turn				
+UiTipJump	Mantén, y suelta en la zona blanca para saltar más alto	Hold, then release in the white zone to jump higher				
+UiTipRight	Te vas a la derecha: endereza	You're tipping right: straighten up				
+UiTipLeft	Te vas a la izquierda: endereza	You're tipping left: straighten up				
+UiFriendsRules	Plaza Mayor, Madrid. Siempre hay un arco menos que ratones. Gana quien llega a {0}.	Plaza Mayor, Madrid. There is always one arch fewer than mice. First to {0} wins.				
+UiSeatKeysA	Teclado: A, D y Espacio	Keyboard: A, D and Space				
+UiSeatKeysB	Teclado: flechas y Enter	Keyboard: arrows and Enter				
+UiSeatPad	Mando {0}	Controller {0}				
+UiSeatFree	Espacio, Enter o A para entrar	Space, Enter or A to join				
+UiSeatPicking	Eligiendo ratón…	Choosing a mouse…				
+UiSeatReady	Listo	Ready				
+UiSeatBot	Juega la máquina	Computer player				
+UiSeatEmpty	Puesto libre	Open seat				
+UiStart	Empezar	Start				
+UiReady	Entrar y listo	Join and ready				
+UiChangeMouse	Cambiar ratón	Change mouse				
+UiMatchPoint	Punto de partido para {0}	Match point for {0}				
+UiMatchPointMany	Punto de partido	Match point				
+UiWins	¡Gana {0}!	{0} wins!				{0} = nombre del ratón
+UiRematch	Revancha	Rematch				
+UiChangeMice	Cambiar ratones	Change mice				
+UiPoints	{0} puntos	{0} points				
+UiPoint1	1 punto	1 point				
+UiPlazaName	Plaza Mayor	Plaza Mayor				
+UiPlazaHint	Cruza los arcos	Get through the arches				
+UiRaceName	Carrera	Race				
+UiRaceRules	Todos en la misma pista, con empujones. Gana quien llega primero; al resto le quedan {0} segundos.	Everyone on the same track, shoving allowed. First one home wins; the rest get {0} more seconds.				
+UiChangeGame	Cambiar juego	Change game				
+UiNeedTwo	Hacen falta dos personas	You need two players				
+UiRaceIn	Carrera: {0}	Race: {0}				{0} es el lugar
+UiPlace1	1.º	1st				
+UiPlace2	2.º	2nd				
+UiPlace3	3.º	3rd				
+UiPlace4	4.º	4th				
+UiGo	¡Ya!	Go!				al salir
+UiWaitOthers	Faltan los demás	Waiting for the others				
+UiLiftTitle	¡Atajo!	Shortcut!				al último, al reaparecer
+UiLiftText	Reapareces un control más adelante	You're back one checkpoint ahead				
+UiFirstHome	¡{0} ya llegó!	{0} is home!				
+UiTimeLeft	Quedan {0} segundos	{0} seconds left				
+UiNotArrived	Sin llegar	Did not finish				
+UiBotName	{0} (máquina)	{0} (CPU)				en la tabla de la carrera
+UiKeyBackspace	Retroceso	Backspace				nombre de la tecla
+UiKeyboard2	Flechas (con amigos)	Arrows (with friends)				la otra mitad del teclado
+UiKeyRoll2	Arriba y abajo	Up and Down				
+UiKeyTurn2	Izquierda y derecha	Left and Right				
+UiKeyLean2	N y M	N and M				
+UiCuevaName	La cueva	The Cave				
+UiCuevaText	La casa de Miga. Aprende a rodar, girar y saltar.	Crumb's home. Learn to roll, turn and jump.				
+UiParisName	París	Paris				
+UiParisText	Tejados al atardecer, dos cestas con polea y un globo que te lleva.	Rooftops at sunset, two pulley baskets and a balloon ride.				
+UiCocinaName	La cocina	The Kitchen				
+UiCocinaText	La cocina de la abuela: masa que rebota y olor a pan.	Grandma's kitchen: bouncy dough and the smell of bread.				
+UiRelojeroName	El relojero	The Clockmaker				
+UiRelojeroText	Engranajes que giran y péndulos que barren el paso.	Turning gears, and pendulums that sweep the path.				
+UiJaponName	Japón	Japan				
+UiJaponText	Cañas de bambú que se vuelcan justo cuando pasas.	Bamboo spouts that tip over just as you pass.				
+UiChinaName	China	China				
+UiChinaText	El camino es un dragón de papel, y no se queda quieto.	The road is a paper dragon, and it won't sit still.				
+UiCielo1Name	El vals del cielo	Sky Waltz				
+UiCielo1Text	Un acordeón gigante entre las nubes. Muévete al compás del vals.	A giant accordion among the clouds. Move in time with the waltz.				
+UiCielo2Name	El vals del cielo II	Sky Waltz II				
+UiCielo2Text	Bajo la aurora, los botones se hunden cuando los pisas.	Under the northern lights, the buttons sink when you step on them.				
+UiCielo3Name	El vals del cielo III	Sky Waltz III				
+UiCielo3Text	Solo para expertos: llega antes que el sol.	Experts only: get there before the sun does.				
+UiNocheName	París de noche	Paris by Night				
+UiNocheText	Los mismos tejados, sin luz y sin perdón.	The same rooftops, with no light and no mercy.				
+LevelParis	París sobre los tejados	Paris over the rooftops				
+LevelKitchen	La cocina	The kitchen				
+LevelClouds	Sobre las nubes	Above the clouds				
+LevelParisHint	Un gato, un globo y un gramófono gigante	A cat, a balloon and a giant gramophone				
+LevelKitchenHint	Libros, ollas y una torta	Books, pots and a cake				
+LevelCloudsHint	Tablones, saltos y péndulos	Planks, jumps and pendulums				
+WheelCheese	Queso	Cheese				
+WheelCap	Chapa	Bottle cap				tapa de botella
+WheelChip	Ficha	Chip				ficha de casino
+WheelDonut	Dona	Donut				
+WheelCheeseHint	Equilibrada	Well balanced				
+WheelCapHint	Rápida y nerviosa	Fast and jumpy				
+WheelChipHint	Salta más alto	Jumps higher				
+WheelDonutHint	Lenta y estable	Slow and steady				
+MouseCrumb	Miga	Crumb				
+MouseCinnamon	Canela	Cinnamon				
+MouseSmoke	Humo	Smoky				
+MouseCocoa	Cacao	Cocoa				
+Go	¡A rodar!	Let's roll!				
+Ouch1	¡Ay!	Ouch!				
+Ouch2	¡Uy!	Oops!				
+Ouch3	¡Al suelo!	Down you go!				
+Lost	Pulsa F (o X en el mando) para volver	Press F (or X on the controller) to go back				
+Checkpoint	Punto de control	Checkpoint				
+GoalReached	¡Meta!	Finish!				
+RoofDown	¡Tejado abajo!	Off the roof!				
+DuelTwo	Un arco, dos ratones	One arch, two mice				
+DuelMore	{0} arcos, {1} ratones	{0} arches, {1} mice				
+Stomp	¡Pisotón!	Stomp!				
+DuelTie	¡Empate! Un punto más	Tie! One more point				
+DuelWin	¡Gana el {0}!	Player {0} wins!				{0} = número de jugador
+LevelWaltz1	El vals del cielo	Sky Waltz				
+LevelWaltz2	El vals del cielo II	Sky Waltz II				
+LevelWaltz3	El vals del cielo III	Sky Waltz III				
+LevelWaltz1Hint	Rueda sobre un acordeón gigante	Roll across a giant accordion				
+LevelWaltz2Hint	Botones que se hunden bajo la aurora	Buttons that sink under the northern lights				
+LevelWaltz3Hint	Solo para expertos: llega antes que el sol	Experts only: get there before the sun does				

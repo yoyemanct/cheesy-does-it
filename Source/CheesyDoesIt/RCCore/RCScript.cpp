@@ -1,6 +1,6 @@
 #include "RCCore/RCScript.h"
 
-#if !defined(RC_PRUEBAS) || RC_PRUEBAS
+// Va también en la versión final: el rival de la carrera de París lee su ruta con esto
 #include <cmath>
 #include <cstdio>
 #include <sstream>
@@ -172,4 +172,3 @@ namespace rc
 		return Out + "\n";
 	}
 }
-#endif

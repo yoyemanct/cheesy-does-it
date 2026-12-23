@@ -309,26 +309,15 @@ bool ARCLevelActor::ReadJson(const FString& LevelId)
 
 void ARCLevelActor::DressDuel()
 {
-	FRCFallback Beam;
-	Beam.Shape = ERCBasic::Cylinder;
-	Beam.Size = RCConv::Size(1.96, 7, 1.96);
-	Beam.Offset = FVector(0, 0, 352); // 2 cm sobre la tarima, para que las caras no se pisen
-	Beam.bShadow = false;
-	Beam.Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RCBeam.M_RCBeam"));
+	// [plaza] el haz, el aro y la luz sobre la tarima los pone ARCVals, que los hace latir con el vals
 	for (const rc::Arch& Arch : Arches)
 	{
 		FArchPart Part;
 		const FVector At = RCConv::Position(Arch.X, Arch.Y, Arch.Z);
 		Part.Off = RCAssets::AddPart(this, Root, TEXT("SM_Madrid_ArcoOff"), FRCFallback());
 		Part.Off->SetRelativeLocation(At);
-		Part.Off->SetRelativeScale3D(FVector(0.82));
 		Part.On = RCAssets::AddPart(this, Root, TEXT("SM_Madrid_ArcoOn"), FRCFallback());
 		Part.On->SetRelativeLocation(At);
-		if (Beam.Material)
-		{
-			Part.Beam = RCAssets::AddBasic(this, Root, Beam);
-			Part.Beam->SetRelativeLocation(At);
-		}
 		ArchParts.Add(Part);
 		LightArch(ArchParts.Num() - 1, false);
 	}
@@ -337,10 +326,11 @@ void ARCLevelActor::DressDuel()
 void ARCLevelActor::LightArch(int32 Index, bool bOn)
 {
 	if (!ArchParts.IsValidIndex(Index)) return;
-	const FArchPart& Part = ArchParts[Index];
+	FArchPart& Part = ArchParts[Index];
 	Part.Off->SetVisibility(!bOn, true);
 	Part.On->SetVisibility(bOn, true);
-	if (Part.Beam) Part.Beam->SetVisibility(bOn, true);
+	if (Part.bLit && !bOn) ++Strums;
+	Part.bLit = bOn;
 }
 
 void ARCLevelActor::BuildFallbackGeometry()

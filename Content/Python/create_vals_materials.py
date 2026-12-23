@@ -1,4 +1,4 @@
-"""Cheesy Does It: crea en /Game/Materials los materiales del vals (París 2 y los tres recorridos del cielo). Unreal 5.9.
+"""Cheesy Does It: crea en /Game/Materials los materiales del vals (París 2, los tres recorridos del cielo y la Plaza Mayor). Unreal 5.9.
 
 Ejecutar en el editor:  Tools > Execute Python Script...   o en el Output Log (Cmd):  py create_vals_materials.py
 Se puede repetir: vuelve a escribir los nodos de cada material sin borrar el asset.
@@ -150,9 +150,52 @@ def sea(hour):
     g.done()
 
 
+def glossy():
+    """Pieza iluminada que además emite: ventanas de la Plaza y arco encendido."""
+    g = Graph("M_RC_Brillo", shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT, used_with_nanite=True)
+    color = g.node("MaterialExpressionVectorParameter", parameter_name="Color", default_value=unreal.LinearColor(0.07, 0.018, 0.005, 1.0))
+    glow = g.node("MaterialExpressionVectorParameter", parameter_name="Emision", default_value=unreal.LinearColor(1.0, 0.41, 0.07, 1.0))
+    g.to(color, "", MP.MP_BASE_COLOR)
+    g.to(g.scalar("Aspereza", 0.6), "", MP.MP_ROUGHNESS)
+    g.to(g.custom("return C.rgb * F;", OUT.CMOT_FLOAT3, C=(glow, ""), F=(g.scalar("Fuerza", 1.0), "")), "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+def string():
+    """Cuerda de la guitarra: quieta en los extremos y con todo el vaivén en el centro."""
+    g = Graph("M_RC_Cuerda", has_pixel_animation=True)  # sin esto el suavizado deja una estela sucia entre las cuerdas
+    g.to(g.node("MaterialExpressionVectorParameter", parameter_name="Color", default_value=unreal.LinearColor(0.8, 0.55, 0.26, 1.0)), "", MP.MP_EMISSIVE_COLOR)
+    up = g.node("MaterialExpressionVectorParameter", parameter_name="Arriba", default_value=unreal.LinearColor(0.0, 0.0, 1.0, 0.0))
+    made = g.custom(shaders.string(), OUT.CMOT_FLOAT3, UV=(g.node("MaterialExpressionTextureCoordinate"), ""), D=(up, ""), A=(g.scalar("Amplitud", 0.0), ""))
+    g.to(made, "", MP.MP_WORLD_POSITION_OFFSET)
+    g.done()
+
+
+def beam():
+    g = Graph("M_RC_Haz", blend_mode=unreal.BlendMode.BLEND_ADDITIVE, two_sided=True)
+    made = g.custom(shaders.beam(), OUT.CMOT_FLOAT3, N=(g.node("MaterialExpressionVertexNormalWS"), ""), V=(g.node("MaterialExpressionCameraVectorWS"), ""),
+                    UV=(g.node("MaterialExpressionTextureCoordinate"), ""), F=(g.scalar("Fuerza", 0.5), ""))
+    g.to(made, "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+def ember():
+    g = Graph("M_RC_Brasa", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT)
+    g.to(g.node("MaterialExpressionVectorParameter", parameter_name="Color", default_value=unreal.LinearColor(1.0, 0.3231, 0.0232, 1.0)), "", MP.MP_EMISSIVE_COLOR)
+    g.to(g.scalar("Alfa", 0.3), "", MP.MP_OPACITY)
+    g.done()
+
+
+def plaza():
+    g = Graph("M_RC_Cielo_plaza", two_sided=True, is_sky=True)
+    made = g.custom(shaders.plaza(), OUT.CMOT_FLOAT3, V=(g.node("MaterialExpressionCameraVectorWS"), ""))
+    g.to(made, "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
 def main():
     EAL.make_directory(FOLDER)
-    jobs = [("luz", light), ("halo", halo), ("bruma", haze)]
+    jobs = [("luz", light), ("halo", halo), ("bruma", haze), ("brillo", glossy), ("cuerda", string), ("haz", beam), ("brasa", ember), ("cielo plaza", plaza)]
     for hour in shaders.HOURS:
         jobs += [("cielo " + hour, lambda q=hour: sky(q)), ("nubes " + hour, lambda q=hour: sea(q))]
     for name, job in jobs:
@@ -172,7 +215,7 @@ def main():
                 break
     if errors:
         raise RuntimeError("Materiales del vals con %d errores:\n  %s" % (len(errors), "\n  ".join(errors)))
-    unreal.log("[RC] 9 materiales listos")
+    unreal.log("[RC] 14 materiales listos")
 
 
 if __name__ == "__main__":

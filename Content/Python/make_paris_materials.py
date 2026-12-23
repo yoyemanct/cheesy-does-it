@@ -77,6 +77,9 @@ def finish(mat):
 
 
 simple = fresh("M_RCSimple")
+
+
+simple.set_editor_property("used_with_nanite", True)  # la rueda y varias piezas son Nanite; sin esto salen grises en el paquete
 link(MEL.connect_material_property(vector(simple, "Color", (0.5, 0.5, 0.5, 1), 0), "", MP.MP_BASE_COLOR), "color")
 link(MEL.connect_material_property(scalar(simple, "Rough", 0.85, 250), "", MP.MP_ROUGHNESS), "rugosidad")
 simple.set_editor_property("used_with_instanced_static_meshes", True)

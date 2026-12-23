@@ -467,6 +467,7 @@ void ARCGameMode::DuelTick(double RealDt)
 	Duel->UpdateVisuals(Dt, Clock);
 	Burst->Update(Dt);
 	Duel->PlaceCamera(Pawn, Dt, Clock);
+	Vals->Update(Clock, Pawn->EyeLocation(), false); // [plaza] aquí nada que choque se mueve: vale el reloj de la partida
 	MessageTime = FMath::Max(0.0, MessageTime - Dt);
 	Fade = FMath::FInterpConstantTo(Fade, 0.f, static_cast<float>(Dt), 3.6f);
 

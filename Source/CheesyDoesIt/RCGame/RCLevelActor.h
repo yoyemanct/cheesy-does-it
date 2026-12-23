@@ -29,6 +29,8 @@ public:
 	std::vector<rc::Respawn> Starts;
 	std::vector<rc::Arch> Arches;
 	void LightArch(int32 Index, bool bOn);
+	bool IsArchLit(int32 Index) const { return ArchParts.IsValidIndex(Index) && ArchParts[Index].bLit; }
+	int32 ArchStrums() const { return Strums; } // [plaza] sube cada vez que se apaga un arco encendido: la guitarra rasguea
 
 	struct FMoverPart { USceneComponent* Part = nullptr; int32 Mover = 0; rc::Vec3 Base; };
 	const TArray<FMoverPart>& GetMoverParts() const { return MoverParts; }
@@ -63,7 +65,8 @@ private:
 	struct FChimney { rc::Vec3 At; double Size = 1; };
 	TArray<FChimney> Chimneys;
 	UInstancedStaticMeshComponent* Smoke = nullptr;
-	struct FArchPart { USceneComponent* Off = nullptr; USceneComponent* On = nullptr; USceneComponent* Beam = nullptr; };
+	struct FArchPart { USceneComponent* Off = nullptr; USceneComponent* On = nullptr; bool bLit = false; };
+	int32 Strums = 0;
 	TArray<FArchPart> ArchParts;
 	UPROPERTY() TMap<FString, TObjectPtr<UMaterialInterface>> Paints;
 };

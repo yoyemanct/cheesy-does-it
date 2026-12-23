@@ -88,4 +88,34 @@ namespace rc
 		Out.Scale.Z = std::max(0.05, A - B);
 		return Out;
 	}
+
+	double Strum(double Since) { return Since < 0 ? 0 : std::exp(-1.6 * Since); }
+
+	double StringSwing(int Index, double Time, double Beat, double Strummed)
+	{
+		const double Turn = Index / 2 / 3.0;
+		return std::max(std::exp(-Frac(Time / Beat - Turn) * 3.2) * 0.075, Strummed * 0.13);
+	}
+
+	double StringOffset(int Index, double Time, double Swing) { return Swing * std::sin(Time * (70 + Index * 9)); }
+
+	double BulbGroup(int Group, double Time, double Beat) { return 0.6 + 1.4 * std::exp(-Frac(Time / Beat - Group / 3.0) * 4); }
+
+	Pose PlazaNote(int Index, const Vec3& Guitar, double Time, double Beat)
+	{
+		const double L = Frac(Time / Beat / 9 + Index / 9.0), S = std::min({1.0, L * 8, (1 - L) * 4});
+		Pose Out;
+		Out.Pos = {Guitar.X + 0.4 + std::sin(Index * 2.4) * (1 + L * 7) + std::sin(Time + Index) * 0.2, Guitar.Y + 0.3 + L * 4.4, Guitar.Z + 0.06 + std::sin(Index * 1.7) * 0.3};
+		Out.Rot = FromEuler({0, 0, std::sin(Time * 2 + Index) * 0.3});
+		Out.Scale = {S, S, S};
+		return Out;
+	}
+
+	std::vector<Pose> Carousel(const Vec3& Box, double Time, double Beat)
+	{
+		Pose Plate;
+		Plate.Pos = Box;
+		Plate.Rot = FromEuler({0, Time * 2 * Pi / (4 * Beat), 0});
+		return {Plate, Attach(Plate, {0, 0.05 + 0.13 * std::fabs(std::sin(Time / Beat * Pi)), 0}, {})};
+	}
 }

@@ -2968,90 +2968,6 @@
    "nanite": true
   },
   {
-   "name": "SM_Madrid_Static",
-   "triangles": 31336,
-   "vertices": 44819,
-   "min": [
-    -15,
-    -0.40000000298023225,
-    -11.08492419719696
-   ],
-   "max": [
-    15,
-    18.219999998807907,
-    7.55
-   ],
-   "materials": [
-    "M_mdLosa",
-    "M_mdLosa2",
-    "M_mdMarco",
-    "M_mdPiedra",
-    "M_mdVidrio",
-    "M_mdHierro",
-    "M_mdRojo2",
-    "M_mdTeja",
-    "M_mdRojo",
-    "M_mdSombra",
-    "M_brass",
-    "M_mdBronce",
-    "M_red",
-    "M_navy",
-    "M_yellow",
-    "M_cream"
-   ],
-   "textures": [],
-   "extensions": [],
-   "fixedNormals": 0,
-   "bytes": 1828088,
-   "nanite": true
-  },
-  {
-   "name": "SM_Madrid_ArcoOff",
-   "triangles": 864,
-   "vertices": 533,
-   "min": [
-    -1.1099999964237213,
-    1.1920928910669204e-08,
-    -0.1599999964237213
-   ],
-   "max": [
-    1.1099999964237213,
-    2.230000042915344,
-    0.1599999964237213
-   ],
-   "materials": [
-    "M_mdArcoOff"
-   ],
-   "textures": [],
-   "extensions": [],
-   "fixedNormals": 0,
-   "bytes": 28792,
-   "nanite": false
-  },
-  {
-   "name": "SM_Madrid_ArcoOn",
-   "triangles": 864,
-   "vertices": 533,
-   "min": [
-    -1.1099999964237213,
-    1.1920928910669204e-08,
-    -0.1599999964237213
-   ],
-   "max": [
-    1.1099999964237213,
-    2.230000042915344,
-    0.1599999964237213
-   ],
-   "materials": [
-    "M_mdArcoOn"
-   ],
-   "textures": [],
-   "extensions": [],
-   "fixedNormals": 0,
-   "bytes": 28832,
-   "nanite": false
-  },
-  {
    "name": "SM_Menu_Tejados",
    "triangles": 14718,
    "min": [
@@ -4294,6 +4210,288 @@
    ],
    "fixedNormals": 0,
    "bytes": 90604,
+   "nanite": false
+  },
+  {
+   "name": "SM_Madrid_Static",
+   "triangles": 100178,
+   "vertices": 104591,
+   "min": [
+    -14.751055521965029,
+    -0.4100000029802322,
+    -11.41648006439209
+   ],
+   "max": [
+    14.751055521965029,
+    18.219999998807907,
+    8.41648006439209
+   ],
+   "materials": [
+    "M_ffffff_840de",
+    "M_mdTeja",
+    "M_mdPiedra",
+    "M_mdMarco",
+    "M_mdHierro",
+    "M_mdFarol",
+    "M_mdV1",
+    "M_mdFlor",
+    "M_mdHoja",
+    "M_mdOsc",
+    "M_mdV2",
+    "M_mdPared2",
+    "M_mdPared",
+    "M_mdFondo",
+    "M_mdBombilla0",
+    "M_mdBombilla1",
+    "M_mdBombilla2",
+    "M_brass",
+    "M_7a2418_0b8ea",
+    "M_fff0d2_e28be",
+    "M_mdTapa",
+    "M_mdBoca",
+    "M_2a1830_2f504",
+    "M_teal",
+    "M_red",
+    "M_mdOro",
+    "M_24346b_01dbf",
+    "M_mdCaja",
+    "M_ffffff_5b34a",
+    "M_navy",
+    "M_yellow"
+   ],
+   "textures": [
+    "T_ffffff_840de_BC",
+    "T_mdTapa_BC",
+    "T_ffffff_5b34a_BC"
+   ],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 13006832,
+   "nanite": true
+  },
+  {
+   "name": "SM_Madrid_ArcoOff",
+   "triangles": 864,
+   "vertices": 533,
+   "min": [
+    -1.1099999964237213,
+    1.1920928910669204e-08,
+    -0.1599999964237213
+   ],
+   "max": [
+    1.1099999964237213,
+    2.1652000403404235,
+    0.1599999964237213
+   ],
+   "materials": [
+    "M_mdArcoOff"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 28792,
+   "nanite": false
+  },
+  {
+   "name": "SM_Madrid_ArcoOn",
+   "triangles": 864,
+   "vertices": 533,
+   "min": [
+    -1.1099999964237213,
+    1.1920928910669204e-08,
+    -0.1599999964237213
+   ],
+   "max": [
+    1.1099999964237213,
+    2.230000042915344,
+    0.1599999964237213
+   ],
+   "materials": [
+    "M_mdArcoOn"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 28836,
+   "nanite": false
+  },
+  {
+   "name": "SM_Madrid_Haz",
+   "triangles": 72,
+   "vertices": 74,
+   "min": [
+    -1.25,
+    0,
+    -1.25
+   ],
+   "max": [
+    1.25,
+    5.5,
+    1.25
+   ],
+   "materials": [
+    "M_mdHaz"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 4584,
+   "nanite": false
+  },
+  {
+   "name": "SM_Madrid_Aro",
+   "triangles": 1024,
+   "vertices": 585,
+   "min": [
+    -1.0499999523162842,
+    -0.05000000074505806,
+    -1.0499999523162842
+   ],
+   "max": [
+    1.0499999523162842,
+    0.05000000074505806,
+    1.0499999523162842
+   ],
+   "materials": [
+    "M_mdAro"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 32360,
+   "nanite": false
+  },
+  {
+   "name": "SM_Madrid_Brasa",
+   "triangles": 48,
+   "vertices": 50,
+   "min": [
+    -1,
+    -6.123234262925839e-17,
+    -1
+   ],
+   "max": [
+    1,
+    6.123234262925839e-17,
+    1
+   ],
+   "materials": [
+    "M_mdBrasa"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 3496,
+   "nanite": false
+  },
+  {
+   "name": "SM_Madrid_Cuerda",
+   "triangles": 480,
+   "vertices": 287,
+   "min": [
+    -6.550000190734863,
+    -0.02944486401975155,
+    -0.03400000184774399
+   ],
+   "max": [
+    6.550000190734863,
+    0.02944486401975155,
+    0.03400000184774399
+   ],
+   "materials": [
+    "M_mdCuerda"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 16380,
+   "nanite": false
+  },
+  {
+   "name": "SM_Madrid_Plato",
+   "triangles": 448,
+   "vertices": 323,
+   "min": [
+    -1.1200000047683716,
+    -0.004999999999999893,
+    -1.1200000047683716
+   ],
+   "max": [
+    1.1200000047683716,
+    1.8899999994039538,
+    1.1200000047683716
+   ],
+   "materials": [
+    "M_mdDisco",
+    "M_mdOro"
+   ],
+   "textures": [
+    "T_mdDisco_BC"
+   ],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 55764,
+   "nanite": false
+  },
+  {
+   "name": "SM_Madrid_Caballo",
+   "triangles": 4612,
+   "vertices": 3001,
+   "min": [
+    -0.26460000872612,
+    0.16499999165534973,
+    -0.8549711108207703
+   ],
+   "max": [
+    0.26460000872612,
+    1.6100000143051147,
+    0.875
+   ],
+   "materials": [
+    "M_fff3dc_2a7f4",
+    "M_red",
+    "M_24346b_01dbf",
+    "M_mdOro"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 155968,
+   "nanite": true
+  },
+  {
+   "name": "SM_Madrid_Nota",
+   "triangles": 276,
+   "vertices": 211,
+   "min": [
+    -0.24000000953674316,
+    -0.17000000178813934,
+    -0.09749279171228409
+   ],
+   "max": [
+    0.4834713339805603,
+    0.8682817220687866,
+    0.09749279171228409
+   ],
+   "materials": [
+    "M_mdNota"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 11420,
    "nanite": false
   }
  ]

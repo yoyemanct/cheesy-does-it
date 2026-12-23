@@ -459,6 +459,8 @@ void ARCGameMode::DuelTick(double RealDt)
 		Frame.bPaused = Mode == ERCMode::Pause;
 		Frame.bCharging = Duel->AnyoneCharging();
 		Frame.Charge = Duel->TopCharge();
+		Frame.Place = TEXT("madrid");
+		if (Mode == ERCMode::Play && Duel->Rules()) Frame.Time = Duel->Rules()->T;
 		Audio->Update(Frame, static_cast<float>(RealDt));
 	}
 }
@@ -802,6 +804,8 @@ void ARCGameMode::UpdateAudio(double RealDt)
 	if (Mode == ERCMode::Play && Sim->bGround) Frame.Speed = static_cast<float>(FMath::Abs(Sim->V));
 	Frame.bCharging = (Mode == ERCMode::Play || Frame.bPaused) && Sim->bCharging;
 	Frame.Charge = static_cast<float>(Sim->Charge);
+	if (Mode != ERCMode::Menu) Frame.Place = RCNames::LevelId(Save->LevelIndex);
+	if (Mode == ERCMode::Play) Frame.Time = Sim->T;
 	Audio->Update(Frame, static_cast<float>(RealDt));
 }
 
@@ -1144,6 +1148,7 @@ void ARCGameMode::UiTest(double RealDt)
 			}
 		}
 		else if (Sim) Text += FString::Printf(TEXT(" t=%.2f z=%.2f"), Sim->Time, Sim->Z);
+		if (const URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Text += TEXT(" | ") + Audio->MusicReport();
 		UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] %s"), *Text);
 		TellTest(CaptureDir, Text);
 	}

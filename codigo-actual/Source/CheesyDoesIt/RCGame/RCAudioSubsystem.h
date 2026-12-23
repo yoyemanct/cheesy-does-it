@@ -9,7 +9,7 @@ class UAudioComponent;
 class USoundBase;
 
 UENUM(BlueprintType)
-enum class ERCSound : uint8 { Charge, Jump, Land, Bump, Fall, Thud, Void, Bit, Check, Goal, Ready, Mouse, Button };
+enum class ERCSound : uint8 { Charge, Jump, Land, Bump, Fall, Thud, Void, Bit, Check, Goal, Ready, Mouse, Button, Strum, Tambourine };
 
 // Lo que el sonido continuo necesita saber en cada cuadro
 struct FRCAudioFrame
@@ -19,6 +19,8 @@ struct FRCAudioFrame
 	float Charge = 0.f;
 	bool bCharging = false;
 	bool bPaused = false;
+	const TCHAR* Place = nullptr; // lugar donde se juega; nullptr = menú
+	double Time = -1;             // reloj de la simulación, que manda sobre la música del lugar; -1 = detenido
 };
 
 // Punto único del sonido. Los assets de /Game/Audio los crea Content/Python/import_audio.py; niveles en docs/sonido.md.
@@ -34,16 +36,28 @@ public:
 	// Carga los sonidos y arranca la música y la rueda; las llamadas siguientes no hacen nada
 	void Start();
 	void SetVolumes(float InMaster, float InMusic, float InSfx);
-	// Strength: velocidad del golpe en m/s, o carga del salto de 0 a 1
+	// Strength: velocidad del golpe en m/s, carga del salto de 0 a 1, o número de jugador en Strum
 	void Play(ERCSound Sound, float Strength = 1.f);
 	void Update(const FRCAudioFrame& Frame, float RealDt);
+#if RC_PRUEBAS
+	FString MusicReport() const; // qué suena y cuánto se ha separado de la simulación
+#endif
 
 private:
 	USoundBase* Find(const FString& AssetName);
+	// Música propia del lugar si existe; si no, S_Musica
+	void SetMusic(const TCHAR* InPlace, double Time);
+	void PlayMusicAt(double Time);
+	void SyncMusic(double Time);
 	UAudioComponent* Spawn(const FString& AssetName, float Volume, bool bAutoDestroy);
 
 	UPROPERTY() TMap<FString, TObjectPtr<USoundBase>> Cache;
 	UPROPERTY() TObjectPtr<UAudioComponent> Music;
+	FString MusicName, Place;
+	double MusicHeard = -1, MusicHeardAt = 0, MusicSoughtAt = 0; // última posición avisada por el motor y cuándo
+	double Drift = 0, MaxDrift = 0;                              // segundos de adelanto de la música, suavizados
+	int32 MusicSeeks = 0;
+	bool bMusicFree = true; // la simulación estuvo detenida: hay que volver a buscar la posición
 	UPROPERTY() TObjectPtr<UAudioComponent> Roll;
 	UPROPERTY() TObjectPtr<UAudioComponent> Charge;
 	FRandomStream Random; // propio, para no alterar el azar de las partículas

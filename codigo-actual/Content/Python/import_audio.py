@@ -14,7 +14,6 @@ import wave
 import unreal
 
 DEST, TAG = "/Game/Audio", "RC_SourceHash"
-LOOPS = ("S_Rodar", "S_Musica")  # en bucle, y siguen corriendo con volumen 0
 SRC = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), "SourceAssets", "Audio")
 TMP = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "RCImport", "Audio")
 EAL = unreal.EditorAssetLibrary
@@ -38,13 +37,18 @@ def as_stereo(path, name):
     return out
 
 
+def is_loop(name):
+    """En bucle, y siguen corriendo con volumen 0."""
+    return name == "S_Rodar" or name.startswith("S_Musica")
+
+
 def settings(name):
-    loop = name in LOOPS
+    loop = is_loop(name)
     return {
         "looping": loop,
         "virtualization_mode": unreal.VirtualizationMode.PLAY_WHEN_SILENT if loop else unreal.VirtualizationMode.DISABLED,
         # los efectos, enteros en memoria: el primer salto no puede llegar tarde
-        "loading_behavior": unreal.SoundWaveLoadingBehavior.RETAIN_ON_LOAD if name == "S_Musica" else unreal.SoundWaveLoadingBehavior.FORCE_INLINE,
+        "loading_behavior": unreal.SoundWaveLoadingBehavior.RETAIN_ON_LOAD if name.startswith("S_Musica") else unreal.SoundWaveLoadingBehavior.FORCE_INLINE,
     }
 
 
@@ -79,7 +83,7 @@ def main():
             seconds = w.getnframes() / w.getframerate()
         got = wav.get_editor_property("duration")
         # en bucle, Unreal puede dar la duración como infinita
-        if wav.get_editor_property("num_channels") != 2 or (name not in LOOPS and abs(got - seconds) > 0.01):
+        if wav.get_editor_property("num_channels") != 2 or (not is_loop(name) and abs(got - seconds) > 0.01):
             errors.append("%s: dura %.3f s y debía durar %.3f, o no quedó en estéreo" % (name, got, seconds))
         for k, v in settings(name).items():
             if wav.get_editor_property(k) != v:

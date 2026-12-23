@@ -1,0 +1,69 @@
+diff --git a/RCGame/RCGameMode.cpp b/RCGame/RCGameMode.cpp
+index 3fdb5aa..7a00e8f 100644
+--- a/RCGame/RCGameMode.cpp
++++ b/RCGame/RCGameMode.cpp
+@@ -7,6 +7,7 @@
+ #include "Framework/Application/SlateApplication.h"
+ #include "Engine/GameInstance.h"
+ #include "Engine/LocalPlayer.h"
++#include "GameFramework/GameUserSettings.h"
+ #include "GameFramework/PlayerController.h"
+ #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+ #include "Kismet/GameplayStatics.h"
+@@ -258,6 +259,7 @@ bool ARCGameMode::Prepare()
+ 		ChangeVolume(2, -2);
+ 	}
+ #endif
++	TuneGraphics();
+ 	LoadLevel();
+ 	BuildRig();
+ 	NewRun();
+@@ -303,6 +305,24 @@ void ARCGameMode::OnAppActive(bool bActive)
+ }
+ 
+ // ---------- partida ----------
++// La primera vez que se abre: Unreal mide el PC (cerca de un segundo) y se parte en la calidad que aguanta. Después manda lo que se elija en Opciones
++void ARCGameMode::TuneGraphics()
++{
++	UGameUserSettings* User = GEngine ? GEngine->GetGameUserSettings() : nullptr;
++	if (GIsEditor || !User || Save->bTuned) return;
++#if RC_PRUEBAS
++	if (bUnattended && !FParse::Param(FCommandLine::Get(), TEXT("RCMedirPC"))) return; // las pruebas fijan su calidad
++#endif
++	User->RunHardwareBenchmark();
++	// un solo nivel para todo, como en Opciones: el del apartado más justo de los que dependen de la tarjeta gráfica
++	const int32 Level = FMath::Clamp(FMath::Min3(User->GetShadowQuality(), User->GetGlobalIlluminationQuality(), User->GetPostProcessingQuality()), 0, 3);
++	User->SetOverallScalabilityLevel(Level);
++	User->ApplySettings(false);
++	Save->bTuned = true;
++	SaveNow();
++	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Imagen] calidad inicial %d (procesador %.0f, tarjeta %.0f)"), Level, User->GetLastCPUBenchmarkResult(), User->GetLastGPUBenchmarkResult());
++}
++
+ void ARCGameMode::LoadLevel()
+ {
+ 	Sim.Reset(); // apunta al mundo del nivel que se va a borrar
+diff --git a/RCGame/RCGameMode.h b/RCGame/RCGameMode.h
+index 01bd931..1144b09 100644
+--- a/RCGame/RCGameMode.h
++++ b/RCGame/RCGameMode.h
+@@ -123,6 +123,7 @@ private:
+ 	void HandleEvents();
+ 	void MouseSounds(double RealDt);
+ 	void UpdateAudio(double RealDt);
++	void TuneGraphics();
+ 	void DuelTick(double RealDt);
+ 	void RaceTick(double RealDt);
+ 	void BeginRace(); // también la revancha: repite lugar y reparto
+diff --git a/RCGame/RCSaveGame.h b/RCGame/RCSaveGame.h
+index d37e20f..59ea3e7 100644
+--- a/RCGame/RCSaveGame.h
++++ b/RCGame/RCSaveGame.h
+@@ -25,6 +25,7 @@ public:
+ 	UPROPERTY() TMap<FString, int32> LevelBits;
+ 	UPROPERTY() int32 MeterMode = 0; // medidor de equilibrio: 0 automático, 1 siempre, 2 nunca
+ 	UPROPERTY() bool bShake = true;
++	UPROPERTY() bool bTuned = false; // ya se eligió la calidad de imagen según este PC
+ 	UPROPERTY() bool bHints = true;
+ 	UPROPERTY() FString Language; // código de la tabla de textos; vacío = el del sistema
+ };

@@ -8,9 +8,11 @@
 #include "RCGameMode.generated.h"
 
 class ARCBurst;
+class ARCDuelActor;
 class ARCEnvironment;
 class ARCLevelActor;
 class ARCPawn;
+class FRCDuelInput;
 class SRCRoot;
 class URCSaveGame;
 
@@ -48,6 +50,7 @@ public:
 
 	// --- acciones ---
 	void StartRun();
+	void StartDuel(int32 Players); // partida de 2 a 4 en la Plaza Mayor
 	void Restart();
 	void Retry();
 	void PauseRun();
@@ -77,6 +80,13 @@ public:
 	float FadeOpacity() const { return Fade; }
 	// Centro del anillo de carga como fracción de la pantalla; falso si no toca dibujarlo
 	bool ChargeRing(FVector2D& OutFraction, float& OutCharge) const;
+	const ARCDuelActor* GetDuel() const { return Duel; } // nulo si se juega solo
+	// Dónde va el número de un jugador, como fracción de la pantalla
+	bool DuelTag(int32 Player, FVector2D& OutFraction) const;
+
+	// --- lo que usa la partida ---
+	void Notify(ERCSound Event, double Strength, const FVector& Location);
+	void Say(const FText& Text, double Seconds);
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -91,8 +101,8 @@ private:
 	void HandleEvents();
 	void MouseSounds(double RealDt);
 	void UpdateAudio(double RealDt);
-	void Notify(ERCSound Event, double Strength, const FVector& Location);
-	void Say(const FText& Text, double Seconds);
+	void DuelTick(double RealDt);
+	void DuelStartButton();
 	void Finish();
 	void UpdateLost(double Dt);
 	void SaveNow();
@@ -105,11 +115,13 @@ private:
 	UPROPERTY() TObjectPtr<ARCBurst> Burst;
 	UPROPERTY() TObjectPtr<ARCPawn> Pawn;
 	UPROPERTY() TObjectPtr<URCSaveGame> Save;
+	UPROPERTY() TObjectPtr<ARCDuelActor> Duel;
 	// Referencias duras para que el empaquetado incluya las formas básicas del motor
 	UPROPERTY() TArray<TObjectPtr<UObject>> CookReferences;
 
 	TUniquePtr<rc::Sim> Sim;
 	TSharedPtr<SRCRoot> Interface;
+	TSharedPtr<FRCDuelInput> DuelInput;
 	FDelegateHandle AppActiveHandle;
 	ERCMode Mode = ERCMode::Menu;
 	bool bReady = false;
@@ -156,6 +168,14 @@ private:
 	double SweepTime = 0;
 	bool bSweepShot = false;
 	// Prueba de la pausa: -RCPauseAt=T pausa 2 s, sigue pulsando el botón y reintenta
+	// Partidas solas: -RCDuel=2..4 [-RCDuelGames=3] [-RCSpeed=1] [-RCDuelShots=5/12] ; -RCDuelKeys prueba teclado, mandos simulados, pausa y revancha
+	void DuelTest(double RealDt);
+	void DuelKeys(double RealDt);
+	int32 DuelPlayers = 0, DuelGames = 1, DuelPlayed = 0, DuelStage = -1;
+	double DuelTime = 0, DuelSettle = 0, DuelAfter = 0;
+	rc::Respawn DuelFrom[4]; // solo para comparar posiciones
+	TArray<double> DuelShots;
+	TArray<FString> DuelLights; // -RCDuelLights=archivo: una variante de luz por foto
 	void PauseTest(double RealDt);
 	double PauseAt = -1, PauseTime = 0;
 	int32 PauseStep = 0;

@@ -21,6 +21,7 @@ public:
 	void FocusFirst(ERCMode Mode);
 	// Parte del ancho de pantalla que tapa el menú
 	double MenuFraction() const;
+	bool InSettings() const { return bSettings; }
 
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
@@ -33,6 +34,9 @@ private:
 	struct FGraphics { int32 Resolution = 0, Window = 0, Quality = 3; bool bVSync = true; };
 
 	TSharedRef<SWidget> BuildHud();
+	TSharedRef<SWidget> BuildMessage();
+	TSharedRef<SWidget> BuildDuelHud(); // marcador de la partida entre amigos
+	TSharedRef<SWidget> BuildDuelEnd();
 	TSharedRef<SWidget> BuildMenu();
 	TSharedRef<SWidget> BuildPause();
 	TSharedRef<SWidget> BuildEnd();
@@ -48,6 +52,7 @@ private:
 	TSharedRef<SWidget> StatRow(const FText& Label, TFunction<FText()> Current);
 
 	bool InMode(ERCMode Mode) const;
+	bool InDuel() const;
 	void OpenSettings();
 	void CloseSettings();
 	void ReadGraphics();
@@ -55,7 +60,7 @@ private:
 	float UiScale() const;
 
 	TWeakObjectPtr<ARCGameMode> Game;
-	TSharedPtr<SButton> PlayButton, ResumeButton, NextButton, SettingsButton;
+	TSharedPtr<SButton> PlayButton, ResumeButton, NextButton, RematchButton, SettingsButton;
 	TWeakPtr<SButton> PendingFocus;
 	int32 PendingFrames = 0;
 	bool bSettings = false;

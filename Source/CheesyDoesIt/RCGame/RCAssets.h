@@ -9,7 +9,7 @@ class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class USceneComponent;
 
-enum class ERCBasic : uint8 { Cube, Sphere, Cylinder };
+enum class ERCBasic : uint8 { Cube, Sphere, Cylinder, Plane };
 
 struct FRCFallback
 {

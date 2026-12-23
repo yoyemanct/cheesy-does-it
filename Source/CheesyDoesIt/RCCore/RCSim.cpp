@@ -418,7 +418,7 @@ namespace rc
 			if (bDone) Fwd *= std::exp(-5 * Dt);
 			if (!bPlay) Fwd -= Fwd * 3.2 * Dt;
 			Lat *= std::exp(-(bPlay ? 10 : 4) * Dt);
-			const double YR = Steer * Lerp(1.75, 1.28, Clamp(std::fabs(Fwd) / K.V, 0, 1)) + (bPlay ? Phi * 0.42 * Clamp(Fwd / 3, -1, 1) : 0);
+			const double YR = Steer * W->TurnScale * Lerp(1.75, 1.28, Clamp(std::fabs(Fwd) / K.V, 0, 1)) + (bPlay ? Phi * 0.42 * Clamp(Fwd / 3, -1, 1) : 0);
 			YawR = Damp(YawR, YR, 9, Dt);
 		}
 		else
@@ -428,7 +428,7 @@ namespace rc
 			VY -= Gravity * Dt;
 			YawR = Damp(YawR, Steer * 0.55, 4, Dt);
 			Lat += Steer * 3.2 * Dt;
-			if (In.bGo) Fwd += 1.1 * Dt;
+			if (In.bGo) Fwd += W->AirPush * Dt;
 			if (In.bBrake) Fwd -= 3 * Dt;
 		}
 

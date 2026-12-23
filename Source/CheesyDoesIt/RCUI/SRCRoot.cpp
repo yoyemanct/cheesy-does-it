@@ -5,6 +5,7 @@
 #include "GameFramework/GameUserSettings.h"
 #include "InputCoreTypes.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "RCGame/RCDuelActor.h"
 #include "RCGame/RCGameMode.h"
 #include "RCGame/RCSaveGame.h"
 #include "RCUI/RCStyle.h"
@@ -33,6 +34,8 @@ static TAttribute<FText> RCDynamic(TFunction<FText()> Source)
 
 // ---------- piezas ----------
 bool SRCRoot::InMode(ERCMode Mode) const { return Game.IsValid() && Game->GetMode() == Mode; }
+
+bool SRCRoot::InDuel() const { return Game.IsValid() && Game->GetDuel(); }
 
 float SRCRoot::UiScale() const
 {
@@ -192,7 +195,11 @@ void SRCRoot::Construct(const FArguments& InArgs)
 			SNew(SOverlay)
 			+ SOverlay::Slot()
 			[
-				SNew(SBox).Visibility_Lambda([this, ShowIf]() { return ShowIf(!InMode(ERCMode::Menu)); })[BuildHud()]
+				SNew(SBox).Visibility_Lambda([this, ShowIf]() { return ShowIf(!InMode(ERCMode::Menu) && !InDuel()); })[BuildHud()]
+			]
+			+ SOverlay::Slot()
+			[
+				SNew(SBox).Visibility_Lambda([this, ShowIf]() { return ShowIf(!InMode(ERCMode::Menu) && InDuel()); })[BuildDuelHud()]
 			]
 			+ SOverlay::Slot()
 			[
@@ -211,7 +218,11 @@ void SRCRoot::Construct(const FArguments& InArgs)
 			]
 			+ SOverlay::Slot()
 			[
-				SNew(SBox).Visibility_Lambda([this, ShowIf]() { return ShowIf(InMode(ERCMode::End)); })[BuildEnd()]
+				SNew(SBox).Visibility_Lambda([this, ShowIf]() { return ShowIf(InMode(ERCMode::End) && !InDuel()); })[BuildEnd()]
+			]
+			+ SOverlay::Slot()
+			[
+				SNew(SBox).Visibility_Lambda([this, ShowIf]() { return ShowIf(InMode(ERCMode::End) && InDuel()); })[BuildDuelEnd()]
 			]
 			+ SOverlay::Slot()
 			[
@@ -285,16 +296,7 @@ TSharedRef<SWidget> SRCRoot::BuildHud()
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 230, 0, 0)
 		[
-			// la transparencia va en el borde para que afecte también al contorno de las letras
-			SNew(SBorder)
-			.BorderImage(FStyleDefaults::GetNoBrush())
-			.ColorAndOpacity_Lambda([this]() { return FLinearColor(1.f, 1.f, 1.f, Game.IsValid() ? Game->MessageOpacity() : 0.f); })
-			[
-				SNew(STextBlock)
-				.Text(RCDynamic([this]() { return Game.IsValid() ? Game->Message() : FText::GetEmpty(); }))
-				.Font(FRCStyle::OutlinedFont(44))
-				.ColorAndOpacity(FSlateColor(FLinearColor::White))
-			]
+			BuildMessage()
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(20)
 		[
@@ -315,6 +317,142 @@ TSharedRef<SWidget> SRCRoot::BuildHud()
 					+ SHorizontalBox::Slot().AutoWidth()[Hint(NSLOCTEXT("CheesyDoesIt", "KeyRetry", "F"), NSLOCTEXT("CheesyDoesIt", "HintRetry", "Reintentar"))])
 			]
 		];
+}
+
+TSharedRef<SWidget> SRCRoot::BuildMessage()
+{
+	// la transparencia va en el borde para que afecte también al contorno de las letras
+	return SNew(SBorder)
+		.BorderImage(FStyleDefaults::GetNoBrush())
+		.ColorAndOpacity_Lambda([this]() { return FLinearColor(1.f, 1.f, 1.f, Game.IsValid() ? Game->MessageOpacity() : 0.f); })
+		[
+			SNew(STextBlock)
+			.Text(RCDynamic([this]() { return Game.IsValid() ? Game->Message() : FText::GetEmpty(); }))
+			.Font(FRCStyle::OutlinedFont(44))
+			.ColorAndOpacity(FSlateColor(FLinearColor::White))
+		];
+}
+
+TSharedRef<SWidget> SRCRoot::BuildDuelHud()
+{
+	const FRCStyle& Style = FRCStyle::Get();
+	TArray<FLinearColor> Colors;
+	const TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+	for (int32 Player = 0; Player < ARCDuelActor::MaxPlayers; ++Player)
+	{
+		const FLinearColor Color = ARCDuelActor::PlayerColor(Player);
+		Colors.Add(Color);
+		const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SBox).WidthOverride(38).HeightOverride(38)
+				[
+					SNew(SBorder).BorderImage(&Style.Dot).BorderBackgroundColor(FSlateColor(Color)).Padding(0).HAlign(HAlign_Center).VAlign(VAlign_Center)
+					[
+						RCLabel(FText::AsNumber(Player + 1), 17, Style.Deep, true)
+					]
+				]
+			];
+		for (int32 Point = 0; Point < 5; ++Point)
+		{
+			Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(Point ? 7 : 14, 0, 0, 0)
+			[
+				SNew(SBox).WidthOverride(17).HeightOverride(17)
+				[
+					SNew(SBorder).BorderImage(&Style.Dot).BorderBackgroundColor_Lambda([this, Player, Point, Color]()
+					{
+						const bool bWon = InDuel() && Player < Game->GetDuel()->Count() && Game->GetDuel()->Points(Player) > Point;
+						return FSlateColor(bWon ? Color : FLinearColor(1.f, 1.f, 1.f, 0.16f));
+					})
+				]
+			];
+		}
+		// a la derecha, "x2" si su próximo punto vale doble; si no, si lo lleva la máquina
+		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0, 0, 0)
+		[
+			SNew(SBox).WidthOverride(44).HAlign(HAlign_Center)
+			[
+				SNew(STextBlock).Font(FRCStyle::Font(15, true))
+				.Text_Lambda([this, Player]()
+				{
+					if (!InDuel() || Player >= Game->GetDuel()->Count()) return FText::GetEmpty();
+					return Game->GetDuel()->IsDouble(Player) ? FText::FromString(TEXT("x2")) : Game->GetDuel()->IsBot(Player) ? FText::FromString(TEXT("CPU")) : FText::GetEmpty();
+				})
+				.ColorAndOpacity_Lambda([this, Player]()
+				{
+					const bool bDouble = InDuel() && Player < Game->GetDuel()->Count() && Game->GetDuel()->IsDouble(Player);
+					return FSlateColor(bDouble ? FRCStyle::Get().Cheese : FRCStyle::Get().Cream.CopyWithNewOpacity(0.6f));
+				})
+			]
+		];
+		Row->AddSlot().AutoWidth().Padding(9, 0)
+		[
+			SNew(SBox).Visibility_Lambda([this, Player]() { return InDuel() && Player < Game->GetDuel()->Count() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			[
+				SNew(SBorder).BorderImage(&Style.Dot).BorderBackgroundColor(FSlateColor(FLinearColor::Transparent)).Padding(0)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[SNew(SBorder).BorderImage(&Style.Pill).Padding(FMargin(14, 10))[Line]]
+					+ SVerticalBox::Slot().AutoHeight().Padding(10, 0)[SNew(SBox).HeightOverride(5)[SNew(SBorder).BorderImage(&Style.White).BorderBackgroundColor(FSlateColor(Color))]]
+				]
+			]
+		];
+	}
+	const auto Help = [&Style](const FText& Who, const FText& Keys)
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[RCLabel(Who, 13, Style.Cheese)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 22, 0)[RCLabel(Keys, 13, Style.Cream)];
+	};
+	return SNew(SOverlay)
+		+ SOverlay::Slot()
+		[
+			SNew(SRCPlayerTags).Colors(Colors).Position(TFunction<bool(int32, FVector2D&)>([this](int32 Player, FVector2D& At) { return Game.IsValid() && Game->DuelTag(Player, At); }))
+		]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 20)[Row]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 190, 0, 0)[BuildMessage()]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(20)
+		[
+			SNew(SBox).Visibility_Lambda([this]() { return InDuel() && (InMode(ERCMode::Pause) || (Game->GetDuel()->Rules() && Game->GetDuel()->Rules()->T < 9)) ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			[
+				SNew(SBorder).BorderImage(&Style.Pill).Padding(FMargin(16, 10))
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth()[Help(NSLOCTEXT("CheesyDoesIt", "DuelOne", "Jugador 1"), NSLOCTEXT("CheesyDoesIt", "DuelOneKeys", "WASD y Espacio"))]
+					+ SHorizontalBox::Slot().AutoWidth()[Help(NSLOCTEXT("CheesyDoesIt", "DuelTwoName", "Jugador 2"), NSLOCTEXT("CheesyDoesIt", "DuelTwoKeys", "Flechas y Enter"))]
+					+ SHorizontalBox::Slot().AutoWidth()[Help(NSLOCTEXT("CheesyDoesIt", "DuelPads", "Mandos"), NSLOCTEXT("CheesyDoesIt", "DuelPadKeys", "Palanca y A"))]
+					+ SHorizontalBox::Slot().AutoWidth()[RCLabel(NSLOCTEXT("CheesyDoesIt", "DuelGoal", "Salta por un arco encendido. Gana quien llegue a 5."), 13, Style.Cream)]
+				]
+			]
+		];
+}
+
+TSharedRef<SWidget> SRCRoot::BuildDuelEnd()
+{
+	const FRCStyle& Style = FRCStyle::Get();
+	const TSharedRef<SVerticalBox> Lines = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 14)
+		[
+			RCLabel(RCDynamic([this]()
+			{
+				const rc::Duel* Rules = InDuel() ? Game->GetDuel()->Rules() : nullptr;
+				return FText::Format(NSLOCTEXT("CheesyDoesIt", "DuelWinner", "¡Gana el jugador {0}!"), Rules ? Rules->Winner + 1 : 0);
+			}), 36, Style.Cheese, true)
+		];
+	for (int32 Player = 0; Player < ARCDuelActor::MaxPlayers; ++Player)
+	{
+		Lines->AddSlot().AutoHeight().Padding(0, 4)
+		[
+			SNew(SBox).Visibility_Lambda([this, Player]() { return InDuel() && Player < Game->GetDuel()->Count() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			[
+				StatRow(FText::Format(NSLOCTEXT("CheesyDoesIt", "DuelPlayer", "Jugador {0}"), Player + 1),
+					[this, Player]() { return FText::AsNumber(InDuel() && Player < Game->GetDuel()->Count() ? Game->GetDuel()->Points(Player) : 0); })
+			]
+		];
+	}
+	Lines->AddSlot().AutoHeight().Padding(0, 16, 0, 10)[Button(NSLOCTEXT("CheesyDoesIt", "Rematch", "Revancha"), [this]() { if (Game.IsValid()) Game->StartRun(); }, EKind::Main, &RematchButton)];
+	Lines->AddSlot().AutoHeight()[Button(NSLOCTEXT("CheesyDoesIt", "Menu", "Menú"), [this]() { if (Game.IsValid()) Game->ToMenu(); })];
+	return Dialog(Lines);
 }
 
 TSharedRef<SWidget> SRCRoot::BuildMenu()
@@ -353,7 +491,13 @@ TSharedRef<SWidget> SRCRoot::BuildMenu()
 			[this, bEasy]() { if (Game.IsValid()) Game->ChooseEasy(bEasy); }));
 	}
 
-	const FMargin Gap(0, 9);
+	TArray<TSharedRef<SWidget>> Friends;
+	for (int32 Players = 2; Players <= ARCDuelActor::MaxPlayers; ++Players)
+	{
+		Friends.Add(Button(FText::Format(NSLOCTEXT("CheesyDoesIt", "PlayersCount", "{0} jugadores"), Players), [this, Players]() { if (Game.IsValid()) Game->StartDuel(Players); }));
+	}
+
+	const FMargin Gap(0, 7);
 	return SNew(SBorder)
 		.BorderImage(&Style.WaxPanel)
 		.VAlign(VAlign_Center)
@@ -367,6 +511,7 @@ TSharedRef<SWidget> SRCRoot::BuildMenu()
 			+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[Section(NSLOCTEXT("CheesyDoesIt", "Mouse", "Ratón"), Grid(Mice, 3))]
 			+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[Section(NSLOCTEXT("CheesyDoesIt", "Balance", "Equilibrio"), Grid(Modes, 2))]
 			+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[Button(NSLOCTEXT("CheesyDoesIt", "Play", "Jugar"), [this]() { if (Game.IsValid()) Game->StartRun(); }, EKind::Main, &PlayButton)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[Section(NSLOCTEXT("CheesyDoesIt", "Friends", "Con amigos, en la misma pantalla"), Grid(Friends, 3))]
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				Grid({Button(NSLOCTEXT("CheesyDoesIt", "Settings", "Ajustes"), [this]() { OpenSettings(); }),
@@ -529,7 +674,7 @@ void SRCRoot::CloseSettings()
 void SRCRoot::FocusFirst(ERCMode Mode)
 {
 	bSettings = false;
-	PendingFocus = Mode == ERCMode::Menu ? PlayButton : Mode == ERCMode::Pause ? ResumeButton : NextButton;
+	PendingFocus = Mode == ERCMode::Menu ? PlayButton : Mode == ERCMode::Pause ? ResumeButton : InDuel() ? RematchButton : NextButton;
 	PendingFrames = 2; // la pantalla nueva tiene que haberse dibujado antes de poder recibir el foco
 }
 
@@ -538,7 +683,12 @@ void SRCRoot::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 	if (PendingFrames > 0 && --PendingFrames == 0 && !InMode(ERCMode::Play))
 	{
-		if (const TSharedPtr<SButton> Target = PendingFocus.Pin()) FSlateApplication::Get().SetKeyboardFocus(Target, EFocusCause::SetDirectly);
+		if (const TSharedPtr<SButton> Target = PendingFocus.Pin()) 
+		{
+			// en la partida, los menús los puede manejar cualquier mando
+			if (InDuel()) FSlateApplication::Get().SetAllUserFocus(Target, EFocusCause::SetDirectly);
+			else FSlateApplication::Get().SetKeyboardFocus(Target, EFocusCause::SetDirectly);
+		}
 	}
 }
 

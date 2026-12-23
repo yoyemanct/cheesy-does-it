@@ -158,6 +158,27 @@ void ARCEnvironment::ApplyParis()
 	S.ColorSaturation = FVector4(1.05, 1.05, 1.05, 1.0);
 }
 
+// Mañana en la plaza. La cámara no se mueve y apenas ve el cielo: sin nubes volumétricas y con la exposición fija.
+void ARCEnvironment::ApplyMadrid()
+{
+	const FVector ToSun = RCConv::Position(-0.372, 0.785, 0.496).GetSafeNormal();
+	Sun->SetWorldRotation((-ToSun).Rotation());
+	Sun->SetIntensity(RCLight::Get(TEXT("sol"), 3.f));
+	Sun->SetLightColor(FLinearColor(1.f, RCLight::Get(TEXT("solv"), 0.9f), RCLight::Get(TEXT("sola"), 0.75f)));
+	SkyLight->SetIntensity(RCLight::Get(TEXT("relleno"), 15.f));
+	SkyLight->SetLightColor(FLinearColor(RCLight::Get(TEXT("rr"), 1.f), RCLight::Get(TEXT("rg"), 1.f), RCLight::Get(TEXT("rb"), 1.f)));
+	SkyLight->bLowerHemisphereIsBlack = false;
+	SkyLight->SetLowerHemisphereColor(FLinearColor(1.f, 0.9f, 0.8f) * RCLight::Get(TEXT("abajo"), 0.3f));
+	SkyLight->MarkRenderStateDirty();
+	Atmosphere->SetSkyLuminanceFactor(FLinearColor(1.f, 1.f, 1.f));
+	Atmosphere->SetMultiScatteringFactor(1.f);
+	Fog->SetFogDensity(0.f);
+	FPostProcessSettings& S = Post->Settings;
+	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
+	S.AutoExposureBias = RCLight::Get(TEXT("expo"), 0.f);
+	S.ColorSaturation = FVector4(1.05, 1.05, 1.05, 1.0);
+}
+
 void ARCEnvironment::Apply(ERCAmbience Ambience)
 {
 	SkyLight->SetLightColor(FLinearColor::White);
@@ -168,11 +189,16 @@ void ARCEnvironment::Apply(ERCAmbience Ambience)
 	Atmosphere->SetVisibility(!bParis);
 	Clouds->SetVisibility(Ambience == ERCAmbience::Clouds);
 	FPostProcessSettings& Exposure = Post->Settings;
-	Exposure.bOverride_AutoExposureMinBrightness = Exposure.bOverride_AutoExposureMaxBrightness = bParis;
+	Exposure.bOverride_AutoExposureMinBrightness = Exposure.bOverride_AutoExposureMaxBrightness = bParis || Ambience == ERCAmbience::Madrid;
 	Exposure.bOverride_AutoExposureBias = Exposure.bOverride_ColorSaturation = true;
 	if (bParis)
 	{
 		ApplyParis();
+		return;
+	}
+	if (Ambience == ERCAmbience::Madrid)
+	{
+		ApplyMadrid();
 		return;
 	}
 

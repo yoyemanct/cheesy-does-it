@@ -35,3 +35,11 @@ Problema: Unreal bajaba los sonidos mono 6 dB más que la música. Opciones: mul
 - Caída al faldón: vuelve sola a los 0,77 s y cuenta una caída. Se detecta por la pieza tocada (`lost`), no por la altura.
 - Ruta completa a 1920x1080: 87,7 fps de media y 63,9 en el 1 % peor. Cuadros lentos solo en el primer segundo tras cargar.
 - Paquete: `Tests/empaquetar.ps1` y `Tests/probar_paquete.ps1` (lo abre, pulsa el menú y fotografía).
+## Partida de 2 a 4 en una pantalla (22-12-2026)
+- Controles: se leen antes que la interfaz con un `IInputProcessor` (RCDuelInput). Frente a crear jugadores locales de Unreal, evita la pantalla dividida, el reparto de mandos del motor y que dos personas compartan un teclado a medias.
+- Lugares: teclado para el 1 (WASD y Espacio) y el 2 (flechas y Enter); los mandos ocupan los últimos lugares. Cada lugar lo juega el simulado hasta que alguien toca sus controles; el marcador lo avisa con "CPU".
+- Escape y P se leen ahí mismo: por Enhanced Input no pausaron en la prueba sin imagen.
+- Luz de la plaza: 6 variantes en un arranque (`-RCDuelLights`), medidas en 10 puntos contra referencia_madrid.jpg. Ganó sol 3 y relleno 15. Sin nubes volumétricas: la cámara no ve el cielo.
+- El ratón cacao usa las mallas del blanco con otros colores.
+- 600 partidas de simulados fuera del motor (`Tests/partidas.ps1`): todas terminan; con cuatro, 53 s de mediana y 142 s la más larga.
+- 1920x1080 con cuatro jugadores: 94 fps de media y 68,6 en el 1 % peor.

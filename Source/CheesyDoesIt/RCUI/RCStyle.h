@@ -15,7 +15,7 @@ struct FRCStyle
 
 	FLinearColor Wax, Wax2, Deep, Cheese, Cream, Green, Red;
 	FSlateColorBrush White, WaxPanel;
-	FSlateRoundedBoxBrush Pill, Card, Focus;
+	FSlateRoundedBoxBrush Pill, Card, Focus, Dot; // Dot: blanco y redondo, se tiñe desde fuera
 	FButtonStyle Option, Main, Plain; // Plain es blanco: se tiñe desde fuera
 
 private:

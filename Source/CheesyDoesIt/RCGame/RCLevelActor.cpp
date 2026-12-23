@@ -1,6 +1,7 @@
 #include "RCGame/RCLevelActor.h"
 
 #include "Components/SceneComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Misc/FileHelper.h"
@@ -81,6 +82,10 @@ void ARCLevelActor::Clear()
 	SackPart = SackRope = nullptr;
 	Smoke = nullptr;
 	PulleyMover = -1;
+	bDuel = false;
+	Starts.clear();
+	Arches.clear();
+	ArchParts.Reset();
 	SimWorld = rc::World();
 	TArray<USceneComponent*> Old;
 	GetComponents(Old);
@@ -109,7 +114,7 @@ void ARCLevelActor::Load(const FString& LevelId)
 		SimWorld.Finish.R = 1.5;
 	}
 
-	const FString StaticMesh = LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : TEXT("SM_Nubes_Static");
+	const FString StaticMesh = LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : TEXT("SM_Nubes_Static");
 	if (SimWorld.Cols.size() > 1 && RCAssets::MeshExists(StaticMesh)) RCAssets::AddPart(this, Root, StaticMesh, FRCFallback());
 	else
 	{
@@ -136,6 +141,7 @@ void ARCLevelActor::Load(const FString& LevelId)
 		CupPart = RCAssets::AddPart(this, Root, TEXT("SM_Cup"), Shape);
 	}
 	if (LevelId == TEXT("paris")) DressParis();
+	if (bDuel) DressDuel();
 	UpdateVisuals(0);
 }
 
@@ -161,6 +167,9 @@ bool ARCLevelActor::ReadJson(const FString& LevelId)
 		SimWorld.Finish.Z = Num(Finish, TEXT("z"));
 		SimWorld.Finish.R = Num(Finish, TEXT("r"), 1.5);
 	}
+	bDuel = Str(Json, TEXT("mode")) == TEXT("duel");
+	for (const FObj& Item : List(Json, TEXT("starts"))) Starts.push_back(Spot(Item));
+	for (const FObj& Item : List(Json, TEXT("arches"))) Arches.push_back({Num(Item, TEXT("x")), Num(Item, TEXT("y")), Num(Item, TEXT("z")), Num(Item, TEXT("r"))});
 	for (const FObj& Item : List(Json, TEXT("checks"))) SimWorld.Checks.push_back(Spot(Item));
 	for (const FObj& Item : List(Json, TEXT("bits")))
 	{
@@ -276,6 +285,42 @@ bool ARCLevelActor::ReadJson(const FString& LevelId)
 		SpinnerParts.Add(Part);
 	}
 	return true;
+}
+
+void ARCLevelActor::DressDuel()
+{
+	FRCFallback Beam;
+	Beam.Shape = ERCBasic::Cylinder;
+	Beam.Size = RCConv::Size(1.96, 7, 1.96);
+	Beam.Offset = FVector(0, 0, 352); // 2 cm sobre la tarima, para que las caras no se pisen
+	Beam.bShadow = false;
+	Beam.Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RCBeam.M_RCBeam"));
+	for (const rc::Arch& Arch : Arches)
+	{
+		FArchPart Part;
+		const FVector At = RCConv::Position(Arch.X, Arch.Y, Arch.Z);
+		Part.Off = RCAssets::AddPart(this, Root, TEXT("SM_Madrid_ArcoOff"), FRCFallback());
+		Part.Off->SetRelativeLocation(At);
+		Part.Off->SetRelativeScale3D(FVector(0.82));
+		Part.On = RCAssets::AddPart(this, Root, TEXT("SM_Madrid_ArcoOn"), FRCFallback());
+		Part.On->SetRelativeLocation(At);
+		if (Beam.Material)
+		{
+			Part.Beam = RCAssets::AddBasic(this, Root, Beam);
+			Part.Beam->SetRelativeLocation(At);
+		}
+		ArchParts.Add(Part);
+		LightArch(ArchParts.Num() - 1, false);
+	}
+}
+
+void ARCLevelActor::LightArch(int32 Index, bool bOn)
+{
+	if (!ArchParts.IsValidIndex(Index)) return;
+	const FArchPart& Part = ArchParts[Index];
+	Part.Off->SetVisibility(!bOn, true);
+	Part.On->SetVisibility(bOn, true);
+	if (Part.Beam) Part.Beam->SetVisibility(bOn, true);
 }
 
 void ARCLevelActor::BuildFallbackGeometry()

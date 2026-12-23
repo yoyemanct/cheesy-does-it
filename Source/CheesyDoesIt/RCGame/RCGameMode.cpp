@@ -6,10 +6,13 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "RCGame/RCAssets.h"
 #include "RCGame/RCBurst.h"
+#include "RCGame/RCDuelActor.h"
+#include "RCGame/RCDuelInput.h"
 #include "RCGame/RCEnvironment.h"
 #include "RCGame/RCLevelActor.h"
 #include "RCGame/RCPawn.h"
@@ -109,8 +112,9 @@ ARCGameMode::ARCGameMode()
 	static ConstructorHelpers::FObjectFinder<UObject> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	static ConstructorHelpers::FObjectFinder<UObject> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	static ConstructorHelpers::FObjectFinder<UObject> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	static ConstructorHelpers::FObjectFinder<UObject> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
 	static ConstructorHelpers::FObjectFinder<UObject> Material(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	CookReferences = {Cube.Object, Sphere.Object, Cylinder.Object, Material.Object};
+	CookReferences = {Cube.Object, Sphere.Object, Cylinder.Object, Plane.Object, Material.Object};
 }
 
 bool ARCGameMode::Prepare()
@@ -161,6 +165,21 @@ bool ARCGameMode::Prepare()
 		FParse::Value(FCommandLine::Get(), TEXT("RCSpeed="), ScriptSpeed);
 		FParse::Value(FCommandLine::Get(), TEXT("RCPauseAt="), PauseAt);
 	}
+	if (FParse::Value(FCommandLine::Get(), TEXT("RCDuel="), DuelPlayers))
+	{
+		bUnattended = true;
+		FParse::Value(FCommandLine::Get(), TEXT("RCDuelGames="), DuelGames);
+		FParse::Value(FCommandLine::Get(), TEXT("RCSpeed="), ScriptSpeed);
+		if (!FParse::Value(FCommandLine::Get(), TEXT("RCCaptureDir="), CaptureDir)) CaptureDir = FPaths::ProjectSavedDir() / TEXT("Capturas");
+		FString Shots;
+		TArray<FString> Parts;
+		FParse::Value(FCommandLine::Get(), TEXT("RCDuelShots="), Shots);
+		Shots.ParseIntoArray(Parts, TEXT("/"));
+		for (const FString& Part : Parts) DuelShots.Add(FCString::Atod(*Part));
+		if (FParse::Param(FCommandLine::Get(), TEXT("RCDuelKeys"))) DuelStage = 0;
+		FString Lights;
+		if (FParse::Value(FCommandLine::Get(), TEXT("RCDuelLights="), Lights) && FFileHelper::LoadFileToStringArray(DuelLights, *Lights) && DuelLights.Num() > 0) RCLight::Set(DuelLights[0]);
+	}
 	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guardado] volumenes %.1f/%.1f/%.1f"), Save->MasterVolume, Save->MusicVolume, Save->SfxVolume);
 #endif
 
@@ -197,6 +216,9 @@ bool ARCGameMode::Prepare()
 	SAssignNew(Interface, SRCRoot).Game(this);
 	World->GetGameViewport()->AddViewportWidgetContent(Interface.ToSharedRef(), 10);
 	AppActiveHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &ARCGameMode::OnAppActive);
+	DuelInput = MakeShared<FRCDuelInput>();
+	DuelInput->OnStart = [this]() { DuelStartButton(); };
+	FSlateApplication::Get().RegisterInputPreProcessor(DuelInput);
 	bReady = true;
 	SetMode(ERCMode::Menu);
 	return true;
@@ -207,6 +229,12 @@ void ARCGameMode::EndPlay(const EEndPlayReason::Type Reason)
 	if (AppActiveHandle.IsValid() && FSlateApplication::IsInitialized())
 	{
 		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(AppActiveHandle);
+	}
+	if (DuelInput.IsValid())
+	{
+		DuelInput->OnStart = nullptr;
+		if (FSlateApplication::IsInitialized()) FSlateApplication::Get().UnregisterInputPreProcessor(DuelInput);
+		DuelInput.Reset();
 	}
 	if (Interface.IsValid())
 	{
@@ -261,6 +289,7 @@ void ARCGameMode::NewRun()
 void ARCGameMode::SetMode(ERCMode NewMode)
 {
 	Mode = NewMode;
+	if (DuelInput.IsValid()) DuelInput->SetState(!Duel ? FRCDuelInput::EState::Off : Mode == ERCMode::Play ? FRCDuelInput::EState::Playing : Mode == ERCMode::Pause ? FRCDuelInput::EState::Paused : FRCDuelInput::EState::Off);
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	if (!PC) return;
 	if (Mode == ERCMode::Play)
@@ -279,14 +308,105 @@ void ARCGameMode::SetMode(ERCMode NewMode)
 	}
 }
 
+void ARCGameMode::StartDuel(int32 Players)
+{
+	if (!Duel)
+	{
+		Sim.Reset(); // apunta al mundo del nivel que se va a borrar
+		LevelActor->Load(TEXT("madrid"));
+		if (!LevelActor->bDuel || LevelActor->Arches.empty() || LevelActor->Starts.size() < 2)
+		{
+			UE_LOG(LogCheesyDoesIt, Error, TEXT("Content/Data/madrid.json no sirve para una partida."));
+			LoadLevel();
+			NewRun();
+			return;
+		}
+		Environment->Apply(ERCAmbience::Madrid);
+		Pawn->SetActorHiddenInGame(true);
+		Duel = GetWorld()->SpawnActor<ARCDuelActor>();
+	}
+	Accumulator = 0;
+	FinishIn = -1;
+	FadeTarget = 0.f;
+	Duel->Begin(this, LevelActor, Burst, DuelInput, Players);
+	SetMode(ERCMode::Play);
+}
+
+void ARCGameMode::DuelStartButton()
+{
+	if (Mode == ERCMode::Play) PauseRun();
+	else if (Mode == ERCMode::Pause && Interface.IsValid() && !Interface->InSettings()) Resume();
+}
+
+bool ARCGameMode::DuelTag(int32 Player, FVector2D& OutFraction) const
+{
+	const APlayerController* PC = Duel && Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	if (!PC || Player >= Duel->Count()) return false;
+	FVector2D Screen;
+	int32 Width = 0, Height = 0;
+	PC->GetViewportSize(Width, Height);
+	if (Width <= 0 || Height <= 0 || !PC->ProjectWorldLocationToScreen(Duel->TagPosition(Player), Screen)) return false;
+	// en las esquinas de delante el ratón puede salirse un poco: su número se queda en el borde
+	OutFraction = FVector2D(FMath::Clamp(Screen.X / Width, 0.025, 0.975), FMath::Clamp(Screen.Y / Height, 0.04, 0.96));
+	return true;
+}
+
+void ARCGameMode::DuelTick(double RealDt)
+{
+	double Dt = FMath::Min(RealDt, 0.05);
+#if !UE_BUILD_SHIPPING
+	Dt *= DuelPlayers > 0 ? ScriptSpeed : 1.0;
+#endif
+	if (Mode == ERCMode::Play || Mode == ERCMode::End)
+	{
+		Accumulator += Dt;
+		while (Accumulator >= rc::FixedDt)
+		{
+			Duel->Step(rc::FixedDt);
+			Accumulator -= rc::FixedDt;
+		}
+		if (Mode == ERCMode::Play && Duel->IsDone())
+		{
+			if (FinishIn < 0) FinishIn = 3;
+			else if ((FinishIn -= Dt) <= 0)
+			{
+				FinishIn = -1;
+				SetMode(ERCMode::End);
+			}
+		}
+	}
+	else Dt = 0;
+	Clock += Dt;
+	Duel->UpdateVisuals(Dt, Clock);
+	Burst->Update(Dt);
+	Duel->PlaceCamera(Pawn, Dt, Clock);
+	MessageTime = FMath::Max(0.0, MessageTime - Dt);
+	Fade = FMath::FInterpConstantTo(Fade, 0.f, static_cast<float>(Dt), 3.6f);
+
+	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>())
+	{
+		FRCAudioFrame Frame;
+		Frame.bPaused = Mode == ERCMode::Pause;
+		Frame.bCharging = Duel->AnyoneCharging();
+		Frame.Charge = Duel->TopCharge();
+		Audio->Update(Frame, static_cast<float>(RealDt));
+	}
+}
+
 void ARCGameMode::StartRun()
 {
+	if (Duel)
+	{
+		StartDuel(Duel->Count());
+		return;
+	}
 	Restart();
 	SetMode(ERCMode::Play);
 }
 
 void ARCGameMode::Restart()
 {
+	if (Duel) return; // en la partida se empieza de nuevo desde la pausa
 	NewRun();
 	Say(NSLOCTEXT("CheesyDoesIt", "Go", "¡A rodar!"), 1.3);
 }
@@ -315,6 +435,13 @@ void ARCGameMode::Resume()
 
 void ARCGameMode::ToMenu()
 {
+	if (Duel)
+	{
+		Duel->Destroy();
+		Duel = nullptr;
+		Pawn->SetActorHiddenInGame(false);
+		LoadLevel();
+	}
 	NewRun();
 	SetMode(ERCMode::Menu);
 }
@@ -697,6 +824,160 @@ void ARCGameMode::PauseTest(double RealDt)
 	else if (PauseStep == 2 && PauseTime > 4) { PauseStep = 3; Retry(); }
 }
 
+void ARCGameMode::DuelTest(double RealDt)
+{
+	if (DuelSettle < 3)
+	{
+#if WITH_EDITOR
+		if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) { DuelSettle = 0; return; }
+#endif
+		DuelSettle += RealDt;
+		return;
+	}
+	if (!Duel) { StartDuel(DuelPlayers); return; }
+	DuelTime += RealDt;
+	if (DuelTime > 1) CaptureFrames.Add(RealDt);
+	if (DuelShots.Num() > 0 && Duel->Rules()->T >= DuelShots[0])
+	{
+		static const bool bNoUi = FParse::Param(FCommandLine::Get(), TEXT("RCNoUi"));
+		FScreenshotRequest::RequestScreenshot(CaptureDir / FString::Printf(TEXT("partida%d_%.0f.png"), DuelPlayers, DuelShots[0]), !bNoUi, false);
+		DuelShots.RemoveAt(0);
+	}
+	else if (DuelLights.Num() > 1 && DuelShots.Num() > 0 && DuelShots.Num() < DuelLights.Num()) // un cuadro después de cada foto
+	{
+		DuelLights.RemoveAt(0);
+		RCLight::Set(DuelLights[0]);
+		Environment->Apply(ERCAmbience::Madrid);
+	}
+	if (DuelLights.Num() > 0 && DuelShots.Num() == 0 && Duel->Rules()->T > 14.5) UKismetSystemLibrary::QuitGame(this, GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
+	if (DuelStage >= 0) { DuelKeys(RealDt); return; }
+	static double FpsFor = 0; // -RCDuelFps=segundos: mide ese rato y cierra, termine o no la partida
+	static const bool bFps = FParse::Value(FCommandLine::Get(), TEXT("RCDuelFps="), FpsFor);
+	if (Mode != ERCMode::End && !(bFps && DuelTime > FpsFor)) return;
+	if (bFps) DuelGames = 0;
+	else if (DuelAfter < 1.5) // deja ver la pantalla final
+	{
+		if (DuelAfter == 0) CaptureFrames.RemoveAt(CaptureFrames.Num() - 1);
+		const bool bShoot = DuelAfter < 0.8 && DuelAfter + RealDt >= 0.8;
+		DuelAfter += RealDt;
+		if (bShoot) FScreenshotRequest::RequestScreenshot(CaptureDir / FString::Printf(TEXT("partida%d_final.png"), Duel->Count()), true, false);
+		return;
+	}
+	DuelAfter = 0;
+	FString Score;
+	int32 Falls = 0;
+	for (int32 Player = 0; Player < Duel->Count(); ++Player)
+	{
+		Score += FString::Printf(TEXT("%s%d"), Player ? TEXT("-") : TEXT(""), Duel->Points(Player));
+		Falls += Duel->Rules()->Sims[Player]->Falls;
+	}
+	double Total = 0;
+	for (double Frame : CaptureFrames) Total += Frame;
+	CaptureFrames.Sort();
+	const int32 Count = CaptureFrames.Num();
+	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] partida %d jugadores=%d gana=%d puntos=%s rondas=%d t=%.1f caidas=%d fps=%.1f fps1%%=%.1f fpsmin=%.1f"), ++DuelPlayed, Duel->Count(), Duel->Rules()->Winner + 1, *Score,
+		Duel->Rules()->Round, Duel->Rules()->T, Falls, Total > 0 ? Count / Total : 0.0, Count > 0 ? 1.0 / CaptureFrames[FMath::Min(Count - 1, Count * 99 / 100)] : 0.0, Count > 0 ? 1.0 / CaptureFrames.Last() : 0.0);
+	CaptureFrames.Reset();
+	DuelTime = 0;
+	if (DuelPlayed < DuelGames) { StartRun(); return; }
+	DuelPlayers = 0;
+	UKismetSystemLibrary::QuitGame(this, GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
+}
+
+// Pulsa por el mismo camino que el sistema: dos jugadores en el teclado, dos mandos simulados, pausa con Start y vuelta al menú
+void ARCGameMode::DuelKeys(double RealDt)
+{
+	FSlateApplication& App = FSlateApplication::Get();
+	const auto Press = [&App](const FKey& Key, bool bDown, bool bRepeat = false)
+	{
+		const FKeyEvent Event(Key, FModifierKeysState(), 0, bRepeat, 0, 0);
+		if (bDown) App.ProcessKeyDownEvent(Event);
+		else App.ProcessKeyUpEvent(Event);
+	};
+	if (DuelStage == 0) // como si el sistema los hubiera conectado
+	{
+		for (const int32 Id : {1, 2}) IPlatformInputDeviceMapper::Get().Internal_MapInputDeviceToUser(FInputDeviceId::CreateFromInternalId(Id), FPlatformUserId::CreateFromInternalId(Id), EInputDeviceConnectionState::Connected);
+	}
+	const auto PadAt = [](int32 Id) { return FInputDeviceId::CreateFromInternalId(Id); };
+	const auto User = [](int32 Id) { return FPlatformUserId::CreateFromInternalId(Id); };
+	const auto Mark = [this]() { for (int32 Player = 0; Player < Duel->Count(); ++Player) { const rc::Sim& S = *Duel->Rules()->Sims[Player]; DuelFrom[Player].X = S.X; DuelFrom[Player].Z = S.Z; } };
+	const auto Tell = [this](const TCHAR* What)
+	{
+		FString Text;
+		for (int32 Player = 0; Player < Duel->Count(); ++Player)
+		{
+			const rc::Sim& S = *Duel->Rules()->Sims[Player];
+			Text += FString::Printf(TEXT(" J%d%s dx=%+.2f dz=%+.2f carga=%.2f |"), Player + 1, Duel->IsBot(Player) ? TEXT("(simulado)") : TEXT(""), S.X - DuelFrom[Player].X, S.Z - DuelFrom[Player].Z, S.Charge);
+		}
+		UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] entradas %s: modo=%d%s"), What, static_cast<int32>(Mode), *Text);
+	};
+	const double T = DuelTime;
+	switch (DuelStage)
+	{
+	case 0:
+		if (T < 0.3) return;
+		Mark();
+		Press(EKeys::Enter, true, true); // repetición de la tecla del menú: no debe contar
+		Tell(TEXT("sin tocar"));
+		Press(EKeys::W, true);
+		Press(EKeys::Up, true);
+		if (Duel->Count() > 2)
+		{
+			App.OnControllerAnalog(EKeys::Gamepad_LeftY.GetFName(), User(1), PadAt(1), 1.f);
+			App.OnControllerAnalog(EKeys::Gamepad_LeftY.GetFName(), User(2), PadAt(2), 1.f);
+		}
+		break;
+	case 1:
+		if (T < 1.2) return;
+		Tell(TEXT("todos hacia arriba"));
+		Press(EKeys::W, false);
+		Press(EKeys::Up, false);
+		Press(EKeys::SpaceBar, true);
+		Press(EKeys::Enter, true);
+		App.OnControllerAnalog(EKeys::Gamepad_LeftY.GetFName(), User(1), PadAt(1), 0.f);
+		App.OnControllerAnalog(EKeys::Gamepad_LeftY.GetFName(), User(2), PadAt(2), 0.f);
+		App.OnControllerButtonPressed(EKeys::Gamepad_FaceButton_Bottom.GetFName(), User(1), PadAt(1), false);
+		App.OnControllerButtonPressed(EKeys::Gamepad_FaceButton_Bottom.GetFName(), User(2), PadAt(2), false);
+		break;
+	case 2:
+		if (T < 1.7) return;
+		Tell(TEXT("todos cargando el salto"));
+		Press(EKeys::SpaceBar, false);
+		Press(EKeys::Enter, false);
+		App.OnControllerButtonReleased(EKeys::Gamepad_FaceButton_Bottom.GetFName(), User(1), PadAt(1), false);
+		App.OnControllerButtonReleased(EKeys::Gamepad_FaceButton_Bottom.GetFName(), User(2), PadAt(2), false);
+		App.OnControllerButtonPressed(EKeys::Gamepad_Special_Right.GetFName(), User(2), PadAt(2), false);
+		Mark();
+		Tell(TEXT("Start del segundo mando"));
+		break;
+	case 3:
+		if (T < 2.6) return;
+		Tell(TEXT("en pausa, nadie se mueve"));
+		App.OnControllerButtonPressed(EKeys::Gamepad_Special_Right.GetFName(), User(1), PadAt(1), false);
+		Tell(TEXT("Start otra vez"));
+		Press(EKeys::Escape, true);
+		Press(EKeys::Escape, false);
+		break;
+	case 4:
+		if (T < 3.2) return;
+		Tell(TEXT("Escape pausa"));
+		Press(EKeys::Enter, true); // botón Seguir, que tiene el foco
+		Press(EKeys::Enter, false);
+		Tell(TEXT("Enter en Seguir"));
+		StartRun();
+		UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] entradas revancha: puntos=%d ronda=%d"), Duel->Points(0), Duel->Rules()->Round);
+		break;
+	default:
+		if (T < 4) return;
+		ToMenu();
+		UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] entradas menu: modo=%d un jugador=%d giro=%.1f empuje=%.1f"), static_cast<int32>(Mode), Sim && !Duel ? 1 : 0, LevelActor->SimWorld.TurnScale, LevelActor->SimWorld.AirPush);
+		DuelPlayers = 0;
+		UKismetSystemLibrary::QuitGame(this, GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
+		return;
+	}
+	++DuelStage;
+}
+
 // Antes de los pasos de cada cuadro: empieza, fotografía y cierra los guiones
 void ARCGameMode::ScriptFrame(double RealDt)
 {
@@ -791,14 +1072,20 @@ void ARCGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (!bReady && !Prepare()) return;
-	if (!Sim || !IsValid(Pawn)) return;
+	if ((!Sim && !Duel) || !IsValid(Pawn)) return;
 
 #if !UE_BUILD_SHIPPING
 	if (CaptureStep >= 0) CaptureTick(DeltaSeconds);
 	if (ScriptFiles.Num() > 0) ScriptFrame(DeltaSeconds);
 	PauseTest(DeltaSeconds);
 	if (SweepLines.Num() > 0) LightSweep(DeltaSeconds);
+	if (DuelPlayers > 0) DuelTest(DeltaSeconds);
 #endif
+	if (Duel)
+	{
+		DuelTick(DeltaSeconds);
+		return;
+	}
 	double Dt = FMath::Min(static_cast<double>(DeltaSeconds), 0.05);
 	Clock += Dt;
 	if (Mode == ERCMode::Play || Mode == ERCMode::End)

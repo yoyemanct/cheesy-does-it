@@ -17,6 +17,8 @@
 #include "InputActionValue.h"
 #include "InputCoreTypes.h"
 #include "InputMappingContext.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "RCGame/RCAssets.h"
@@ -116,7 +118,9 @@ void ARCPawn::BuildRig(rc::EWheel InWheel, const FString& WheelName, const FStri
 	WheelPart = RCAssets::AddPart(this, LeanRoot, TEXT("SM_Wheel_") + WheelName, WheelShape);
 	Built.Add(WheelPart);
 
-	const FLinearColor Fur = MouseSkin == TEXT("canela") ? FLinearColor(0.58f, 0.26f, 0.09f) : MouseSkin == TEXT("gris") ? FLinearColor(0.27f, 0.29f, 0.38f) : FLinearColor(0.95f, 0.9f, 0.85f);
+	const bool bCacao = MouseSkin == TEXT("cacao"); // no tiene mallas propias: son las del blanco con otros colores
+	const FString MeshSkin = bCacao ? FString(TEXT("blanco")) : MouseSkin;
+	const FLinearColor Fur = bCacao ? FLinearColor(FColor(0x5a, 0x40, 0x38)) : MouseSkin == TEXT("canela") ? FLinearColor(0.58f, 0.26f, 0.09f) : MouseSkin == TEXT("gris") ? FLinearColor(0.27f, 0.29f, 0.38f) : FLinearColor(0.95f, 0.9f, 0.85f);
 	for (const rc::Joint& Joint : Rig.Mouse.Joints)
 	{
 		const FString Name = UTF8_TO_TCHAR(Joint.Name.c_str());
@@ -136,12 +140,35 @@ void ARCPawn::BuildRig(rc::EWheel InWheel, const FString& WheelName, const FStri
 		// los padres siempre van antes que los hijos
 		const int32 ParentIndex = Rig.Mouse.Find(Joint.Parent);
 		USceneComponent* ParentPart = JointParts.IsValidIndex(ParentIndex) ? JointParts[ParentIndex] : MouseRoot.Get();
-		USceneComponent* Part = RCAssets::AddPart(this, ParentPart, TEXT("SM_Mouse_") + MouseSkin + TEXT("_") + Name, Shape);
+		USceneComponent* Part = RCAssets::AddPart(this, ParentPart, TEXT("SM_Mouse_") + MeshSkin + TEXT("_") + Name, Shape);
+		if (bCacao) DyeCacao(Part);
 		if (ParentPart == MouseRoot) Built.Add(Part);
 		JointParts.Add(Part);
 		JointShown.Add(true);
 	}
 	Rig.Reset();
+}
+
+// Cambia el pelo y la bufanda del ratón blanco; el resto (hocico, orejas, puntas) queda igual
+void ARCPawn::DyeCacao(USceneComponent* Part)
+{
+	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RCSimple.M_RCSimple"));
+	TArray<USceneComponent*> Below;
+	Part->GetChildrenComponents(false, Below);
+	for (USceneComponent* Child : Below)
+	{
+		UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Child);
+		if (!Mesh || !Base) continue;
+		for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
+		{
+			const FString Name = GetNameSafe(Mesh->GetMaterial(Slot));
+			const bool bFur = Name.StartsWith(TEXT("M_fbf5ee")), bScarf = Name.StartsWith(TEXT("M_1f9aa0"));
+			if (!bFur && !bScarf) continue;
+			UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(Base, this);
+			Paint->SetVectorParameterValue(TEXT("Color"), FLinearColor(bFur ? FColor(0x5a, 0x40, 0x38) : FColor(0x8e, 0x5b, 0xd6)));
+			Mesh->SetMaterial(Slot, Paint);
+		}
+	}
 }
 
 void ARCPawn::UpdateRig(rc::Sim& Sim, double Dt, double Time)
@@ -189,11 +216,25 @@ void ARCPawn::UpdateCamera(const rc::Sim& Sim, bool bMenu, double Dt, double Tim
 		}
 		Follow.Update(Sim, Dt, Time, ConfettiTime);
 	}
+	PlaceCamera(bMenu, MenuPanel);
+}
 
+void ARCPawn::FixedCamera(const rc::CameraView& View)
+{
+	Follow.View = View;
+	PlaceCamera(false, 0);
+}
+
+double ARCPawn::ScreenAspect()
+{
 	FVector2D View(16, 9);
 	if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(View);
-	const double Aspect = View.X > 1 && View.Y > 1 ? View.X / View.Y : 16.0 / 9.0;
-	const double HalfWidth = FMath::Tan(FMath::DegreesToRadians(Follow.View.FovY) / 2) * Aspect;
+	return View.X > 1 && View.Y > 1 ? View.X / View.Y : 16.0 / 9.0;
+}
+
+void ARCPawn::PlaceCamera(bool bMenu, double MenuPanel)
+{
+	const double HalfWidth = FMath::Tan(FMath::DegreesToRadians(Follow.View.FovY) / 2) * ScreenAspect();
 
 	FVector Location = RCConv::Position(Follow.View.Pos);
 	const FRotator Rotation = (RCConv::Position(Follow.View.Look) - Location).Rotation();

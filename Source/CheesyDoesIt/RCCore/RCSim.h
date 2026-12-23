@@ -78,6 +78,8 @@ namespace rc
 		Respawn Start;
 		double Floor = -7;
 		double Drop = 0;                         // si no es 0, se pierde al caer Drop metros bajo el último control
+		double TurnScale = 1;                    // la partida con cámara fija gira más rápido
+		double AirPush = 1.1;                    // empuje hacia delante en el aire, m/s²
 	};
 
 	struct Input

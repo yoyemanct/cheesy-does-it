@@ -27,6 +27,10 @@ public:
 	void UpdateRig(rc::Sim& Sim, double Dt, double Time);
 	void UpdateCamera(const rc::Sim& Sim, bool bMenu, double Dt, double Time, double ConfettiTime, double MenuPanel);
 
+	// Cámara quieta de la partida entre amigos
+	void FixedCamera(const rc::CameraView& View);
+	static double ScreenAspect();
+
 	rc::PlayerRig Rig;
 	rc::FollowCamera Follow;
 
@@ -34,6 +38,8 @@ protected:
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 private:
+	void PlaceCamera(bool bMenu, double MenuPanel);
+	void DyeCacao(USceneComponent* Part);
 	void CreateInput();
 	UInputAction* MakeAction(const TCHAR* Name, bool bAxis);
 	void OnRetry();

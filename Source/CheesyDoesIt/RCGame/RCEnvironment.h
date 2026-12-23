@@ -25,7 +25,7 @@ namespace RCLight
 #endif
 }
 
-enum class ERCAmbience : uint8 { Clouds, Kitchen, Paris };
+enum class ERCAmbience : uint8 { Clouds, Kitchen, Paris, Madrid };
 
 // Sol, cielo, nubes, niebla y postproceso, ajustados por nivel.
 UCLASS()
@@ -48,4 +48,5 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Dome; // cielo pintado de París; los otros niveles usan la atmósfera
 
 	void ApplyParis();
+	void ApplyMadrid();
 };

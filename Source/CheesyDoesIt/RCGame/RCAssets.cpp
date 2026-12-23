@@ -35,6 +35,7 @@ namespace RCAssets
 	{
 		const TCHAR* Path = Shape == ERCBasic::Sphere ? TEXT("/Engine/BasicShapes/Sphere.Sphere")
 			: Shape == ERCBasic::Cylinder ? TEXT("/Engine/BasicShapes/Cylinder.Cylinder")
+			: Shape == ERCBasic::Plane ? TEXT("/Engine/BasicShapes/Plane.Plane")
 			: TEXT("/Engine/BasicShapes/Cube.Cube");
 		return LoadObject<UStaticMesh>(nullptr, Path);
 	}

@@ -128,6 +128,11 @@ void ARCDuelActor::Step(double Dt)
 			Orders.push_back(rc::Steering(*Duel->Sims[Player], X, Z, bJump));
 		}
 	}
+#if RC_PRUEBAS
+	// -RCQuietos=1: los últimos no tocan nada, como quien suelta el mando
+	static const int32 Quiet = [] { int32 N = 0; FParse::Value(FCommandLine::Get(), TEXT("RCQuietos="), N); return N; }();
+	for (int32 Player = FMath::Max(0, Count() - Quiet); Player < Count(); ++Player) Orders[Player] = rc::Input();
+#endif
 	Duel->Step(Dt, Orders);
 #if RC_PRUEBAS
 	for (int32 Player = 0; Player < Count(); ++Player)
@@ -160,6 +165,20 @@ FString ARCDuelActor::WatchReport() const
 
 void ARCDuelActor::HandleEvents()
 {
+	// la ronda puede cerrar por tiempo con arcos sin tomar: se apagan sin rasgueo, porque nadie puntuó
+	const auto Darken = [this]()
+	{
+		int32 Left = 0;
+		for (int32 Index = 0; Index < static_cast<int32>(Duel->Arches.size()); ++Index)
+		{
+			if (!Level->IsArchLit(Index)) continue;
+			Level->LightArch(Index, false, false);
+			++Left;
+		}
+#if RC_PRUEBAS
+		if (Left) UE_LOG(LogCheesyDoesIt, Display, TEXT("[Partida] t=%.1f ronda %d cierra por tiempo: %d arcos sin tomar, apagados"), Duel->T, Duel->Round, Left);
+#endif
+	};
 	const auto Here = [this](int32 Player) { const rc::Sim& S = *Duel->Sims[Player]; return RCConv::Position(S.X, S.Y, S.Z); };
 	for (const rc::DuelEvent& Event : Duel->Events)
 	{
@@ -191,13 +210,17 @@ void ARCDuelActor::HandleEvents()
 		case rc::EDuelEvent::Tie:
 			Game->Say(RCTEXT("DuelTie", "¡Empate! Un punto más"), 1.2);
 			break;
+		case rc::EDuelEvent::Close:
+			Darken();
+			break;
 		case rc::EDuelEvent::Win:
+			Darken();
 			Game->Say(FText::Format(RCTEXT("DuelWin", "¡Gana el {0}!"), Event.A + 1), 4);
 			Game->Notify(ERCSound::Goal, 1, Here(Event.A));
 			Confetti = 3;
 			break;
 		default:
-			break; // Close y Hit no se avisan: el choque ya suena por la física
+			break; // Hit no se avisa: el choque ya suena por la física
 		}
 	}
 	Duel->Events.clear();

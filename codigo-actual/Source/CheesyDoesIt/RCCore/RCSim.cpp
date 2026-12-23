@@ -506,6 +506,7 @@ namespace rc
 			if (Carry && Carry->VY != 0) Y += Carry->VY * Dt;
 		}
 		Assist(Dt);
+		if (!bGround) Duck();
 		Walls();
 
 		// apoyo
@@ -517,6 +518,12 @@ namespace rc
 			if (D < -(0.05 + Sp * Dt * 1.3))
 			{
 				bGround = false;
+				if (On >= 0 && W->Cols[On].Mover >= 0 && W->Movers[static_cast<size_t>(W->Cols[On].Mover)].Kind == EMover::Balloon)
+				{
+					// al salir rodando del globo conserva su velocidad, igual que al saltar. Las piezas del vals no: los cielos están medidos sin eso
+					VX += W->Cols[On].VX;
+					VZ += W->Cols[On].VZ;
+				}
 				On = -1;
 				VY = Clamp(VYSmooth, -3, 4.6);
 			}
@@ -609,6 +616,18 @@ namespace rc
 			}
 		}
 		Y = Next;
+	}
+
+	// Un techo que baja sobre un ratón en el aire lo empuja hacia abajo, no hacia un lado
+	void Sim::Duck()
+	{
+		constexpr double Head = 1.5;
+		for (const Collider& C : W->Cols)
+		{
+			if (C.Shape == EShape::Sphere || C.Mover < 0 || C.VY >= 0 || C.Bot > Y + Head || C.Bot < Y + Head - 0.25 || !Inside(C, X, Z)) continue;
+			Y = C.Bot - Head - 0.001;
+			VY = std::min(VY, C.VY);
+		}
 	}
 
 	void Sim::Walls()

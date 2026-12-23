@@ -28,7 +28,7 @@ public:
 	bool bDuel = false;
 	std::vector<rc::Respawn> Starts;
 	std::vector<rc::Arch> Arches;
-	void LightArch(int32 Index, bool bOn);
+	void LightArch(int32 Index, bool bOn, bool bStrum = true); // bStrum: apagarlo hace rasguear la guitarra
 	bool IsArchLit(int32 Index) const { return ArchParts.IsValidIndex(Index) && ArchParts[Index].bLit; }
 	int32 ArchStrums() const { return Strums; } // [plaza] sube cada vez que se apaga un arco encendido: la guitarra rasguea
 

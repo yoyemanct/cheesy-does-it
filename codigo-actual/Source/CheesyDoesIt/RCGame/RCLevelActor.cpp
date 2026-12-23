@@ -323,13 +323,13 @@ void ARCLevelActor::DressDuel()
 	}
 }
 
-void ARCLevelActor::LightArch(int32 Index, bool bOn)
+void ARCLevelActor::LightArch(int32 Index, bool bOn, bool bStrum)
 {
 	if (!ArchParts.IsValidIndex(Index)) return;
 	FArchPart& Part = ArchParts[Index];
 	Part.Off->SetVisibility(!bOn, true);
 	Part.On->SetVisibility(bOn, true);
-	if (Part.bLit && !bOn) ++Strums;
+	if (Part.bLit && !bOn && bStrum) ++Strums;
 	Part.bLit = bOn;
 }
 

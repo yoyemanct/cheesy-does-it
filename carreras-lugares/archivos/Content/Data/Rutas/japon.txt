@@ -1,0 +1,92 @@
+# Puntos de paso de japon, sacados de su guion: punto x z [pieza movil que lo lleva]
+ritmo 3.8
+punto 0.00 -0.00
+punto 0.00 -1.60
+punto 0.00 -3.22
+punto 0.00 -4.85
+punto 0.00 -6.46
+punto 0.00 -8.11
+punto -0.00 -9.74
+punto -0.00 -10.97
+punto -0.00 -13.52
+punto -0.00 -15.15
+punto -0.00 -16.75
+punto -0.00 -18.37
+punto -0.00 -19.98
+punto -0.00 -21.61
+punto -0.00 -23.23
+punto -0.00 -24.85
+punto -0.00 -26.48
+punto -0.00 -28.10
+punto -0.00 -29.72
+punto -0.00 -31.36
+punto 0.00 -32.99
+punto 0.00 -34.60
+punto -0.75 -36.03
+punto -0.50 -36.11 0
+punto -0.12 -37.67 0
+punto 0.05 -39.27 0
+punto 0.02 -40.08 0
+punto 0.02 -40.11
+punto -0.03 -41.73
+punto -0.01 -43.33
+punto -0.02 -44.97
+punto -0.08 -46.61
+punto -0.20 -48.21
+punto -0.38 -49.84
+punto -0.55 -51.06
+punto 0.04 -57.28 5
+punto 0.15 -58.89 5
+punto 0.40 -59.56 5
+punto -0.40 -62.79 6
+punto -0.19 -64.41 6
+punto -0.12 -66.03 6
+punto -0.16 -66.46 6
+punto -0.50 -70.25
+punto -0.43 -71.86
+punto -0.13 -73.48
+punto 0.00 -75.11
+punto 0.02 -76.71
+punto -0.00 -78.32
+punto 0.11 -79.92
+punto 1.53 -80.66
+punto 3.09 -81.04
+punto 4.70 -81.07
+punto 6.31 -81.03
+punto 7.94 -81.16
+punto 9.44 -81.72
+punto 9.81 -83.28
+punto 9.86 -84.08
+punto 9.86 -84.11 1
+punto 9.99 -85.71 1
+punto 10.01 -87.32 1
+punto 10.01 -87.88 1
+punto 10.01 -87.91 2
+punto 10.02 -89.51 2
+punto 10.03 -91.12 2
+punto 10.03 -91.68 2
+punto 10.03 -91.72 3
+punto 10.03 -93.32 3
+punto 10.03 -94.92 3
+punto 10.03 -95.50 3
+punto 10.03 -95.53
+punto 10.03 -97.14
+punto 10.03 -98.79
+punto 10.03 -100.43
+punto 10.03 -102.06
+punto 10.03 -103.68
+punto 10.03 -105.32
+punto 10.03 -106.92
+punto 10.04 -112.60
+punto 10.04 -114.22
+punto 10.04 -115.85
+punto 10.04 -117.47
+punto 10.04 -119.10
+punto 10.04 -120.70
+punto 10.04 -122.09
+punto 10.04 -122.12 4
+punto 10.04 -123.74 4
+punto 10.04 -125.34 4
+punto 10.04 -126.78 4
+punto 10.00 -126.82
+punto 10.00 -129.60

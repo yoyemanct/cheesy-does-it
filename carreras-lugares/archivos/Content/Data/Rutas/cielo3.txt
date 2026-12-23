@@ -1,0 +1,137 @@
+# Puntos de paso de cielo3, sacados de su guion: punto x z [pieza movil que lo lleva]
+ritmo 4.7
+punto 0.00 -0.00
+punto -0.00 -1.60
+punto -0.00 -3.22
+punto -0.00 -4.85
+punto -0.01 -6.46
+punto -0.01 -8.11
+punto -0.01 -9.19
+punto 0.00 -9.24 0
+punto 0.00 -10.87 0
+punto 0.00 -11.40 0
+punto 0.00 -11.45 1
+punto 0.00 -13.06 1
+punto 0.00 -13.60 1
+punto 0.00 -13.65 2
+punto 0.00 -15.27 2
+punto 0.00 -15.76 2
+punto 0.00 -15.81 3
+punto 0.00 -17.44 3
+punto 0.00 -18.03 3
+punto 0.00 -18.04 4
+punto 0.00 -19.66 4
+punto 0.00 -20.20 4
+punto 0.00 -22.23 6
+punto 0.00 -23.88 6
+punto -0.04 -23.50 6
+punto 0.00 -30.10
+punto 0.00 -31.71
+punto 0.00 -33.32
+punto 0.00 -34.97
+punto 0.00 -36.58
+punto 0.00 -38.21
+punto 0.00 -39.84
+punto 0.00 -41.49
+punto 0.00 -47.30
+punto 0.00 -48.93
+punto 0.00 -50.55
+punto 0.00 -52.17
+punto 0.00 -53.79
+punto 0.00 -55.42
+punto 0.00 -56.16
+punto -0.03 -58.74 23
+punto 0.00 -60.35 23
+punto 0.34 -63.11 24
+punto 0.50 -63.92 24
+punto -0.04 -66.62 25
+punto -0.20 -67.40 25
+punto -0.55 -70.04 26
+punto -0.50 -70.89 26
+punto -0.17 -73.59 27
+punto 0.00 -74.44 27
+punto -0.09 -77.41
+punto -0.00 -79.03
+punto -0.00 -80.64
+punto -0.03 -82.27
+punto -0.00 -83.87
+punto 1.35 -84.77
+punto 2.91 -85.17
+punto 4.51 -85.23
+punto 6.14 -85.18
+punto 7.74 -85.29
+punto 9.27 -85.80
+punto 9.70 -87.37
+punto 9.70 -87.69
+punto 9.70 -87.73 13
+punto 9.70 -89.36 13
+punto 9.70 -90.07 13
+punto 9.70 -90.11 14
+punto 9.70 -91.72 14
+punto 9.70 -92.27 14
+punto 9.70 -96.73 16
+punto 9.70 -97.30 16
+punto 9.70 -97.32 17
+punto 9.70 -98.94 17
+punto 9.70 -103.77 19
+punto 9.70 -103.35 19
+punto 9.70 -104.49 19
+punto 9.70 -104.52 20
+punto 9.70 -105.22 20
+punto 9.70 -109.32 22
+punto 9.70 -110.96 22
+punto 9.70 -111.66 22
+punto 9.70 -111.71
+punto 9.70 -113.31
+punto 9.70 -114.94
+punto 9.70 -116.56
+punto 9.70 -118.22
+punto 9.70 -119.82
+punto 9.70 -121.44
+punto 9.70 -122.96
+punto 9.70 -128.35
+punto 9.70 -129.97
+punto 9.70 -131.59
+punto 9.70 -133.21
+punto 9.70 -134.84
+punto 9.70 -136.46
+punto 9.70 -137.16
+punto 9.70 -137.21 7
+punto 9.70 -138.84 7
+punto 9.70 -139.38 7
+punto 9.70 -139.43 8
+punto 9.70 -141.05 8
+punto 9.70 -141.59 8
+punto 9.70 -141.65 9
+punto 9.70 -143.27 9
+punto 9.70 -143.75 9
+punto 9.70 -143.81 10
+punto 9.70 -145.43 10
+punto 9.70 -145.81 10
+punto 9.70 -147.35 11
+punto 9.70 -148.24 11
+punto 9.70 -155.99
+punto 9.70 -157.62
+punto 9.70 -159.24
+punto 9.70 -160.86
+punto 9.70 -162.48
+punto 9.70 -164.10
+punto 9.70 -165.71
+punto 9.86 -168.56 28
+punto 9.70 -169.88 28
+punto 10.13 -172.61 29
+punto 10.10 -173.41 29
+punto 9.56 -176.12 30
+punto 9.40 -176.90 30
+punto 9.58 -179.59 31
+punto 9.70 -180.25 31
+punto 9.70 -183.15
+punto 9.70 -184.78
+punto 9.70 -186.39
+punto 9.70 -188.01
+punto 9.70 -189.63
+punto 9.70 -191.27
+punto 9.70 -192.92
+punto 9.70 -193.17
+punto 9.84 -198.84
+punto 9.70 -199.90

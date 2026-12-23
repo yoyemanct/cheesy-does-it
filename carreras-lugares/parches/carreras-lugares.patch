@@ -1,0 +1,103 @@
+diff --git a/Source/CheesyDoesIt/RCCore/RCRaceBot.cpp b/Source/CheesyDoesIt/RCCore/RCRaceBot.cpp
+index c6ba1ec..d889b1d 100644
+--- a/Source/CheesyDoesIt/RCCore/RCRaceBot.cpp
++++ b/Source/CheesyDoesIt/RCCore/RCRaceBot.cpp
+@@ -10,6 +10,9 @@ namespace rc
+ 	{
+ 		Pace = 0.88 + Random() * 0.2;
+ 		Lane = (Player - 1.5) * 0.35; // cada uno por su lado: si todos apuntan al mismo punto se amontonan
++		Ahead.Load(Route);
++		Ahead.Tune(Pace, Lane, Random);
++		if (Ahead.IsReady()) return;
+ 		std::istringstream In(Route);
+ 		for (std::string Text; std::getline(In, Text);)
+ 		{
+@@ -52,6 +55,7 @@ namespace rc
+ 
+ 	Input RaceBot::Next(const Race& R, int Player, double Dt)
+ 	{
++		if (Ahead.IsReady()) return Ahead.Next(R, Player, Dt);
+ 		const Sim& S = *R.Sims[static_cast<size_t>(Player)];
+ 		for (const Event& E : S.Events)
+ 			if (E.Type == EEvent::Respawn)
+diff --git a/Source/CheesyDoesIt/RCCore/RCRaceBot.h b/Source/CheesyDoesIt/RCCore/RCRaceBot.h
+index 39ffed3..22b03ac 100644
+--- a/Source/CheesyDoesIt/RCCore/RCRaceBot.h
++++ b/Source/CheesyDoesIt/RCCore/RCRaceBot.h
+@@ -4,6 +4,7 @@
+ #include <string>
+ #include <vector>
+ #include "RCCore/RCRace.h"
++#include "RCCore/RCRacePlan.h"
+ #include "RCCore/RCScript.h"
+ 
+ namespace rc
+@@ -13,10 +14,12 @@ namespace rc
+ 	public:
+ 		// Route: texto de un guion con órdenes de piloto. Cada corredor sortea su velocidad y su pulso
+ 		RaceBot(const std::string& Route, int Player, std::function<double()> InRandom);
+-		bool IsReady() const { return !Lines.empty(); }
++		bool IsReady() const { return Ahead.IsReady() || !Lines.empty(); }
+ 		// Una vez por paso, antes de Race::Step y de vaciar los eventos de su Sim
+ 		Input Next(const Race& R, int Player, double Dt);
+ 
++		RacePlan Ahead;                  // rutas con puntos de paso: mira hacia delante
++
+ 	private:
+ 		struct Line { std::string Order; double Z = 0; bool bPlace = false; };
+ 		void From(double Z);
+diff --git a/Source/CheesyDoesIt/RCCore/RCSim.cpp b/Source/CheesyDoesIt/RCCore/RCSim.cpp
+index db5fb56..5f901b0 100644
+--- a/Source/CheesyDoesIt/RCCore/RCSim.cpp
++++ b/Source/CheesyDoesIt/RCCore/RCSim.cpp
+@@ -643,7 +643,7 @@ namespace rc
+ 		if (bGround || !bPlay) Spin += V * Dt / Radius;
+ 		else Spin += V * Dt / Radius * 0.9;
+ 		if (bPlay && !bDone) Triggers();
+-		if (State != EState::Void && Y < (W->Drop > 0 ? std::max(W->Floor, CP.Y - W->Drop) : W->Floor))
++		if (State != EState::Void && (Pinched() || Y < (W->Drop > 0 ? std::max(W->Floor, CP.Y - W->Drop) : W->Floor)))
+ 		{
+ 			Emit(EEvent::Void);
+ 			if (bPlay && !bDone) ++Falls;
+@@ -667,6 +667,29 @@ namespace rc
+ 		}
+ 	}
+ 
++	// ¿Cae por una rendija que una pieza móvil acaba de cerrar, como la del funicular al llegar al andén? Ya no cabe ni puede salir:
++	// se pierde ahí mismo, como en el vacío, en vez de seguir cayendo metido en la pieza
++	bool Sim::Pinched() const
++	{
++		if (bGround || VY >= 0) return false;
++		// cuánto queda dentro (positivo) o fuera (negativo) un punto de una caja que le llega más arriba de los pies
++		const auto Depth = [this](const Collider& C, double PX, double PZ)
++		{
++			if (C.Shape != EShape::Box || C.Bot > Y + 1.4 || std::max(C.Y0, C.Y1) <= Y + StepHeight) return -1e9;
++			return std::min(std::min(PX - C.X0, C.X1 - PX), std::min(PZ - C.Z0, C.Z1 - PZ));
++		};
++		const double FX = std::sin(Yaw) * 0.35, FZ = -std::cos(Yaw) * 0.35; // los mismos tres puntos que usa Walls
++		for (const Collider& C : W->Cols)
++		{
++			if (C.Mover < 0 || W->Movers[static_cast<size_t>(C.Mover)].Kind != EMover::Glide || Depth(C, X, Z) <= 0.05) continue;
++			for (const Collider& Fixed : W->Cols)
++				if (Fixed.Mover < 0)
++					for (int I = -1; I < 2; ++I)
++						if (Depth(Fixed, X + FX * I, Z + FZ * I) > -0.21) return true;
++		}
++		return false;
++	}
++
+ 	// Sube o cae. Al saltar debajo de algo topa con la cabeza: sin esto entraba en la pieza y Walls lo sacaba de lado de golpe
+ 	void Sim::Rise(double Dt)
+ 	{
+diff --git a/Source/CheesyDoesIt/RCCore/RCSim.h b/Source/CheesyDoesIt/RCCore/RCSim.h
+index 7412b25..3cc6729 100644
+--- a/Source/CheesyDoesIt/RCCore/RCSim.h
++++ b/Source/CheesyDoesIt/RCCore/RCSim.h
+@@ -137,6 +137,7 @@ namespace rc
+ 		void Step(double Dt, Input In);
+ 		// Altura del apoyo bajo la rueda, o NoSupport. Límite = altura máxima aceptada.
+ 		double Support(double PX, double PZ, double Limit);
++		bool Pinched() const;
+ 		double LeanLimit() const { return bEasy ? 1.02 : 0.88; }
+ 
+ 		World* W;

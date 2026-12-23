@@ -1,0 +1,482 @@
+diff -ruN a/RCCore/RCBump.cpp b/RCCore/RCBump.cpp
+--- a/RCCore/RCBump.cpp	1970-01-01 00:00:00.000000000 +0000
++++ b/RCCore/RCBump.cpp	2026-12-23 06:57:59.352340105 +0000
+@@ -0,0 +1,62 @@
++#include "RCCore/RCBump.h"
++
++#include <algorithm>
++#include <cmath>
++
++namespace rc
++{
++	void Bumper::Contact(const std::vector<Sim*>& Sims, double R, const std::function<double()>& Random, const std::function<void(bool, size_t, size_t, double)>& Tell)
++	{
++		for (size_t I = 0; I < Sims.size(); ++I)
++			for (size_t J = I + 1; J < Sims.size(); ++J)
++			{
++				Sim &A = *Sims[I], &B = *Sims[J];
++				if (A.State == EState::Void || B.State == EState::Void) continue;
++				double DX = B.X - A.X, DZ = B.Z - A.Z, D = Hypot(DX, DZ);
++				const double DY = B.Y - A.Y;
++				if (D >= R * 2 || std::fabs(DY) > 1.7) continue;
++				if (D < 1e-4) { DX = 1; DZ = 0; D = 1; }
++				if (std::fabs(DY) > 0.9)
++				{
++					// uno cae encima del otro: rebota y lo tumba
++					const bool bTopIsB = DY > 0;
++					Sim &Top = bTopIsB ? B : A, &Under = bTopIsB ? A : B;
++					if (Top.VY < -1 && Top.State == EState::Play)
++					{
++						Top.VY = 6.2;
++						Top.Y = std::max(Top.Y, std::min(Under.Y + 1.75, Top.Y + 0.1)); // sube de a poco: de golpe se veía como un salto en el aire
++						Top.bGround = false;
++						Top.bJumped = true;
++						if (Under.State == EState::Play && Under.Grace <= 0)
++						{
++							Under.DPhi += (Random() < 0.5 ? -1 : 1) * 7;
++							Under.Phi += Sign(Under.DPhi) * 0.3;
++						}
++						Tell(true, bTopIsB ? J : I, bTopIsB ? I : J, 0);
++					}
++					continue;
++				}
++				const double NX = DX / D, NZ = DZ / D, Pen = std::min((R * 2 - D) / 2, 0.06);
++				A.X += -NX * Pen; A.Z += -NZ * Pen;
++				B.X += NX * Pen; B.Z += NZ * Pen;
++				A.Walls(); B.Walls(); // el empujón no puede dejar a nadie dentro de una pared
++				const double VN = (A.VX - B.VX) * NX + (A.VZ - B.VZ) * NZ;
++				if (VN <= 0) continue;
++				const double Kick = VN * 0.85;
++				A.VX -= NX * Kick; A.VZ -= NZ * Kick;
++				B.VX += NX * Kick; B.VZ += NZ * Kick;
++				if (VN <= 1.6) continue;
++				// quien llegaba más rápido desequilibra más al otro
++				const double FromA = A.VX * NX + A.VZ * NZ + Kick, FromB = -(B.VX * NX + B.VZ * NZ - Kick);
++				const auto Unbalance = [](Sim& Q, double SX, double SZ, double M)
++				{
++					if (Q.State != EState::Play || Q.Grace > 0) return;
++					const double Lateral = SX * std::cos(Q.Yaw) + SZ * std::sin(Q.Yaw);
++					Q.DPhi += (Lateral >= 0 ? 1 : -1) * (0.35 + 0.65 * std::fabs(Lateral)) * M;
++				};
++				Unbalance(B, NX, NZ, std::min(5.2, std::max(0.3, FromA) * 0.75));
++				Unbalance(A, -NX, -NZ, std::min(5.2, std::max(0.3, FromB) * 0.75));
++				Tell(false, I, J, VN);
++			}
++	}
++}
+diff -ruN a/RCCore/RCBump.h b/RCCore/RCBump.h
+--- a/RCCore/RCBump.h	1970-01-01 00:00:00.000000000 +0000
++++ b/RCCore/RCBump.h	2026-12-23 06:57:59.352410581 +0000
+@@ -0,0 +1,14 @@
++#pragma once
++// Choques y pisotones entre ratones. Los usan la partida de la plaza y la carrera. No depende del motor.
++#include <functional>
++#include <vector>
++#include "RCCore/RCSim.h"
++
++namespace rc
++{
++	struct Bumper
++	{
++		// Tell(pisotón, quién, a quién, fuerza): en un choque el orden no dice quién golpeó
++		static void Contact(const std::vector<Sim*>& Sims, double Radius, const std::function<double()>& Random, const std::function<void(bool, size_t, size_t, double)>& Tell);
++	};
++}
+diff -ruN a/RCCore/RCDuel.cpp b/RCCore/RCDuel.cpp
+--- a/RCCore/RCDuel.cpp	2026-12-23 06:57:59.348497825 +0000
++++ b/RCCore/RCDuel.cpp	2026-12-23 06:57:59.351475628 +0000
+@@ -1,4 +1,5 @@
+ #include "RCCore/RCDuel.h"
++#include "RCCore/RCBump.h"
+ #include <algorithm>
+ #include <utility>
+ #include <cmath>
+@@ -160,57 +161,11 @@
+ 
+ 	void Duel::Contact()
+ 	{
+-		const double R = Rules.Bump;
+-		for (size_t I = 0; I < Sims.size(); ++I)
+-			for (size_t J = I + 1; J < Sims.size(); ++J)
+-			{
+-				Sim &A = *Sims[I], &B = *Sims[J];
+-				if (A.State == EState::Void || B.State == EState::Void) continue;
+-				double DX = B.X - A.X, DZ = B.Z - A.Z, D = Hypot(DX, DZ);
+-				const double DY = B.Y - A.Y;
+-				if (D >= R * 2 || std::fabs(DY) > 1.7) continue;
+-				if (D < 1e-4) { DX = 1; DZ = 0; D = 1; }
+-				if (std::fabs(DY) > 0.9)
+-				{
+-					// uno cae encima del otro: rebota y lo tumba
+-					const bool bTopIsB = DY > 0;
+-					Sim &Top = bTopIsB ? B : A, &Under = bTopIsB ? A : B;
+-					if (Top.VY < -1 && Top.State == EState::Play)
+-					{
+-						Top.VY = 6.2;
+-						Top.Y = std::max(Top.Y, std::min(Under.Y + 1.75, Top.Y + 0.1)); // sube de a poco: de golpe se veía como un salto en el aire
+-						Top.bGround = false;
+-						Top.bJumped = true;
+-						if (Under.State == EState::Play && Under.Grace <= 0)
+-						{
+-							Under.DPhi += (Random() < 0.5 ? -1 : 1) * 7;
+-							Under.Phi += Sign(Under.DPhi) * 0.3;
+-						}
+-						Events.push_back({EDuelEvent::Stomp, static_cast<int>(bTopIsB ? J : I), static_cast<int>(bTopIsB ? I : J)});
+-					}
+-					continue;
+-				}
+-				const double NX = DX / D, NZ = DZ / D, Pen = std::min((R * 2 - D) / 2, 0.06);
+-				A.X += -NX * Pen; A.Z += -NZ * Pen;
+-				B.X += NX * Pen; B.Z += NZ * Pen;
+-				A.Walls(); B.Walls(); // el empujón no puede dejar a nadie dentro de una pared
+-				const double VN = (A.VX - B.VX) * NX + (A.VZ - B.VZ) * NZ;
+-				if (VN <= 0) continue;
+-				const double Kick = VN * 0.85;
+-				A.VX -= NX * Kick; A.VZ -= NZ * Kick;
+-				B.VX += NX * Kick; B.VZ += NZ * Kick;
+-				if (VN <= 1.6) continue;
+-				// quien llegaba más rápido desequilibra más al otro
+-				const double FromA = A.VX * NX + A.VZ * NZ + Kick, FromB = -(B.VX * NX + B.VZ * NZ - Kick);
+-				const auto Unbalance = [](Sim& Q, double SX, double SZ, double M)
+-				{
+-					if (Q.State != EState::Play || Q.Grace > 0) return;
+-					const double Lateral = SX * std::cos(Q.Yaw) + SZ * std::sin(Q.Yaw);
+-					Q.DPhi += (Lateral >= 0 ? 1 : -1) * (0.35 + 0.65 * std::fabs(Lateral)) * M;
+-				};
+-				Unbalance(B, NX, NZ, std::min(5.2, std::max(0.3, FromA) * 0.75));
+-				Unbalance(A, -NX, -NZ, std::min(5.2, std::max(0.3, FromB) * 0.75));
+-				Events.push_back({EDuelEvent::Hit, static_cast<int>(I), static_cast<int>(J), VN});
+-			}
++		std::vector<Sim*> All;
++		for (const auto& S : Sims) All.push_back(S.get());
++		Bumper::Contact(All, Rules.Bump, Random, [this](bool bStomp, size_t A, size_t B, double Value)
++		{
++			Events.push_back({bStomp ? EDuelEvent::Stomp : EDuelEvent::Hit, static_cast<int>(A), static_cast<int>(B), Value});
++		});
+ 	}
+ }
+diff -ruN a/RCCore/RCRace.cpp b/RCCore/RCRace.cpp
+--- a/RCCore/RCRace.cpp	1970-01-01 00:00:00.000000000 +0000
++++ b/RCCore/RCRace.cpp	2026-12-23 06:57:59.352681327 +0000
+@@ -0,0 +1,166 @@
++#include "RCCore/RCRace.h"
++
++#include <algorithm>
++#include <cmath>
++#include <numeric>
++#include "RCCore/RCBump.h"
++
++namespace rc
++{
++	Race::Race(World& InWorld, const std::vector<EWheel>& Wheels, const std::vector<bool>& Easy, std::function<double()> InRandom, RaceRules InRules)
++		: Rules(InRules), W(&InWorld), Random(std::move(InRandom))
++	{
++		Path.push_back(W->Start);
++		Path.insert(Path.end(), W->Checks.begin(), W->Checks.end());
++		if (W->Finish.bValid) Path.push_back({W->Finish.X, W->Finish.Y, W->Finish.Z});
++		Along.push_back(0);
++		for (size_t I = 1; I < Path.size(); ++I) Along.push_back(Along.back() + Hypot(Path[I].X - Path[I - 1].X, Path[I].Z - Path[I - 1].Z));
++
++		W->Sims.clear();
++		W->bTimetable = true;
++		for (size_t I = 0; I < Wheels.size(); ++I) Sims.push_back(std::make_unique<Sim>(*W, Wheels[I], I < Easy.size() && Easy[I]));
++		// los puestos se sortean: los de delante salen con algo de ventaja
++		std::vector<Respawn> Slots = Grid();
++		for (size_t I = Slots.size(); I > 1; --I) std::swap(Slots[I - 1], Slots[static_cast<size_t>(Random() * static_cast<double>(I))]);
++		for (size_t I = 0; I < Sims.size(); ++I)
++		{
++			Sims[I]->CP = Slots[I];
++			Sims[I]->Spawn(Slots[I]);
++			W->Sims.push_back(Sims[I].get());
++		}
++		Finish.assign(Sims.size(), -1);
++		Ghost.assign(Sims.size(), 0);
++		T = -Rules.Ready;
++	}
++
++	Race::~Race()
++	{
++		W->Sims.clear();
++		W->bTimetable = false;
++	}
++
++	// Dos filas de dos mirando a la pista. Si el suelo de la salida es más chico, se juntan
++	std::vector<Respawn> Race::Grid()
++	{
++		const Respawn& S = W->Start;
++		const double FX = std::sin(S.Yaw), FZ = -std::cos(S.Yaw), RX = -FZ, RZ = FX;
++		std::vector<Respawn> Slots;
++		for (double Scale = 1; Scale > 0.35; Scale -= 0.15)
++		{
++			Slots.clear();
++			bool bFits = true;
++			for (size_t I = 0; I < Sims.size(); ++I)
++			{
++				const double Side = (I % 2 ? 1.7 : -1.7) * Scale, Back = I < 2 ? 0 : 2.6 * Scale;
++				Respawn At = S;
++				At.X += RX * Side - FX * Back;
++				At.Z += RZ * Side - FZ * Back;
++				bFits = bFits && std::fabs(Sims[I]->Support(At.X, At.Z, S.Y + 0.3) - S.Y) < 0.3;
++				Slots.push_back(At);
++			}
++			if (bFits) break;
++		}
++		return Slots;
++	}
++
++	double Race::Progress(int Player) const
++	{
++		const Sim& S = *Sims[static_cast<size_t>(Player)];
++		const size_t From = std::min(static_cast<size_t>(S.CheckIndex + 1), Path.size() - 1);
++		if (S.bDone || From + 1 >= Path.size()) return Along.back();
++		const Respawn &A = Path[From], &B = Path[From + 1];
++		const double DX = B.X - A.X, DZ = B.Z - A.Z, Long = Along[From + 1] - Along[From];
++		if (Long < 1e-6) return Along[From];
++		const double Part = ((S.X - A.X) * DX + (S.Z - A.Z) * DZ) / (Long * Long);
++		return Along[From] + std::max(0.0, std::min(1.0, Part)) * Long;
++	}
++
++	std::vector<int> Race::Order() const
++	{
++		std::vector<int> List(Sims.size());
++		std::iota(List.begin(), List.end(), 0);
++		std::stable_sort(List.begin(), List.end(), [this](int A, int B)
++		{
++			const double FA = Finish[static_cast<size_t>(A)], FB = Finish[static_cast<size_t>(B)];
++			if (FA >= 0 || FB >= 0) return FA >= 0 && (FB < 0 || FA < FB);
++			return Progress(A) > Progress(B);
++		});
++		return List;
++	}
++
++	// El último, muy atrás, reaparece un control más adelante: así sigue en la pelea y no corre solo
++	void Race::Lift(size_t Player)
++	{
++		const std::vector<int> Now = Order();
++		if (Sims.size() < 2 || Now.back() != static_cast<int>(Player)) return;
++		const double First = Progress(Now.front());
++		Sim& S = *Sims[Player];
++		const size_t Next = static_cast<size_t>(S.CheckIndex + 1);
++		if (First - Progress(static_cast<int>(Player)) <= Rules.Behind || Next >= W->Checks.size() || Along[Next + 1] >= First - Rules.Margin) return;
++		S.CheckIndex = static_cast<int>(Next);
++		S.CP = W->Checks[Next];
++		S.Spawn(S.CP);
++		Events.push_back({ERaceEvent::Lift, static_cast<int>(Player), -1, static_cast<double>(Next)});
++	}
++
++	void Race::Step(double Dt, const std::vector<Input>& In)
++	{
++		const bool bWaiting = T < 0;
++		T += Dt;
++		if (bWaiting && T >= 0)
++		{
++			std::fill(Ghost.begin(), Ghost.end(), Rules.Ghost); // en la salida van apretados
++			Events.push_back({ERaceEvent::Go});
++		}
++		for (size_t I = 0; I < Sims.size(); ++I)
++		{
++			Sim& S = *Sims[I];
++			const size_t Seen = S.Events.size();
++			S.Step(Dt, bWaiting || bDone || S.bDone || I >= In.size() ? Input() : In[I]);
++			Ghost[I] = std::max(0.0, Ghost[I] - Dt);
++			for (size_t E = Seen; E < S.Events.size(); ++E)
++			{
++				if (S.Events[E].Type != EEvent::Respawn) continue;
++				Ghost[I] = Rules.Ghost;
++				if (!bDone) Lift(I);
++			}
++		}
++
++		std::vector<Sim*> Solid;
++		std::vector<int> Who;
++		for (size_t I = 0; I < Sims.size(); ++I)
++			if (!Ghosted(static_cast<int>(I))) { Solid.push_back(Sims[I].get()); Who.push_back(static_cast<int>(I)); }
++		Bumper::Contact(Solid, Rules.Bump, Random, [&](bool bStomp, size_t A, size_t B, double Value)
++		{
++			Events.push_back({bStomp ? ERaceEvent::Stomp : ERaceEvent::Hit, Who[A], Who[B], Value});
++		});
++		if (bDone || bWaiting) return;
++
++		// quienes llegan en el mismo paso se ordenan por lo que entraron en la meta, no por su número
++		std::vector<size_t> New;
++		for (size_t I = 0; I < Sims.size(); ++I)
++			if (Sims[I]->bDone && Finish[I] < 0) New.push_back(I);
++		const auto Depth = [this](size_t I) { return Hypot(Sims[I]->X - W->Finish.X, Sims[I]->Z - W->Finish.Z); };
++		std::sort(New.begin(), New.end(), [&](size_t A, size_t B) { return Depth(A) < Depth(B); });
++		for (size_t K = 0; K < New.size(); ++K)
++		{
++			Finish[New[K]] = T + static_cast<double>(K) * 1e-6;
++			Events.push_back({ERaceEvent::Finish, static_cast<int>(New[K]), -1, T});
++			if (Left >= 0 || Sims.size() == 1) continue;
++			Left = Rules.LastCall;
++			Events.push_back({ERaceEvent::LastCall, -1, -1, Left});
++		}
++
++		const int First = Order().front();
++		if (First != Leader)
++		{
++			Leader = First;
++			Events.push_back({ERaceEvent::Lead, First});
++		}
++		const bool bAll = std::all_of(Finish.begin(), Finish.end(), [](double F) { return F >= 0; });
++		if (Left >= 0) Left = std::max(0.0, Left - Dt);
++		if (!bAll && Left != 0) return;
++		bDone = true;
++		Events.push_back({ERaceEvent::Over, First});
++	}
++}
+diff -ruN a/RCCore/RCRace.h b/RCCore/RCRace.h
+--- a/RCCore/RCRace.h	1970-01-01 00:00:00.000000000 +0000
++++ b/RCCore/RCRace.h	2026-12-23 06:57:59.352524988 +0000
+@@ -0,0 +1,56 @@
++#pragma once
++// Carrera de 2 a 4 en el mismo mapa y a la vez: se ven, chocan y gana el primero en llegar. No depende del motor.
++#include <functional>
++#include <memory>
++#include <vector>
++#include "RCCore/RCSim.h"
++
++namespace rc
++{
++	struct RaceRules
++	{
++		double Ready = 3;        // cuenta atrás antes de salir
++		double LastCall = 30;    // segundos que quedan para los demás cuando llega el primero
++		double Bump = 0.62;      // radio de contacto entre ruedas
++		double Ghost = 2.5;      // segundos sin choques al salir y al reaparecer
++		double Behind = 20;      // el último, si va más atrás que esto, reaparece un control más adelante
++		double Margin = 5;       // pero nunca a menos de esto del primero
++	};
++
++	enum class ERaceEvent { Go, Lead, Finish, LastCall, Over, Lift, Stomp, Hit };
++	struct RaceEvent { ERaceEvent Type; int A = -1, B = -1; double Value = 0; };
++
++	class Race
++	{
++	public:
++		// Easy: modo relajado de cada jugador. Random entre 0 y 1, sin llegar a 1
++		Race(World& InWorld, const std::vector<EWheel>& Wheels, const std::vector<bool>& Easy, std::function<double()> InRandom, RaceRules InRules = {});
++		~Race();
++		Race(const Race&) = delete;
++		Race& operator=(const Race&) = delete;
++
++		void Step(double Dt, const std::vector<Input>& In);
++		int Count() const { return static_cast<int>(Sims.size()); }
++		double Progress(int Player) const;                     // metros de recorrido, siguiendo los controles
++		std::vector<int> Order() const;                        // jugadores del primero al último
++		bool Ghosted(int Player) const { return Ghost[static_cast<size_t>(Player)] > 0 || Finish[static_cast<size_t>(Player)] >= 0; }
++
++		RaceRules Rules;
++		std::vector<std::unique_ptr<Sim>> Sims;
++		std::vector<double> Finish;      // tiempo de llegada; negativo = aún corre o no llegó
++		std::vector<RaceEvent> Events;   // los vacía quien los consume
++		double T = 0;                    // tiempo de carrera; negativo durante la cuenta atrás
++		double Left = -1;                // segundos que quedan tras la primera llegada; negativo = nadie ha llegado
++		int Leader = -1;
++		bool bDone = false;
++
++	private:
++		std::vector<Respawn> Grid();
++		void Lift(size_t Player);
++		World* W;
++		std::function<double()> Random;
++		std::vector<double> Ghost;
++		std::vector<Respawn> Path;       // salida, controles y meta
++		std::vector<double> Along;       // metros recorridos al llegar a cada punto
++	};
++}
+diff -ruN a/RCCore/RCSim.cpp b/RCCore/RCSim.cpp
+--- a/RCCore/RCSim.cpp	2026-12-23 06:57:59.348508124 +0000
++++ b/RCCore/RCSim.cpp	2026-12-23 06:57:59.352592590 +0000
+@@ -202,8 +202,42 @@
+ 		}
+ 	}
+ 
++	// ida y vuelta con descanso en los dos extremos; Rest = parte del ciclo que espera al salir
++	static double There(double Time, double Cycle, double Rest)
++	{
++		const double C = std::fmod(Time, Cycle) / Cycle, Ride = 0.5 - Rest;
++		return C < 0.5 ? Smooth((C - Rest) / Ride) : 1 - Smooth((C - 0.5 - Rest) / Ride);
++	}
++
++	void Sim::StepTimetable(double Dt)
++	{
++		for (int I = 0; I < static_cast<int>(W->Movers.size()); ++I)
++		{
++			Mover& M = W->Movers[I];
++			if (M.Kind != EMover::Pulley && M.Kind != EMover::Balloon) continue;
++			const bool bPulley = M.Kind == EMover::Pulley;
++			const double Next = M.Range * (bPulley ? There(T, W->PulleyCycle, 0.2) : There(T, W->BalloonCycle, 0.16));
++			const double Delta = Next - M.Pos;
++			M.Pos = Next;
++			M.Vel = Delta / Dt;
++			if (bPulley)
++			{
++				M.OY = Next;
++				W->Movers[I + 1].OY = -Next;
++				ShiftColliders(*W, I, Delta, 0, M.Vel, 0);
++				ShiftColliders(*W, I + 1, -Delta, 0, -M.Vel, 0);
++			}
++			else
++			{
++				M.OZ = -Next;
++				ShiftColliders(*W, I, 0, -Delta, 0, -M.Vel);
++			}
++		}
++	}
++
+ 	void Sim::StepReactive(double Dt)
+ 	{
++		if (W->bTimetable) return StepTimetable(Dt);
+ 		for (int I = 0; I < static_cast<int>(W->Movers.size()); ++I)
+ 		{
+ 			Mover& M = W->Movers[I];
+@@ -259,7 +293,7 @@
+ 	// Al aterrizar con fuerza tu cesta cede, y quien esté quieto en la otra sale despedido.
+ 	void Sim::LandReactive(double Impact)
+ 	{
+-		if (Impact < 1.5 || On < 0) return;
++		if (Impact < 1.5 || On < 0 || W->bTimetable) return;
+ 		const int Index = W->Cols[On].Mover;
+ 		if (Index < 0) return;
+ 		const EMover Kind = W->Movers[Index].Kind;
+diff -ruN a/RCCore/RCSim.h b/RCCore/RCSim.h
+--- a/RCCore/RCSim.h	2026-12-23 06:57:59.348423301 +0000
++++ b/RCCore/RCSim.h	2026-12-23 06:57:59.352472044 +0000
+@@ -90,6 +90,9 @@
+ 		Respawn Start;
+ 		double Floor = -7;
+ 		double Drop = 0;                         // si no es 0, se pierde al caer Drop metros bajo el último control
++		// En una carrera las cestas y el globo van solos, a horario e igual para todos: si reaccionaran a quien se sube, uno dejaría sin paso a los demás
++		bool bTimetable = false;
++		double PulleyCycle = 6, BalloonCycle = 11;  // segundos de ida y vuelta
+ 		double TurnScale = 1;                    // la partida con cámara fija gira más rápido
+ 		double AirPush = 1.1;                    // empuje hacia delante en el aire, m/s²
+ 	};
+@@ -149,12 +152,13 @@
+ 		void Assist(double Dt);
+ 		void ResetReactive();
+ 		void StepReactive(double Dt);
++		void StepTimetable(double Dt);
+ 		void LandReactive(double Impact);
+ 		int Riders(int MoverIndex) const;
+ 		void Rise(double Dt);
+ 		void Duck();
+ 		void Walls();
+-		friend class Duel;
++		friend struct Bumper;
+ 		void Push(double NX, double NZ, double P) { X += NX * P; Z += NZ * P; }
+ 		void Triggers();
+ 
+diff -ruN a/RCCore/RCWatch.cpp b/RCCore/RCWatch.cpp
+--- a/RCCore/RCWatch.cpp	2026-12-23 06:57:59.348522750 +0000
++++ b/RCCore/RCWatch.cpp	2026-12-23 06:57:59.352171619 +0000
+@@ -98,7 +98,7 @@
+ 		{
+ 			const Mover& M = W.Movers[I];
+ 			const double Step = std::fabs(M.Pos - Last[I]);
+-			if (bKnown && (M.Kind == EMover::Pulley || M.Kind == EMover::Balloon) && Step > M.VMax * Dt * 1.01 + 1e-9)
++			if (bKnown && (M.Kind == EMover::Pulley || M.Kind == EMover::Balloon) && Step > M.VMax * (W.bTimetable ? 1.3 : 1.0) * Dt * 1.01 + 1e-9)
+ 			{
+ 				++Fast;
+ 				if (First.empty()) First = "pieza movil " + std::to_string(I) + " va a " + std::to_string(Step / Dt) + " m/s y su maximo es " + std::to_string(M.VMax);

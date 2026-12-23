@@ -1,0 +1,6 @@
+# Carrera en el mismo mapa: núcleo (23-dic). Va después de fisicas-2 y del ratón vivo
+`carrera.patch` (patch -p1 -l desde Source/CheesyDoesIt) añade a RCCore: `RCRace` (reglas), `RCBump` (choques, sacados de RCDuel sin cambiar nada: 300 partidas idénticas) y el horario de cestas y globo (`World::bTimetable`: 6 y 11 s de ida y vuelta).
+Reglas: cuenta atrás 3 s; puestos de salida al azar; gana el primero; los demás tienen 30 s más; 2,5 s sin choques al salir y al reaparecer; el último, si va a más de 20 m, reaparece un control más adelante y nunca a menos de 5 m del primero. `Order()` da los puestos; `Events` avisa Go, Lead, Finish, LastCall, Over, Lift, Stomp, Hit.
+Usar `Race::Step` en vez de llamar a cada `Sim::Step`: el mundo avanza una vez.
+Medido fuera de Unreal en París 2 con corredores simulados (`carreras.cpp`): 230 carreras de 4, 919 de 920 corredores llegan; primero 72-75 s, último 85-89 s, 1,0-1,2 caídas cada uno, unos 7 cambios de líder; victorias por jugador 59/50/56/65. Con 2 y 3 (40 y 40): llegan todos. Vigilante: 0 fallos. No medido: personas, Unreal, otros lugares.
+Falta en Unreal: vista dividida con cada cámara, marcador por vista, nombres sobre los rivales, ratón translúcido mientras no choca, sala con «Plaza» o «Carrera», resultados, y elegir lugar.

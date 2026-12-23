@@ -1,7 +1,7 @@
 # Físicas, segunda auditoría (23-dic)
 Seis arreglos en RCCore (RCSim, RCDuel). `fisicas.patch` se aplica con `patch -p1 -l` desde Source/CheesyDoesIt; RCCore/ es el resultado sobre interfaz + vals + idiomas.
 1. La partida ya no queda abierta si alguien no juega: 15 s para los demás arcos tras el primer punto, y el empate en la meta se juega con un solo arco y solo entre los empatados.
-2. Quien rueda fuera de una plataforma móvil conserva su velocidad.
+2. Quien sale rodando del globo conserva su velocidad (solo el globo: en las placas del vals cambiaba el cielo 2, que ya está medido).
 3. El pisotón ya no sube al ratón de golpe.
 4. Un empujón no mete a nadie en una tarima.
 5. Un techo que baja empuja hacia abajo, no de lado.

@@ -518,7 +518,12 @@ namespace rc
 			if (D < -(0.05 + Sp * Dt * 1.3))
 			{
 				bGround = false;
-				if (On >= 0) { VX += W->Cols[On].VX; VZ += W->Cols[On].VZ; } // sale con la velocidad de lo que lo llevaba, igual que al saltar
+				if (On >= 0 && W->Cols[On].Mover >= 0 && W->Movers[static_cast<size_t>(W->Cols[On].Mover)].Kind == EMover::Balloon)
+				{
+					// al salir rodando del globo conserva su velocidad, igual que al saltar. Las piezas del vals no: los cielos están medidos sin eso
+					VX += W->Cols[On].VX;
+					VZ += W->Cols[On].VZ;
+				}
 				On = -1;
 				VY = Clamp(VYSmooth, -3, 4.6);
 			}

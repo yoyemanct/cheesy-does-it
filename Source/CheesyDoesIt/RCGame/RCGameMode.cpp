@@ -723,6 +723,12 @@ void ARCGameMode::UpdateAudio(double RealDt)
 }
 
 #if RC_PRUEBAS
+// Shipping no escribe registro: cada resultado queda también en resumen.txt
+static void TellTest(const FString& Dir, const FString& Text)
+{
+	FFileHelper::SaveStringToFile(Text + LINE_TERMINATOR, *(Dir / TEXT("resumen.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+}
+
 void ARCGameMode::CaptureShot(const FString& Name)
 {
 	double Total = 0, Worst = 0;
@@ -777,8 +783,7 @@ void ARCGameMode::ScriptEnd()
 	const FString Result = FString::Printf(TEXT("%s t=%.2f meta=%d caidas=%d quesitos=%d fps=%.1f fps1%%=%.1f fpsmin=%.1f cuadros=%d guardado=%d vistas=%d"), *Name, ScriptStep * rc::FixedDt, Sim->bDone ? 1 : 0, Sim->Falls,
 		BitsTaken(), Total > 0 ? Count / Total : 0.0, Count > 0 ? 1.0 / CaptureFrames[FMath::Min(Count - 1, Count * 99 / 100)] : 0.0, Count > 0 ? 1.0 / CaptureFrames.Last() : 0.0, Count, bSaved ? 1 : 0, 1 + Others.Num());
 	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guion] %s"), *Result);
-	// Shipping no escribe registro: el resultado queda también en un archivo
-	FFileHelper::SaveStringToFile(Result + LINE_TERMINATOR, *(ScriptOut / TEXT("resumen.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+	TellTest(ScriptOut, Result);
 	SplitEnd();
 	Script.Reset();
 }
@@ -862,7 +867,9 @@ void ARCGameMode::SplitEnd()
 	for (int32 Mouse = 0; Mouse <= Others.Num(); ++Mouse)
 	{
 		const rc::Sim& S = Mouse ? *Others[Mouse - 1].Sim : *Sim;
-		UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guion] vigilancia raton %d en z=%.0f, %d caidas: %s"), Mouse + 1, S.Z, S.Falls, UTF8_TO_TCHAR(Watches[Mouse].Report().c_str()));
+		const FString Watched = FString::Printf(TEXT("vigilancia raton %d en z=%.0f, %d caidas: %s"), Mouse + 1, S.Z, S.Falls, UTF8_TO_TCHAR(Watches[Mouse].Report().c_str()));
+		UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guion] %s"), *Watched);
+		TellTest(ScriptOut, Watched);
 	}
 	LevelActor->SimWorld.Sims.clear();
 }
@@ -969,9 +976,13 @@ void ARCGameMode::DuelTest(double RealDt)
 	for (double Frame : CaptureFrames) Total += Frame;
 	CaptureFrames.Sort();
 	const int32 Count = CaptureFrames.Num();
-	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] partida %d jugadores=%d gana=%d puntos=%s rondas=%d t=%.1f caidas=%d fps=%.1f fps1%%=%.1f fpsmin=%.1f"), ++DuelPlayed, Duel->Count(), Duel->Rules()->Winner + 1, *Score,
+	const FString Result = FString::Printf(TEXT("partida %d jugadores=%d gana=%d puntos=%s rondas=%d t=%.1f caidas=%d fps=%.1f fps1%%=%.1f fpsmin=%.1f"), ++DuelPlayed, Duel->Count(), Duel->Rules()->Winner + 1, *Score,
 		Duel->Rules()->Round, Duel->Rules()->T, Falls, Total > 0 ? Count / Total : 0.0, Count > 0 ? 1.0 / CaptureFrames[FMath::Min(Count - 1, Count * 99 / 100)] : 0.0, Count > 0 ? 1.0 / CaptureFrames.Last() : 0.0);
-	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] vigilancia partida %d: %s"), DuelPlayed, *Duel->WatchReport());
+	const FString Watched = FString::Printf(TEXT("vigilancia partida %d: %s"), DuelPlayed, *Duel->WatchReport());
+	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] %s"), *Result);
+	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] %s"), *Watched);
+	TellTest(CaptureDir, Result);
+	TellTest(CaptureDir, Watched);
 	CaptureFrames.Reset();
 	DuelTime = 0;
 	if (DuelPlayed < DuelGames) { StartRun(); return; }

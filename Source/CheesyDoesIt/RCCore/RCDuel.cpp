@@ -1,11 +1,12 @@
 #include "RCCore/RCDuel.h"
-#include "RCCore/RCRig.h"
 #include <algorithm>
 #include <utility>
 #include <cmath>
 
 namespace rc
 {
+	static double DuelTurn(double A) { return std::atan2(std::sin(A), std::cos(A)); } // aparte de WrapAngle, para no depender del dibujo
+
 	Input Steering(const Sim& S, double AX, double AZ, bool bJump)
 	{
 		Input In;
@@ -15,7 +16,7 @@ namespace rc
 			In.bBrake = S.V > 0.4 && !bJump;
 			return In;
 		}
-		const double E = WrapAngle(std::atan2(AX, -AZ) - S.Yaw), Off = std::fabs(E);
+		const double E = DuelTurn(std::atan2(AX, -AZ) - S.Yaw), Off = std::fabs(E);
 		In.bGo = Off < 1.15;
 		In.bBrake = Off > 1.15 && S.V > 1.6;
 		In.Steer = Clamp(E * 3 - 0.35 * S.YawR, -1, 1);

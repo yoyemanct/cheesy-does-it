@@ -1,0 +1,12 @@
+# Cuatro caidas seguidas en modo real: susto, sudor y las cuatro formas de caer
+nivel paris
+facil 0
+t 1.30 4.00 rodar
+t 1.30 4.00 equilibrio 1
+t 9.30 12.00 rodar
+t 9.30 12.00 equilibrio -1
+t 17.30 20.00 rodar
+t 17.30 20.00 equilibrio 1
+t 25.30 28.00 rodar
+t 25.30 28.00 equilibrio -1
+fin 33

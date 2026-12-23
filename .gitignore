@@ -6,4 +6,7 @@ Saved/
 *.sln
 *.slnx
 *.VC.db
-Build/
+Build/*
+!Build/Windows/
+Build/Windows/*
+!Build/Windows/PipelineCaches/

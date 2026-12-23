@@ -186,6 +186,26 @@ def halo():
 return C * (pow(a, 3.0) * 1.5 + pow(a, 14.0) * 3.2) * (0.88 + 0.12 * sin(T * (1.5 + S * 3.0) + S * 40.0));"""
 
 
+def string():
+    """Vaivén de una cuerda. Entradas: UV (V va de punta a punta), D (hacia arriba en el mundo), A (cm en el centro)."""
+    return "return D.xyz * A * cos((UV.y - 0.5) * 3.14159265);"
+
+
+def beam():
+    """Haz del arco encendido: fuerte abajo y sin borde. Entradas: N, V, UV (V = 1 arriba), F."""
+    return """float s = pow(abs(dot(normalize(N), normalize(V))), 2.5);
+return float3(1.0, 0.42, 0.08) * F * s * pow(saturate(1.0 - UV.y), 1.6);"""
+
+
+# luz ambiente del anochecer en la Plaza, medida en el prototipo sobre una bola blanca (madrid2.cjs): media y lo que cambia hacia arriba
+PLAZA = (.1965, .1632, .3636), (.0353, .1265, .2627)
+
+
+def plaza():
+    """Cúpula de la Plaza: no sale en cámara, da la luz ambiente. Entradas: V (de la superficie a la cámara, ejes de Unreal)."""
+    return "return max(%s - %s * V.z, 0.0);" % tuple(vec(q) for q in PLAZA)
+
+
 if __name__ == "__main__":  # para Tests/ver_cielo.cjs
     import json
     print(json.dumps({"cielo": {q: sky(q) for q in HOURS}, "nubes": {q: sea_color(q) for q in HOURS}, "alto": sea_height(), "bruma": haze()}))

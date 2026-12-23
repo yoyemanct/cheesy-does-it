@@ -371,6 +371,10 @@ def check_mesh(info):
         out.append("%s: %d material slots, expected %d" % (info["name"], len(s), len(info["materials"])))
     if any(m.get_editor_property("material_interface") is None for m in s):
         out.append("%s: a material slot is empty" % info["name"])
+    # al reimportar sobre una malla vieja, Unreal deja en gris los materiales que antes no tenía: hay que borrar el .uasset y repetir
+    elif info["name"] != "SM_Wheel_queso":
+        out += ["%s: slot %s uses %s; delete the mesh asset and import again" % (info["name"], m.get_editor_property("material_slot_name"), m.get_editor_property("material_interface").get_name())
+                for m in s if m.get_editor_property("material_interface").get_name() != str(m.get_editor_property("material_slot_name"))]
     return out
 
 

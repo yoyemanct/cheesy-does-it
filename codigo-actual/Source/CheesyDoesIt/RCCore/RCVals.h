@@ -40,4 +40,19 @@ namespace rc
 
 	// tela entre dos placas del fuelle: Back es el borde delantero de la placa de atrás; Front, el trasero de la de adelante
 	Pose Cloth(double X, double Y, double Back, double Front);
+
+	// ---------- Plaza Mayor ----------
+	constexpr int StringCount = 6;
+	constexpr int PlazaNotes = 9;
+	// rasgueo al ganar un punto: 1 al empezar y se apaga en un par de segundos. Since: segundos desde el punto
+	double Strum(double Since);
+	// cuánto se abre la cuerda, en metros: dos graves en el uno, dos medias en el dos y dos agudas en el tres
+	double StringSwing(int Index, double Time, double Beat, double Strummed);
+	// desplazamiento del centro de la cuerda en este instante
+	double StringOffset(int Index, double Time, double Swing);
+	// brillo de cada grupo de bombillas (0 a 2): uno por tiempo del vals
+	double BulbGroup(int Group, double Time, double Beat);
+	Pose PlazaNote(int Index, const Vec3& Guitar, double Time, double Beat);
+	// plato de la caja de música (0) y caballito (1)
+	std::vector<Pose> Carousel(const Vec3& Box, double Time, double Beat);
 }

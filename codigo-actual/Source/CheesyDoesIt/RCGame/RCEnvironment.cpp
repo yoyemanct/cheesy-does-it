@@ -161,22 +161,29 @@ void ARCEnvironment::ApplyParis()
 // Mañana en la plaza. La cámara no se mueve y apenas ve el cielo: sin nubes volumétricas y con la exposición fija.
 void ARCEnvironment::ApplyMadrid()
 {
-	const FVector ToSun = RCConv::Position(-0.372, 0.785, 0.496).GetSafeNormal();
+	// [plaza] anochecer. El relleno sale de la cúpula M_RC_Cielo_plaza que pone ARCVals: es la luz ambiente medida en el prototipo
+	Atmosphere->SetVisibility(false);
+	const FVector ToSun = RCConv::Position(0.07, 1.0, 0.5).GetSafeNormal();
 	Sun->SetWorldRotation((-ToSun).Rotation());
-	Sun->SetIntensity(RCLight::Get(TEXT("sol"), 3.f));
-	Sun->SetLightColor(FLinearColor(1.f, RCLight::Get(TEXT("solv"), 0.9f), RCLight::Get(TEXT("sola"), 0.75f)));
-	SkyLight->SetIntensity(RCLight::Get(TEXT("relleno"), 15.f));
+	Sun->SetIntensity(RCLight::Get(TEXT("sol"), 2.5f));
+	Sun->SetLightColor(FLinearColor(FColor::FromHex(TEXT("ffe6cf"))));
+	SkyLight->SetIntensity(RCLight::Get(TEXT("relleno"), 1.f));
 	SkyLight->SetLightColor(FLinearColor(RCLight::Get(TEXT("rr"), 1.f), RCLight::Get(TEXT("rg"), 1.f), RCLight::Get(TEXT("rb"), 1.f)));
-	SkyLight->bLowerHemisphereIsBlack = false;
-	SkyLight->SetLowerHemisphereColor(FLinearColor(1.f, 0.9f, 0.8f) * RCLight::Get(TEXT("abajo"), 0.3f));
+	SkyLight->bLowerHemisphereIsBlack = false; // la cúpula ya tiene color por debajo del horizonte
 	SkyLight->MarkRenderStateDirty();
-	Atmosphere->SetSkyLuminanceFactor(FLinearColor(1.f, 1.f, 1.f));
-	Atmosphere->SetMultiScatteringFactor(1.f);
-	Fog->SetFogDensity(0.f);
+
+	// la niebla recta del prototipo va de 40 a 140 m; esta llega a la mitad en el mismo sitio
+	Fog->SetWorldLocation(FVector::ZeroVector);
+	Fog->SetFogDensity(RCLight::Get(TEXT("niebla"), 0.2f));
+	Fog->SetFogHeightFalloff(0.001f);
+	Fog->SetStartDistance(4000.f);
+	Fog->SetFogCutoffDistance(60000.f); // la cúpula, a 900 m, queda limpia
+	Fog->SetFogInscatteringColor(FLinearColor(FColor::FromHex(TEXT("3a3a80"))));
+
 	FPostProcessSettings& S = Post->Settings;
 	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
-	S.AutoExposureBias = RCLight::Get(TEXT("expo"), 0.f);
-	S.ColorSaturation = FVector4(1.05, 1.05, 1.05, 1.0);
+	S.AutoExposureBias = RCLight::Get(TEXT("expo"), 0.46f); // la misma equivalencia que en París y el cielo
+	S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
 }
 
 void ARCEnvironment::Apply(ERCAmbience Ambience)
@@ -286,7 +293,7 @@ void ARCEnvironment::Apply(ERCAmbience Ambience)
 void ARCEnvironment::ApplySky(const FString& Kind)
 {
 	FPostProcessSettings& S = Post->Settings;
-	if (Kind.IsEmpty()) return; // lo que cambia aquí lo vuelve a poner Apply en cada nivel
+	if (Kind.IsEmpty() || Kind == TEXT("plaza")) return; // la Plaza se ilumina en ApplyMadrid; lo que cambia aquí lo vuelve a poner Apply en cada nivel
 
 	struct FHour { FVector ToSun; const TCHAR* Sun; float SunPower; const TCHAR* Fog; float FogStart; float Exposure; };
 	const FHour Hour = Kind == TEXT("aurora") ? FHour{RCConv::Position(0.45, 0.8, 0.4), TEXT("fff0dc"), 2.8f, TEXT("3f7390"), 7000.f, 1.05f}

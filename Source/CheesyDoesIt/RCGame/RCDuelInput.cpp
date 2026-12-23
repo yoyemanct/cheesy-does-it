@@ -4,8 +4,8 @@
 
 int32 FRCDuelInput::KeySeat(const FKey& Key) const
 {
-	if (Key == EKeys::W || Key == EKeys::A || Key == EKeys::S || Key == EKeys::D || Key == EKeys::SpaceBar) return LeftSeat;
-	if (Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Enter || Key == EKeys::RightShift) return RightSeat;
+	if (Key == EKeys::W || Key == EKeys::A || Key == EKeys::S || Key == EKeys::D || Key == EKeys::SpaceBar || Key == EKeys::Q || Key == EKeys::E || Key == EKeys::F) return LeftSeat;
+	if (Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Enter || Key == EKeys::RightShift || Key == EKeys::N || Key == EKeys::M || Key == EKeys::BackSpace) return RightSeat;
 	return -1;
 }
 
@@ -20,6 +20,7 @@ FRCDuelInput::FPad& FRCDuelInput::Pad(int32 Device)
 void FRCDuelInput::Release()
 {
 	Keys.Reset();
+	for (bool& bAsked : bRetry) bAsked = false;
 	for (FPad& Item : Pads)
 	{
 		Item.X = Item.Y = 0;
@@ -29,6 +30,7 @@ void FRCDuelInput::Release()
 
 void FRCDuelInput::Begin(int32 InSeats)
 {
+	bOpen = true;
 	Seats = FMath::Clamp(InSeats, 0, MaxSeats);
 	LeftSeat = 0;
 	RightSeat = 1;
@@ -67,6 +69,7 @@ void FRCDuelInput::SetState(EState InState)
 // Un mando que aparece a mitad de partida toma el último lugar que nadie esté usando
 void FRCDuelInput::Join(FPad& Item)
 {
+	if (!bOpen) return;
 	for (int32 Seat = Seats - 1; Seat >= 0 && Item.Seat < 0; --Seat)
 	{
 		const bool bOwned = Pads.ContainsByPredicate([Seat](const FPad& Other) { return Other.Seat == Seat; });
@@ -88,11 +91,13 @@ bool FRCDuelInput::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEve
 			return true;
 		}
 		if (State != EState::Playing) return false;
-		const bool bUsed = Key == EKeys::Gamepad_FaceButton_Bottom || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_DPad_Down || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right;
+		const bool bUsed = Key == EKeys::Gamepad_FaceButton_Bottom || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_DPad_Down || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right
+			|| Key == EKeys::Gamepad_RightTrigger || Key == EKeys::Gamepad_LeftTrigger || Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder || Key == EKeys::Gamepad_FaceButton_Left;
 		if (bUsed && !Event.IsRepeat())
 		{
 			Join(Item);
 			Item.Down.Add(Key);
+			if (Key == EKeys::Gamepad_FaceButton_Left && Item.Seat >= 0) bRetry[Item.Seat] = true;
 		}
 		return true;
 	}
@@ -106,6 +111,7 @@ bool FRCDuelInput::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEve
 	if (!Event.IsRepeat()) // la tecla que pulsó el menú sigue repitiéndose: no cuenta
 	{
 		Keys.Add(Key);
+		if (Key == EKeys::F || Key == EKeys::BackSpace) bRetry[Seat] = true;
 		bTaken[Seat] = true;
 	}
 	return true;
@@ -156,4 +162,38 @@ void FRCDuelInput::Read(int32 Seat, double& OutX, double& OutZ, bool& bOutJump) 
 		OutZ += -Item.Y + Held(Item.Down, EKeys::Gamepad_DPad_Down) - Held(Item.Down, EKeys::Gamepad_DPad_Up);
 		bOutJump |= Item.Down.Contains(EKeys::Gamepad_FaceButton_Bottom);
 	}
+}
+
+rc::Input FRCDuelInput::ReadWheel(int32 Seat) const
+{
+	double X = 0, Z = 0;
+	rc::Input Out;
+	Read(Seat, X, Z, Out.bJump);
+	const auto Held = [](const TSet<FKey>& Set, const FKey& Key) { return Set.Contains(Key) ? 1.0 : 0.0; };
+	double Lean = 0;
+	if (Seat == LeftSeat) Lean += Held(Keys, EKeys::E) - Held(Keys, EKeys::Q);
+	if (Seat == RightSeat) Lean += Held(Keys, EKeys::M) - Held(Keys, EKeys::N);
+	for (const FPad& Item : Pads)
+	{
+		if (Item.Seat == Seat) Lean += Held(Item.Down, EKeys::Gamepad_RightShoulder) - Held(Item.Down, EKeys::Gamepad_LeftShoulder);
+	}
+	// los mismos umbrales que ARCPawn::ReadInput
+	Out.bGo = Z < -0.5;
+	Out.bBrake = Z > 0.5;
+	for (const FPad& Item : Pads) // RT y LT, como con un jugador
+	{
+		if (Item.Seat != Seat) continue;
+		Out.bGo |= Item.Down.Contains(EKeys::Gamepad_RightTrigger);
+		Out.bBrake |= Item.Down.Contains(EKeys::Gamepad_LeftTrigger);
+	}
+	Out.Steer = FMath::Abs(X) > 0.18 ? FMath::Clamp(X, -1.0, 1.0) : 0.0;
+	Out.Bal = FMath::Clamp(Lean, -1.0, 1.0);
+	return Out;
+}
+
+bool FRCDuelInput::TakeRetry(int32 Seat)
+{
+	const bool bAsked = bRetry[Seat];
+	bRetry[Seat] = false;
+	return bAsked;
 }

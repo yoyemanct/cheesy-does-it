@@ -726,18 +726,65 @@ namespace rcui
 	}
 
 	// ---------- con amigos ----------
+	std::vector<int> UI::Races() const
+	{
+		std::vector<int> Result;
+		for (size_t Index = 0; Index < M.Levels.size(); ++Index)
+		{
+			if (M.Levels[Index].bRace) Result.push_back(static_cast<int>(Index));
+		}
+		return Result;
+	}
+
 	void UI::StartLobby()
 	{
+		const std::vector<int> Where = Races();
 		H->Sound();
-		H->StartFriends(Room.Line());
+		std::vector<Seat> Line = Room.Line();
+		// en la carrera, las personas delante: solo ellas tienen vista
+		std::stable_partition(Line.begin(), Line.end(), [](const Seat& S) { return S.State != Seat::EState::Free; });
+		if (Game > 0 && Game <= static_cast<int>(Where.size())) H->StartRace(Line, M.Levels[static_cast<size_t>(Where[static_cast<size_t>(Game) - 1])].GameIndex);
+		else H->StartFriends(Room.Line());
+	}
+
+	// Las dos formas de jugar juntos, arriba a la derecha de la sala
+	void UI::DrawGames(float Right)
+	{
+		const std::vector<int> Where = Races();
+		const int Count = static_cast<int>(Where.size());
+		const auto Turn = [this, Count](int To) { Game = (To % (Count + 1) + Count + 1) % (Count + 1); H->Sound(); };
+		const Level& Race = M.Levels[static_cast<size_t>(Where[static_cast<size_t>(std::max(1, Game)) - 1])];
+		for (int Card = 0; Card < 2; ++Card)
+		{
+			const float X = Right - 948 + 484 * static_cast<float>(Card), Y = 42;
+			const bool bOn = (Game > 0) == (Card > 0);
+			const std::string Label = T(Card ? EText::RaceName : EText::PlazaName);
+			Add(X, Y, 464, 116, -1, [this, Card]() { if ((Game > 0) != (Card > 0)) { Game = Card; H->Sound(); } }, nullptr, false, Label);
+			if (bOn) Box(X - 6, Y - 6, 476, 128, 28, Cheese);
+			Box(X, Y, 464, 116, 22, bOn ? Cream : Wine, bOn ? 1 : 0.85f);
+			Image(M.Folder + "Etiqueta_" + (Card ? Art(Race.Id) : "madrid"), X + 14, Y + 8, 100, 100, bOn ? 1 : 0.6f);
+			Str(Label, X + 130, Y + 38, EFont::Title, 32, bOn ? Wax2 : Cream, 0, 316);
+			const bool bTurn = Card && bOn && Count > 1;
+			Str(Card ? Race.Name : T(EText::PlazaHint), X + (bTurn ? 168.f : 130.f), Y + 82, EFont::Bold, 26, bOn ? Wine : Cream, 0, bTurn ? 240.f : 316.f);
+			if (!bTurn) continue;
+			Str("<", X + 142, Y + 82, EFont::Bold, 34, Wine, 1);
+			Str(">", X + 436, Y + 82, EFont::Bold, 34, Wine, 1);
+			Add(X + 120, Y + 58, 46, 54, -1, [this, Turn, Count]() { Turn(Game > 1 ? Game - 1 : Count); }, nullptr, false, "lugar-");
+			Add(X + 412, Y + 58, 48, 54, -1, [this, Turn, Count]() { Turn(Game < Count ? Game + 1 : 1); }, nullptr, false, "lugar+");
+		}
 	}
 
 	void UI::DrawFriends()
 	{
 		Box(0, 0, W, Hh, 0, Wine, 0.8f);
 		const float Left = W / 2 - 848;
-		Str(T(EText::Friends), Left, 124, EFont::Title, 76, Cream);
-		Str(T(EText::FriendsRules, {std::to_string(M.FriendsTarget)}), Left, 200, EFont::Text, 30, Cream, 0, 1696);
+		const int Tracks = static_cast<int>(Races().size());
+		Game = std::min(Game, Tracks);
+		const bool bRace = Game > 0, bBots = bRace ? M.bRaceBots : M.bBots;
+		Room.bBots = bBots;
+		Str(T(EText::Friends), Left, 108, EFont::Title, 76, Cream, 0, Tracks > 0 ? 720.f : 1696.f);
+		Str(bRace ? T(EText::RaceRules, {std::to_string(static_cast<int>(M.Race.LastCall))}) : T(EText::FriendsRules, {std::to_string(M.FriendsTarget)}), Left, 210, EFont::Text, 30, Cream, 0, 1696);
+		if (Tracks > 0) DrawGames(Left + 1696);
 		int Pads = 0;
 		for (int Index = 0; Index < 4; ++Index)
 		{
@@ -757,10 +804,10 @@ namespace rcui
 				Add(X, Y, 80, 340, -1, [this, Index]() { Room.Turn(Index, -1); }, nullptr, false, "raton-");
 				Add(X + 316, Y, 80, 340, -1, [this, Index]() { Room.Turn(Index, 1); }, nullptr, false, "raton+");
 			}
-			if (!bFree || M.bBots) Str(S.Mouse < static_cast<int>(M.Mice.size()) ? M.Mice[static_cast<size_t>(S.Mouse)] : "", X + 84, Y + 381, EFont::Title, 36, Ink, 0, 296);
+			if (!bFree || bBots) Str(S.Mouse < static_cast<int>(M.Mice.size()) ? M.Mice[static_cast<size_t>(S.Mouse)] : "", X + 84, Y + 381, EFont::Title, 36, Ink, 0, 296);
 			if (!bFree && S.Device >= 0) ++Pads;
 			Para(bFree ? T(EText::SeatFree) : S.Device == KeysA ? T(EText::SeatKeysA) : S.Device == KeysB ? T(EText::SeatKeysB) : T(EText::SeatPad, {std::to_string(Pads)}), X + 32, Y + 416, 336, EFont::Text, 24, Ink);
-			const EText Status = bFree ? (M.bBots ? EText::SeatBot : EText::SeatEmpty) : S.State == Seat::EState::Ready ? EText::SeatReady : EText::SeatPicking;
+			const EText Status = bFree ? (bBots ? EText::SeatBot : EText::SeatEmpty) : S.State == Seat::EState::Ready ? EText::SeatReady : EText::SeatPicking;
 			Str(T(Status), X + 32, Y + 512, EFont::Bold, 28, bFree ? Cream : S.State == Seat::EState::Ready ? SeaText : Wax2, 0, 336);
 		}
 		const bool bGo = Room.CanStart();
@@ -771,7 +818,11 @@ namespace rcui
 			Box(W / 2 - 300, 860, 600, 84, 18, Cheese);
 			Str(T(EText::Start), W / 2, 902, EFont::Bold, 36, Wine, 1, 560);
 		}
-		Footer({{T(EText::KeySpace), "A", T(bGo ? EText::Start : EText::Ready), nullptr}, {"LR", "DPAD", T(EText::ChangeMouse), nullptr}, {T(EText::KeyEsc), "B", T(EText::Back), [this]() { Open(EScreen::Menu); }}});
+		else if (Room.Humans() < 2 && !bBots) Str(T(EText::NeedTwo), W / 2, 902, EFont::Bold, 32, Cream, 1, 1696);
+		std::vector<Hint> Hints = {{T(EText::KeySpace), "A", T(bGo ? EText::Start : EText::Ready), nullptr}, {"LR", "DPAD", T(EText::ChangeMouse), nullptr}};
+		if (Tracks > 0) Hints.push_back({"UD", "DPAD", T(EText::ChangeGame), [this, Tracks]() { Game = (Game + 1) % (Tracks + 1); }});
+		Hints.push_back({T(EText::KeyEsc), "B", T(EText::Back), [this]() { Open(EScreen::Menu); }});
+		Footer(Hints);
 	}
 
 	// ---------- ajustes ----------
@@ -799,24 +850,28 @@ namespace rcui
 		}
 		else if (Tab == 3)
 		{
-			Str(T(EText::Keyboard), IX + 730, Y + 14, EFont::Bold, 24, Brown, 1);
-			Str(T(EText::Pad), IX + 1040, Y + 14, EFont::Bold, 24, Brown, 1);
+			// con amigos, una columna más: la otra mitad del teclado
+			const float First = M.bFriends ? 565.f : 730.f, Second = 815, Last = M.bFriends ? 1070.f : 1040.f, Wide = M.bFriends ? 236.f : 290.f;
+			Str(T(EText::Keyboard), IX + First, Y + 14, EFont::Bold, 24, Brown, 1, Wide);
+			if (M.bFriends) Str(T(EText::Keyboard2), IX + Second, Y + 14, EFont::Bold, 24, Brown, 1, Wide);
+			Str(T(EText::Pad), IX + Last, Y + 14, EFont::Bold, 24, Brown, 1, Wide);
 			Y += 40;
-			const auto Info = [&](EText What, const std::string& Key, const std::string& Pad)
+			const auto Info = [&](EText What, const std::string& Key, const std::string& Other, const std::string& Pad)
 			{
-				Str(T(What), IX + 26, Y + 30, EFont::Bold, 29, Wine, 0, 540);
-				Str(Key, IX + 730, Y + 30, EFont::Text, 27, Wine, 1, 290);
-				Str(Pad, IX + 1040, Y + 30, EFont::Text, 27, Wine, 1, 310);
+				Str(T(What), IX + 26, Y + 30, EFont::Bold, 29, Wine, 0, M.bFriends ? 410.f : 540.f);
+				Str(Key, IX + First, Y + 30, EFont::Text, 27, Wine, 1, Wide);
+				if (M.bFriends) Str(Other, IX + Second, Y + 30, EFont::Text, 27, Wine, 1, Wide);
+				Str(Pad, IX + Last, Y + 30, EFont::Text, 27, Wine, 1, Wide);
 				Y += 68;
 			};
-			Info(EText::CtlRoll, T(EText::KeyRoll), T(EText::PadRoll));
-			Info(EText::CtlTurn, T(EText::KeyTurn), T(EText::PadStick));
-			Info(EText::CtlJump, T(EText::KeySpace), "A");
-			Info(EText::CtlLean, T(EText::KeyLean), T(EText::PadLean));
-			Info(EText::CtlCamera, "C", "Y");
-			Info(EText::CtlRetry, "F", "X");
-			Info(EText::CtlRestart, "R", T(EText::PadView));
-			Info(EText::CtlPause, T(EText::KeyEsc), T(EText::PadMenu));
+			Info(EText::CtlRoll, T(EText::KeyRoll), T(EText::KeyRoll2), T(EText::PadRoll));
+			Info(EText::CtlTurn, T(EText::KeyTurn), T(EText::KeyTurn2), T(EText::PadStick));
+			Info(EText::CtlJump, T(EText::KeySpace), T(EText::KeyEnter), "A");
+			Info(EText::CtlLean, T(EText::KeyLean), T(EText::KeyLean2), T(EText::PadLean));
+			Info(EText::CtlCamera, "C", "", "Y");
+			Info(EText::CtlRetry, "F", T(EText::KeyBackspace), "X");
+			Info(EText::CtlRestart, "R", "", T(EText::PadView));
+			Info(EText::CtlPause, T(EText::KeyEsc), T(EText::KeyEsc), T(EText::PadMenu));
 		}
 		else
 		{
@@ -872,41 +927,48 @@ namespace rcui
 		Image("Bandera", X + 650, Y - 38, 40, 58);
 		Image("Queso", X + At - 24, Y - 24, 48, 48);
 		DrawMeter(Dt);
-		if (M.Charge >= 0)
-		{
-			const float CX = M.Ring.X * W, CY = M.Ring.Y * Hh, Full = 360 * Clamp01(M.Charge);
-			Arc(CX, CY, 52, 0, 360, 30, Wine, 0.85f, false);
-			Arc(CX, CY, 52, 216, 270, 16, White, 0.75f, false); // del 85 al 100 %
-			if (Full > 1) Arc(CX, CY, 52, -90, Full - 90, 16, M.Charge >= 0.85 ? White : Cheese, 1, false);
-		}
+		Ring(M.Ring.X * W, M.Ring.Y * Hh, M.Charge);
 		if (M.bHints) DrawTip();
+	}
+
+	void UI::Ring(float CX, float CY, double Charge)
+	{
+		if (Charge < 0) return;
+		const float Full = 360 * Clamp01(Charge);
+		Arc(CX, CY, 52, 0, 360, 30, Wine, 0.85f, false);
+		Arc(CX, CY, 52, 216, 270, 16, White, 0.75f, false); // del 85 al 100 %
+		if (Full > 1) Arc(CX, CY, 52, -90, Full - 90, 16, Charge >= 0.85 ? White : Cheese, 1, false);
 	}
 
 	void UI::DrawMeter(double Dt)
 	{
-		const double Far = std::min(1.0, std::fabs(M.Lean));
-		const bool bWant = M.bMeter && M.Meter != 2 && (M.Meter == 1 || !M.bEasy || Far > 0.25);
-		MeterShow = std::min(1.0, std::max(0.0, MeterShow + (bWant ? Dt : -Dt) / 0.15));
-		if (MeterShow <= 0 || !M.bMeter) return;
-		const float Show = static_cast<float>(MeterShow) * (Far > 0.25 ? 1.f : 0.35f);
-		const float CX = std::min(W - 370, std::max(370.f, M.Mouse.X * W)), CY = std::min(Hh - 250, std::max(300.f, M.Mouse.Y * Hh)), R = 250;
+		const float CX = std::min(W - 370, std::max(370.f, M.Mouse.X * W)), CY = std::min(Hh - 250, std::max(300.f, M.Mouse.Y * Hh));
+		Meter(MeterShow, M.bMeter, M.Lean, CX, CY, 1, M.bPad ? "LB" : "Q", M.bPad ? "RB" : "E", M.bPad, Dt);
+	}
+
+	// Dos arcos a los lados del ratón; se llena el del lado hacia el que cae y se enciende la tecla que endereza
+	void UI::Meter(double& Shown, bool bSees, double Lean, float CX, float CY, float Scale, const std::string& Left, const std::string& Right, bool bRound, double Dt)
+	{
+		const double Far = std::min(1.0, std::fabs(Lean));
+		const bool bWant = bSees && M.Meter != 2 && (M.Meter == 1 || !M.bEasy || Far > 0.25);
+		Shown = std::min(1.0, std::max(0.0, Shown + (bWant ? Dt : -Dt) / 0.15));
+		if (Shown <= 0 || !bSees) return;
+		const float Show = static_cast<float>(Shown) * (Far > 0.25 ? 1.f : 0.35f), R = 250 * Scale, Key = std::max(0.72f, Scale);
 		const uint32_t Color = Far > 0.7 ? Danger : Far > 0.4 ? Cheese : Cream;
 		for (const int Dir : {-1, 1})
 		{
-			// de abajo hacia arriba; se llena el lado hacia el que cae
-			const float From = Dir > 0 ? 38.f : 142.f, To = Dir > 0 ? -38.f : 218.f;
-			Arc(CX, CY, R, From, To, 30, Wine, 0.8f * Show, false);
-			Arc(CX, CY, R, From, To, 16, Cream, 0.3f * Show, false);
-			if (M.Lean * Dir > 0.01) Arc(CX, CY, R, From, From + (To - From) * static_cast<float>(Far), 18, Color, Show, false);
-			const bool bLit = M.Lean * Dir < -0.4; // la tecla que endereza es la del lado contrario
-			const float KX = CX + static_cast<float>(Dir) * (R + 68), Corner = M.bPad ? 32.f : 15.f;
-			Box(KX - 35, CY - 35, 70, 70, Corner + 3, bLit ? White : Cream, bLit ? 1 : 0.4f * Show);
-			Box(KX - 32, CY - 32, 64, 64, Corner, bLit ? Cheese : Wine, bLit ? 1 : 0.9f * Show);
-			Str(Dir < 0 ? (M.bPad ? "LB" : "Q") : (M.bPad ? "RB" : "E"), KX, CY, EFont::Bold, M.bPad ? 26.f : 34.f, bLit ? Wine : Cream, 1, 0, 0, bLit ? 1 : Show);
+			const float From = Dir > 0 ? 38.f : 142.f, To = Dir > 0 ? -38.f : 218.f; // de abajo hacia arriba
+			Arc(CX, CY, R, From, To, 30 * Key, Wine, 0.8f * Show, false);
+			Arc(CX, CY, R, From, To, 16 * Key, Cream, 0.3f * Show, false);
+			if (Lean * Dir > 0.01) Arc(CX, CY, R, From, From + (To - From) * static_cast<float>(Far), 18 * Key, Color, Show, false);
+			const bool bLit = Lean * Dir < -0.4; // la tecla que endereza es la del lado contrario
+			const float KX = CX + static_cast<float>(Dir) * (R + 68 * Key), Corner = (bRound ? 32.f : 15.f) * Key, Half = 32 * Key;
+			Box(KX - Half - 3, CY - Half - 3, 2 * Half + 6, 2 * Half + 6, Corner + 3, bLit ? White : Cream, bLit ? 1 : 0.4f * Show);
+			Box(KX - Half, CY - Half, 2 * Half, 2 * Half, Corner, bLit ? Cheese : Wine, bLit ? 1 : 0.9f * Show);
+			Str(Dir < 0 ? Left : Right, KX, CY, EFont::Bold, (bRound ? 26.f : 34.f) * Key, bLit ? Wine : Cream, 1, 0, 0, bLit ? 1 : Show);
 		}
 	}
 
-	// Un consejo a la vez; se va cuando se usa la tecla
 	void UI::DrawTip()
 	{
 		const auto Show = [this](const std::string& Key, const std::string& Pad, const std::string& Text)
@@ -944,8 +1006,8 @@ namespace rcui
 		Box(0, 0, W, Hh, 0, Wine, 0.55f);
 		Image("Velo", 0, 0, W * 0.56f, Hh);
 		Str(T(EText::Pause), Side, 162, EFont::Title, 96, Cheese);
-		const bool bDuel = M.Duel.bActive;
-		if (bDuel) Str(T(EText::Friends), 116, 244, EFont::Text, 29, Cream);
+		const bool bDuel = Together();
+		if (bDuel) Str(M.Race.bActive ? T(EText::RaceIn, {M.Race.Where}) : T(EText::Friends), 116, 244, EFont::Text, 29, Cream);
 		else if (!M.Levels.empty())
 		{
 			const std::string Falls = M.Falls == 0 ? T(EText::Falls0) : M.Falls == 1 ? T(EText::Falls1) : T(EText::FallsN, {std::to_string(M.Falls)});
@@ -1063,27 +1125,28 @@ namespace rcui
 		Str(Banner, W / 2, 188, EFont::Title, 46, White, 1, W - 2 * Side, 5);
 	}
 
-	void UI::DrawDuelEnd()
+	void UI::Tag(int Player, float CX, float CY, float Size)
 	{
-		const DuelView& D = M.Duel;
+		Box(CX - Size / 2, CY - Size / 2, Size, Size, Size / 2, PlayerColor[Player % 4]);
+		Str(std::to_string(Player + 1), CX, CY, EFont::Bold, std::round(Size * 0.62f), 0x1c0a08, 1);
+	}
+
+	// Tabla del final entre amigos; la primera fila es la de quien gana
+	void UI::DrawScores(const std::string& Title, const std::vector<Score>& Rows)
+	{
 		Box(0, 0, W, Hh, 0, Wine, 0.45f);
-		const int Count = static_cast<int>(D.Players.size());
-		const float X = W / 2 - 500, Y = 190, Tall = 330 + 70 * static_cast<float>(Count);
+		const float X = W / 2 - 500, Y = 190, Tall = 330 + 70 * static_cast<float>(Rows.size());
 		Paper(X, Y, 1000, Tall);
-		const int Best = D.Winner >= 0 && D.Winner < Count ? D.Winner : 0;
-		if (Count > 0) Str(T(EText::Wins, {D.Players[static_cast<size_t>(Best)].Name}), W / 2, Y + 92, EFont::Title, 72, Wax, 1, 900);
-		std::vector<int> Order;
-		for (int Index = 0; Index < Count; ++Index) Order.push_back(Index);
-		std::stable_sort(Order.begin(), Order.end(), [&](int A, int B) { return A == Best || (B != Best && D.Players[static_cast<size_t>(A)].Points > D.Players[static_cast<size_t>(B)].Points); });
+		Str(Title, W / 2, Y + 92, EFont::Title, 72, Wax, 1, 900);
 		float RowY = Y + 196;
-		for (const int Index : Order)
+		for (const Score& Each : Rows)
 		{
-			const DuelPlayer& P = D.Players[static_cast<size_t>(Index)];
-			if (Index == Best) Box(X + 90, RowY - 32, 820, 64, 18, Sand);
-			Box(X + 112, RowY - 23, 46, 46, 23, PlayerColor[Index % 4]);
-			Str(std::to_string(Index + 1), X + 135, RowY, EFont::Bold, 28, 0x1c0a08, 1);
-			Str(P.Name, X + 184, RowY, EFont::Bold, 34, Wine, 0, 420);
-			Str(P.Points == 1 ? T(EText::Point1) : T(EText::Points, {std::to_string(P.Points)}), X + 884, RowY, EFont::Bold, 32, Wine, 2);
+			const float Shift = Each.Place.empty() ? 0.f : 92.f;
+			if (&Each == &Rows.front()) Box(X + 90, RowY - 32, 820, 64, 18, Sand);
+			Str(Each.Place, X + 112, RowY, EFont::Title, 32, Wax2, 0, 84);
+			Tag(Each.Player, X + 135 + Shift, RowY, 46);
+			Str(Each.Name, X + 184 + Shift, RowY, EFont::Bold, 34, Wine, 0, 420 - Shift);
+			Str(Each.Value, X + 884, RowY, EFont::Bold, 32, Wine, 2, 270);
 			RowY += 70;
 		}
 		const float BY = Y + Tall - 136;
@@ -1092,7 +1155,228 @@ namespace rcui
 		Button(X + 734, BY, 206, 84, T(EText::MainMenu), false, 0, [this]() { H->ToMenu(); });
 	}
 
-	// ---------- cuadro ----------
+	void UI::DrawDuelEnd()
+	{
+		const DuelView& D = M.Duel;
+		const int Count = static_cast<int>(D.Players.size()), Best = D.Winner >= 0 && D.Winner < Count ? D.Winner : 0;
+		std::vector<Score> Rows;
+		for (int Index = 0; Index < Count; ++Index)
+		{
+			const DuelPlayer& P = D.Players[static_cast<size_t>(Index)];
+			Rows.push_back({Index, "", P.Name, P.Points == 1 ? T(EText::Point1) : T(EText::Points, {std::to_string(P.Points)})});
+		}
+		std::stable_sort(Rows.begin(), Rows.end(), [&](const Score& A, const Score& B) { return A.Player == Best ? B.Player != Best : B.Player != Best && D.Players[static_cast<size_t>(A.Player)].Points > D.Players[static_cast<size_t>(B.Player)].Points; });
+		DrawScores(Count > 0 ? T(EText::Wins, {D.Players[static_cast<size_t>(Best)].Name}) : "", Rows);
+	}
+
+	// ---------- carrera ----------
+	Area SplitArea(int Count, int Index)
+	{
+		if (Count < 2) return {};
+		if (Count == 2) return {Index == 0 ? 0.f : 0.5f, 0, 0.5f, 1};
+		return {Index % 2 == 0 ? 0.f : 0.5f, Index < 2 ? 0.f : 0.5f, 0.5f, 0.5f};
+	}
+
+	std::string UI::PlaceName(int Rank) const
+	{
+		const EText Names4[4] = {EText::Place1, EText::Place2, EText::Place3, EText::Place4};
+		return T(Names4[std::min(3, std::max(0, Rank))]);
+	}
+
+	void UI::DrawRace(double Dt)
+	{
+		const int All = std::min(4, static_cast<int>(M.Race.Players.size())), Count = M.Race.Views > 0 ? std::min(All, M.Race.Views) : All;
+		for (int Index = 0; Index < Count; ++Index)
+		{
+			const Area V = SplitArea(Count, Index);
+			DrawRaceView(Index, V.X * W, V.Y * Hh, V.W * W, V.H * Hh, Dt);
+		}
+		if (Count == 3) DrawRaceMap(W / 2, Hh / 2, W / 2, Hh / 2);
+		if (Count > 1) Box(W / 2 - 5, 0, 10, Hh, 0, Wine);
+		if (Count > 2) Box(0, Hh / 2 - 5, W, 10, 0, Wine);
+	}
+
+	void UI::DrawRaceView(int Player, float X, float Y, float InW, float InH, double Dt)
+	{
+		const RaceView& R = M.Race;
+		const RacePlayer& P = R.Players[static_cast<size_t>(Player)];
+		const float CX = X + InW / 2, Scale = InH / 1080;
+		const bool bHome = P.Finish >= 0, bRun = R.T >= 0 && !bHome && !R.bDone;
+		if (P.Fade > 0) Box(X, Y, InW, InH, 0, Wine, Clamp01(P.Fade));
+
+		if (bHome) Box(X, Y, InW, InH, 0, Wine, 0.35f);
+		const bool bLastCall = R.Left > R.LastCall - 4 && !R.bDone;
+		const float Free = Y + (bLastCall || P.Lifted > 0 ? 270.f : P.MessageOpacity > 0 ? 220.f : 150.f); // bajo el marcador y los avisos
+
+		// los números de los rivales
+		for (const RacePin& Pin : P.Pins)
+		{
+			const float PinX = X + Pin.At.X * InW, PinY = Y + Pin.At.Y * InH;
+			if (!bRun || Pin.Player == Player || PinX < X + 30 || PinX > X + InW - 30 || PinY < Free || PinY > Y + InH) continue;
+			Line({{PinX, PinY - 32}, {PinX, PinY - 6}}, 6, PlayerColor[Pin.Player % 4]);
+			Tag(Pin.Player, PinX, PinY - 46, 38);
+		}
+		const bool bPad = P.Device >= 0;
+		const float Reach = 250 * Scale + 110; // lo que ocupan los arcos y sus teclas a cada lado
+		const float MX = std::min(X + InW - Reach, std::max(X + Reach, X + P.Mouse.X * InW)), MY = std::min(Y + InH - 190 * Scale, std::max(Y + 100 + 190 * Scale, Y + P.Mouse.Y * InH));
+		Meter(RaceMeter[Player % 4], P.bMeter && bRun, P.Lean, MX, MY, Scale, bPad ? "LB" : P.Device == KeysB ? "N" : "Q", bPad ? "RB" : P.Device == KeysB ? "M" : "E", bPad, Dt);
+		if (bRun) Ring(X + P.Ring.X * InW, Y + P.Ring.Y * InH, P.Charge);
+
+		// marcador: quién es, puesto, avance de todos y reloj
+		const float MidY = Y + 54, BarW = std::min(InW, 1140.f), BarX = CX - BarW / 2; // con una sola vista no cruza toda la pantalla
+		Box(BarX + 20, Y + 20, BarW - 40, 68, 34, Wine, 0.86f);
+		Tag(Player, BarX + 54, MidY, 48);
+		if (R.T >= 0) Str(PlaceName(P.Place), BarX + 92, MidY, EFont::Title, 42, P.Place == 0 ? Cheese : White, 0, 108);
+		const float From = BarX + 222, Long = BarW - 222 - 224;
+		Box(From - 5, MidY - 5, Long + 10, 10, 5, 0x907166);
+		Box(From - 5, MidY - 5, Long * Clamp01(P.At) + 10, 10, 5, PlayerColor[Player % 4]);
+		Image("Bandera", From + Long - 6, MidY - 34, 32, 46);
+		for (int Other = 0; Other < static_cast<int>(R.Players.size()); ++Other)
+		{
+			if (Other == Player) continue;
+			const float At = From + Long * Clamp01(R.Players[static_cast<size_t>(Other)].At);
+			Box(At - 13, MidY - 13, 26, 26, 13, Wine);
+			Box(At - 9, MidY - 9, 18, 18, 9, PlayerColor[Other % 4]);
+		}
+		Box(From + Long * Clamp01(P.At) - 20, MidY - 20, 40, 40, 20, White);
+		Tag(Player, From + Long * Clamp01(P.At), MidY, 32);
+		const float ClockX = BarX + BarW - 172;
+		if (R.Left >= 0 && !bHome) // lo que queda para llegar
+		{
+			Box(ClockX - 16, Y + 26, 162, 56, 28, Danger);
+			const int Rest = static_cast<int>(std::ceil(R.Left));
+			Digits(std::to_string(Rest / 60) + ":" + (Rest % 60 < 10 ? "0" : "") + std::to_string(Rest % 60), ClockX + 22, MidY, 42, White);
+		}
+		else Digits(Time(bHome ? P.Finish : std::max(0.0, R.T)), ClockX - 12, MidY, 34, White);
+
+		if (R.T < 0 || (P.bRetry && bRun)) RaceKeys(P, CX, Y + InH - 58, InW - 60, R.T < 0);
+
+		// avisos: uno a la vez, el más importante
+		const float Big = InH > 700 ? 1.f : 0.72f, SayY = Y + 150;
+		if (R.T < 0)
+		{
+			Str(P.Name, CX, Y + InH * 0.27f, EFont::Title, 56 * Big, PlayerColor[Player % 4], 1, InW - 120, 5);
+			Str(std::to_string(static_cast<int>(std::ceil(-R.T))), CX, Y + InH * 0.27f + 150 * Big, EFont::Title, 190 * Big, White, 1, 0, 8);
+		}
+		else if (bHome)
+		{
+			const float HomeY = Y + InH * 0.4f;
+			Str(PlaceName(P.Place), CX, HomeY, EFont::Title, 190 * Big, P.Place == 0 ? Cheese : White, 1, InW - 120, 8);
+			Str(T(EText::Arrived), CX, HomeY + 140 * Big, EFont::Title, 50 * Big, White, 1, InW - 120, 5);
+			if (!R.bDone) Str(T(EText::WaitOthers), CX, HomeY + 205 * Big, EFont::Bold, 30, Cream, 1, InW - 120, 4);
+		}
+		else if (R.T < 0.9) Str(T(EText::Go), CX, Y + InH * 0.27f + 150 * Big, EFont::Title, 150 * Big, Cheese, 1, InW - 80, 8, Clamp01((0.9 - R.T) / 0.3));
+		else if (P.Lifted > 0)
+		{
+			const float A = Clamp01(P.Lifted / 0.3);
+			Str(T(EText::LiftTitle), CX, SayY, EFont::Title, 44, Cheese, 1, InW - 80, 5, A);
+			Str(T(EText::LiftText), CX, SayY + 48, EFont::Bold, 28, White, 1, InW - 80, 4, A);
+		}
+		else if (bLastCall)
+		{
+			std::string First;
+			for (const RacePlayer& Each : R.Players) if (Each.Finish >= 0 && Each.Place == 0) First = Each.Name;
+			Str(T(EText::FirstHome, {First}), CX, SayY, EFont::Title, 44, White, 1, InW - 80, 5);
+			Str(T(EText::TimeLeft, {std::to_string(static_cast<int>(R.LastCall))}), CX, SayY + 48, EFont::Bold, 30, Cheese, 1, InW - 80, 4);
+		}
+		else if (P.MessageOpacity > 0) Str(P.Message, CX, SayY, EFont::Title, 42, White, 1, InW - 80, 5, Clamp01(P.MessageOpacity));
+	}
+
+	// Las teclas de este jugador, al pie de su vista: todas en la cuenta atrás, solo la de volver cuando la necesita
+	void UI::RaceKeys(const RacePlayer& P, float CX, float CenterY, float MaxW, bool bLean)
+	{
+		if (P.Device == Machine) return;
+		const bool bWas = M.bPad, bB = P.Device == KeysB;
+		M.bPad = P.Device >= 0; // cada vista con los dibujos de su control
+		const std::string Lean[2] = {bB ? "N" : "Q", bB ? "M" : "E"}, Back = bB ? T(EText::KeyBackspace) : "F";
+		const std::string Says[2] = {T(EText::CtlLean), T(EText::CtlRetry)};
+		const auto Cap = [this](const std::string& S) { return std::max(40.f, H->Measure(EFont::Bold, 21, S).X + (M.bPad && S.size() < 3 ? 14.f : 22.f)); };
+		const float Keys = bLean ? Cap(M.bPad ? "LB" : Lean[0]) + 6 + Cap(M.bPad ? "RB" : Lean[1]) + 10 + 34 : 0, BackW = Cap(M.bPad ? "X" : Back) + 10;
+		float Size = 25;
+		const auto Words = [&]() { return (bLean ? H->Measure(EFont::Bold, Size, Says[0]).X : 0.f) + H->Measure(EFont::Bold, Size, Says[1]).X; };
+		while (Size > 14 && Keys + BackW + Words() + 40 > MaxW) --Size;
+		const float Wide = Keys + BackW + Words();
+		float X = CX - Wide / 2;
+		Box(X - 20, CenterY - 32, Wide + 40, 64, 32, Wine, 0.86f);
+		if (bLean)
+		{
+			X += KeyCap(Lean[0], "LB", X, CenterY) + 6;
+			X += KeyCap(Lean[1], "RB", X, CenterY) + 10;
+			X += Str(Says[0], X, CenterY, EFont::Bold, Size, Cream) + 34;
+		}
+		X += KeyCap(Back, "X", X, CenterY) + 10;
+		Str(Says[1], X, CenterY, EFont::Bold, Size, Cream);
+		M.bPad = bWas;
+	}
+
+	// Con tres jugadores sobra un cuadro: el recorrido visto desde arriba, de la salida (izquierda) a la meta (derecha), y los puestos
+	void UI::DrawRaceMap(float X, float Y, float InW, float InH)
+	{
+		const RaceView& R = M.Race;
+		Box(X, Y, InW, InH, 0, 0x2a0a10);
+		Str(R.Where, X + 48, Y + 56, EFont::Title, 38, Cheese, 0, InW - 96);
+		const int Count = static_cast<int>(R.Players.size());
+		if (R.Route.size() > 1)
+		{
+			const Vec3 A = R.Route.front(), B = R.Route.back();
+			const double Long = std::max(1e-6, std::hypot(B.X - A.X, B.Z - A.Z)), DX = (B.X - A.X) / Long, DZ = (B.Z - A.Z) / Long;
+			const auto Flat = [&](const Vec3& P) { return Vec2{static_cast<float>((P.X - A.X) * DX + (P.Z - A.Z) * DZ), static_cast<float>((P.Z - A.Z) * DX - (P.X - A.X) * DZ)}; };
+			Vec2 Low = Flat(A), High = Low;
+			for (const Vec3& P : R.Route)
+			{
+				const Vec2 At = Flat(P);
+				Low = {std::min(Low.X, At.X), std::min(Low.Y, At.Y)};
+				High = {std::max(High.X, At.X), std::max(High.Y, At.Y)};
+			}
+			const float BoxW = InW - 180, BoxH = InH - 300, Zoom = std::min(BoxW / std::max(1.f, High.X - Low.X), BoxH / std::max(1.f, High.Y - Low.Y));
+			const float MidX = X + InW / 2, MidY = Y + 110 + BoxH / 2;
+			const auto Put = [&](const Vec3& P) // quien se cae lejos no se sale del cuadro
+			{
+				const Vec2 At = Flat(P);
+				return Vec2{std::min(X + InW - 40, std::max(X + 40, MidX + (At.X - (Low.X + High.X) / 2) * Zoom)), std::min(MidY + BoxH / 2 + 24, std::max(MidY - BoxH / 2 - 24, MidY + (At.Y - (Low.Y + High.Y) / 2) * Zoom))};
+			};
+			std::vector<Vec2> Path;
+			for (const Vec3& P : R.Route) Path.push_back(Put(P));
+			Line(Path, 16, Rail);
+			for (size_t Index = 1; Index + 1 < Path.size(); ++Index) Box(Path[Index].X - 6, Path[Index].Y - 6, 12, 12, 6, Brown);
+			Image("Bandera", Path.back().X - 6, Path.back().Y - 58, 40, 58);
+			for (int Rank = Count - 1; Rank >= 0; --Rank) // el primero, encima
+				for (int Index = 0; Index < Count; ++Index)
+				{
+					if (R.Players[static_cast<size_t>(Index)].Place != Rank) continue;
+					const Vec2 At = R.Players[static_cast<size_t>(Index)].Finish >= 0 ? Path.back() : Put(R.Players[static_cast<size_t>(Index)].Spot);
+					Box(At.X - 22, At.Y - 22, 44, 44, 22, White);
+					Tag(Index, At.X, At.Y, 36);
+				}
+		}
+		const float Wide = (InW - 72) / static_cast<float>(std::max(1, Count));
+		for (int Index = 0; Index < Count; ++Index)
+		{
+			const RacePlayer& P = R.Players[static_cast<size_t>(Index)];
+			const float CardX = X + 24 + Wide * static_cast<float>(P.Place) + 12 * static_cast<float>(P.Place), CardY = Y + InH - 118;
+			Box(CardX, CardY, Wide - 12, 84, 20, Wine);
+			Str(PlaceName(P.Place), CardX + 16, CardY + 42, EFont::Title, 32, P.Place == 0 ? Cheese : White, 0, 74);
+			Tag(Index, CardX + 116, CardY + 42, 38);
+			Str(P.Name, CardX + 146, CardY + 27, EFont::Bold, 24, White, 0, Wide - 170);
+			Str(P.Finish >= 0 ? Time(P.Finish) : std::to_string(static_cast<int>(100 * Clamp01(P.At))) + " %", CardX + 146, CardY + 58, EFont::Text, 24, Cream, 0, Wide - 170);
+		}
+	}
+
+	void UI::DrawRaceEnd()
+	{
+		const RaceView& R = M.Race;
+		std::vector<Score> Rows(R.Players.size());
+		std::string First;
+		for (size_t Index = 0; Index < R.Players.size(); ++Index)
+		{
+			const RacePlayer& P = R.Players[Index];
+			Rows[Index] = {static_cast<int>(Index), PlaceName(P.Place), P.Device == Machine ? T(EText::BotName, {P.Name}) : P.Name, P.Finish >= 0 ? Time(P.Finish) : T(EText::NotArrived)};
+			if (P.Place == 0) First = P.Name;
+		}
+		std::stable_sort(Rows.begin(), Rows.end(), [&](const Score& A, const Score& B) { return R.Players[static_cast<size_t>(A.Player)].Place < R.Players[static_cast<size_t>(B.Player)].Place; });
+		DrawScores(T(EText::Wins, {First}), Rows);
+	}
+
 	int UI::Page() const
 	{
 		if (M.Mode == EMode::Play) return 100;
@@ -1108,7 +1392,7 @@ namespace rcui
 		Hh = Height;
 		if (!M.Levels.empty()) M.LevelIndex = std::min(static_cast<int>(M.Levels.size()) - 1, std::max(0, M.LevelIndex));
 		if (!M.Wheels.empty()) M.WheelIndex = std::min(static_cast<int>(M.Wheels.size()) - 1, std::max(0, M.WheelIndex));
-		if (M.Mode == EMode::Play && !M.Duel.bActive)
+		if (M.Mode == EMode::Play && !Together())
 		{
 			RollTime = M.bRolling ? RollTime + Dt : RollTime;
 			if (Learned == 0 && RollTime > 0.8) Learned = 1;
@@ -1130,12 +1414,14 @@ namespace rcui
 
 		if (M.Mode == EMode::Play)
 		{
-			if (M.Duel.bActive) DrawDuel();
+			if (M.Race.bActive) DrawRace(Dt);
+			else if (M.Duel.bActive) DrawDuel();
 			else DrawHud(Dt);
-			if (M.MessageOpacity > 0) Str(M.Message, W / 2, 290, EFont::Title, 58, White, 1, W - 2 * Side, 5, Clamp01(M.MessageOpacity));
+			if (M.MessageOpacity > 0 && !M.Race.bActive) Str(M.Message, W / 2, 290, EFont::Title, 58, White, 1, W - 2 * Side, 5, Clamp01(M.MessageOpacity));
 		}
-		if (M.Fade > 0) Box(0, 0, W, Hh, 0, Wine, Clamp01(M.Fade));
-		if (M.Mode == EMode::End) M.Duel.bActive ? DrawDuelEnd() : DrawEnd();
+		// en el final no se apaga: caer al vacío después de la meta dejaba el fondo liso
+		if (M.Fade > 0 && M.Mode != EMode::End) Box(0, 0, W, Hh, 0, Wine, Clamp01(M.Fade));
+		if (M.Mode == EMode::End) M.Race.bActive ? DrawRaceEnd() : M.Duel.bActive ? DrawDuelEnd() : DrawEnd();
 		else if (M.Mode != EMode::Play && Now == EScreen::Settings) DrawSettings();
 		else if (M.Mode == EMode::Pause) DrawPause();
 		else if (M.Mode == EMode::Menu)
@@ -1169,7 +1455,7 @@ namespace rcui
 			if (Return != EScreen::Menu) Open(Return);
 			Return = EScreen::Menu;
 		}
-		if (Mode == EMode::Play) MeterShow = 0;
+		if (Mode == EMode::Play) MeterShow = RaceMeter[0] = RaceMeter[1] = RaceMeter[2] = RaceMeter[3] = 0;
 		LastPage = -1;
 	}
 
@@ -1178,7 +1464,7 @@ namespace rcui
 		if (To == EScreen::Friends)
 		{
 			if (Return == EScreen::Friends && Room.Humans() > 0) Room.Unready();
-			else Room.Reset(static_cast<int>(M.Mice.size()), M.bBots);
+			else Room.Reset(static_cast<int>(M.Mice.size()), Game > 0 ? M.bRaceBots : M.bBots);
 		}
 		if (To == EScreen::Settings)
 		{
@@ -1196,7 +1482,7 @@ namespace rcui
 		if (M.Mode == EMode::Pause && Now == EScreen::Menu) H->Resume();
 		else if (M.Mode == EMode::End)
 		{
-			Return = M.Duel.bActive ? EScreen::Menu : EScreen::Places;
+			Return = Together() ? EScreen::Menu : EScreen::Places;
 			H->ToMenu();
 		}
 		else
@@ -1206,7 +1492,7 @@ namespace rcui
 			LastPage = -1;
 			// vuelve sobre la opción por la que se entró
 			const int Friends = M.bFriends ? 1 : 0;
-			if (M.Mode == EMode::Pause) Want = M.Duel.bActive ? 2 : 3;
+			if (M.Mode == EMode::Pause) Want = Together() ? 2 : 3;
 			else Want = From == EScreen::Friends ? 1 : From == EScreen::Garage ? 1 + Friends : From == EScreen::Settings ? 2 + Friends : 0;
 		}
 	}
@@ -1325,6 +1611,16 @@ namespace rcui
 		if (!InLobby()) return false;
 		// Esc es de todo el teclado: si WASD no está dentro, saca a las flechas
 		if (Device == KeysA && Key == EKey::Back && Room.Find(KeysA) < 0 && Room.Find(KeysB) >= 0) Device = KeysB;
+		if (Key == EKey::Up || Key == EKey::Down) // qué se juega lo cambia cualquiera
+		{
+			const int Games = static_cast<int>(Races().size()) + 1;
+			if (Games > 1)
+			{
+				Game = (Game + (Key == EKey::Up ? Games - 1 : 1)) % Games;
+				H->Sound();
+			}
+			return true;
+		}
 		switch (Room.Press(Device, Key))
 		{
 		case Lobby::EResult::Changed: H->Sound(); break;

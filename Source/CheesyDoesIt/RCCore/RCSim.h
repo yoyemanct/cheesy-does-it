@@ -90,6 +90,9 @@ namespace rc
 		Respawn Start;
 		double Floor = -7;
 		double Drop = 0;                         // si no es 0, se pierde al caer Drop metros bajo el último control
+		// En una carrera las cestas y el globo van solos, a horario e igual para todos: si reaccionaran a quien se sube, uno dejaría sin paso a los demás
+		bool bTimetable = false;
+		double PulleyCycle = 6, BalloonCycle = 11;  // segundos de ida y vuelta
 		double TurnScale = 1;                    // la partida con cámara fija gira más rápido
 		double AirPush = 1.1;                    // empuje hacia delante en el aire, m/s²
 	};
@@ -149,12 +152,13 @@ namespace rc
 		void Assist(double Dt);
 		void ResetReactive();
 		void StepReactive(double Dt);
+		void StepTimetable(double Dt);
 		void LandReactive(double Impact);
 		int Riders(int MoverIndex) const;
 		void Rise(double Dt);
 		void Duck();
 		void Walls();
-		friend class Duel;
+		friend struct Bumper;
 		void Push(double NX, double NZ, double P) { X += NX * P; Z += NZ * P; }
 		void Triggers();
 

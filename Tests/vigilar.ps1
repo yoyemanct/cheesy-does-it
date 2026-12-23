@@ -3,6 +3,6 @@ $raiz=Split-Path $PSScriptRoot; $o="$raiz\Saved\Guiones\obj"; $src="$raiz\Source
 & "$PSScriptRoot\simular.ps1" '11_*' | Out-Null; & "$PSScriptRoot\partidas.ps1" 1 | Out-Null   # dejan los niveles en texto y las rutas del compilador
 Get-Content "$o\madrid.txt" | Where-Object {$_ -match '^(floor|box|cyl)'} | ForEach-Object { if($_ -match '^floor'){$_}else{"$_ -1"} } | Out-File "$o\plaza.txt" -Encoding ascii
 $vc=(Get-Item 'F:\DevTools\BuildTools\VC\Tools\MSVC\14.50*'|Select-Object -Last 1).FullName
-& "$vc\bin\Hostx64\x64\cl.exe" /nologo /utf-8 /std:c++20 /O2 /fp:precise /EHsc /W3 "/I$src" "/I$PSScriptRoot" "/Fo$o\" "/Fe$o\vigilar.exe" "$PSScriptRoot\vigilar.cpp" "$src\RCCore\RCSim.cpp" "$src\RCCore\RCScript.cpp" "$src\RCCore\RCWatch.cpp" "$src\RCCore\RCDuel.cpp" "$src\RCCore\RCDuelBot.cpp" | Where-Object {$_ -match 'error|warning'}
+& "$vc\bin\Hostx64\x64\cl.exe" /nologo /utf-8 /std:c++20 /O2 /fp:precise /EHsc /W3 "/I$src" "/I$PSScriptRoot" "/Fo$o\" "/Fe$o\vigilar.exe" "$PSScriptRoot\vigilar.cpp" "$src\RCCore\RCSim.cpp" "$src\RCCore\RCScript.cpp" "$src\RCCore\RCWatch.cpp" "$src\RCCore\RCDuel.cpp" "$src\RCCore\RCBump.cpp" "$src\RCCore\RCDuelBot.cpp" | Where-Object {$_ -match 'error|warning'}
 if($LASTEXITCODE){exit 1}
 & "$o\vigilar.exe" $o $PSScriptRoot (Get-ChildItem "$PSScriptRoot\guiones\*.txt").FullName

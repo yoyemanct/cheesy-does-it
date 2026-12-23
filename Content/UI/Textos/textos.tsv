@@ -149,6 +149,30 @@ UiRematch	Revancha	Rematch
 UiChangeMice	Cambiar ratones	Change mice				
 UiPoints	{0} puntos	{0} points				
 UiPoint1	1 punto	1 point				
+UiPlazaName	Plaza Mayor	Plaza Mayor				
+UiPlazaHint	Cruza los arcos	Get through the arches				
+UiRaceName	Carrera	Race				
+UiRaceRules	Todos en la misma pista, con empujones. Gana quien llega primero; al resto le quedan {0} segundos.	Everyone on the same track, shoving allowed. First one home wins; the rest get {0} more seconds.				
+UiChangeGame	Cambiar juego	Change game				
+UiNeedTwo	Hacen falta dos personas	You need two players				
+UiRaceIn	Carrera: {0}	Race: {0}				{0} es el lugar
+UiPlace1	1.º	1st				
+UiPlace2	2.º	2nd				
+UiPlace3	3.º	3rd				
+UiPlace4	4.º	4th				
+UiGo	¡Ya!	Go!				al salir
+UiWaitOthers	Faltan los demás	Waiting for the others				
+UiLiftTitle	¡Atajo!	Shortcut!				al último, al reaparecer
+UiLiftText	Reapareces un control más adelante	You're back one checkpoint ahead				
+UiFirstHome	¡{0} ya llegó!	{0} is home!				
+UiTimeLeft	Quedan {0} segundos	{0} seconds left				
+UiNotArrived	Sin llegar	Did not finish				
+UiBotName	{0} (máquina)	{0} (CPU)				en la tabla de la carrera
+UiKeyBackspace	Retroceso	Backspace				nombre de la tecla
+UiKeyboard2	Flechas (con amigos)	Arrows (with friends)				la otra mitad del teclado
+UiKeyRoll2	Arriba y abajo	Up and Down				
+UiKeyTurn2	Izquierda y derecha	Left and Right				
+UiKeyLean2	N y M	N and M				
 UiCuevaName	La cueva	The Cave				
 UiCuevaText	La casa de Miga. Aprende a rodar, girar y saltar.	Crumb's home. Learn to roll, turn and jump.				
 UiParisName	París	Paris				

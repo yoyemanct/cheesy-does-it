@@ -295,6 +295,7 @@ void SRCRoot::FillModel()
 		if (const int32* Bits = Save.LevelBits.Find(Id)) Level.BitsTotal = *Bits;
 		if (Index == Save.LevelIndex) Level.BitsTotal = Game->BitsTotal();
 		RCMedals(Level);
+		Level.bRace = RCNames::LevelShown(Index) && Game->CanRace(Index);
 		int32 At = 0;
 		while (At < Orders.Num() && Orders[At] <= Order) ++At;
 		Orders.Insert(Order, At);
@@ -337,8 +338,11 @@ void SRCRoot::FillModel()
 
 	Model.bFriends = Game->HasFriends();
 	Model.bBots = Game->HasBots();
+	Model.bRaceBots = Game->HasRaceBots();
 	Model.Duel = rcui::DuelView();
 	Game->FillDuel(Model.Duel);
+	Model.Race = rcui::RaceView();
+	Game->FillRace(Model.Race);
 	FillRun();
 }
 
@@ -405,6 +409,7 @@ void SRCRoot::SetShake(bool bOn) { if (Game.IsValid()) Game->ChooseShake(bOn); }
 void SRCRoot::SetHints(bool bOn) { if (Game.IsValid()) Game->ChooseHints(bOn); }
 void SRCRoot::ChangeLanguage(int Dir) { if (Game.IsValid()) Game->ChooseLanguage(RCLang::Step(Dir)); }
 void SRCRoot::ChangeVolume(int Which, int Step) { if (Game.IsValid()) Game->ChangeVolume(Which, Step); }
+void SRCRoot::StartRace(const std::vector<rcui::Seat>& Line, int GameIndex) { if (Game.IsValid()) Game->StartRace(Line, GameIndex); }
 void SRCRoot::StartFriends(const std::vector<rcui::Seat>& Line) { if (Game.IsValid()) Game->StartFriends(Line); }
 void SRCRoot::Rematch() { if (Game.IsValid()) Game->Rematch(); }
 void SRCRoot::TurnCamera(double Pixels) { if (Game.IsValid()) Game->TurnMenuCamera(Pixels * 0.006); }

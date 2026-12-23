@@ -202,8 +202,42 @@ namespace rc
 		}
 	}
 
+	// ida y vuelta con descanso en los dos extremos; Rest = parte del ciclo que espera al salir
+	static double There(double Time, double Cycle, double Rest)
+	{
+		const double C = std::fmod(Time, Cycle) / Cycle, Ride = 0.5 - Rest;
+		return C < 0.5 ? Smooth((C - Rest) / Ride) : 1 - Smooth((C - 0.5 - Rest) / Ride);
+	}
+
+	void Sim::StepTimetable(double Dt)
+	{
+		for (int I = 0; I < static_cast<int>(W->Movers.size()); ++I)
+		{
+			Mover& M = W->Movers[I];
+			if (M.Kind != EMover::Pulley && M.Kind != EMover::Balloon) continue;
+			const bool bPulley = M.Kind == EMover::Pulley;
+			const double Next = M.Range * (bPulley ? There(T, W->PulleyCycle, 0.2) : There(T, W->BalloonCycle, 0.16));
+			const double Delta = Next - M.Pos;
+			M.Pos = Next;
+			M.Vel = Delta / Dt;
+			if (bPulley)
+			{
+				M.OY = Next;
+				W->Movers[I + 1].OY = -Next;
+				ShiftColliders(*W, I, Delta, 0, M.Vel, 0);
+				ShiftColliders(*W, I + 1, -Delta, 0, -M.Vel, 0);
+			}
+			else
+			{
+				M.OZ = -Next;
+				ShiftColliders(*W, I, 0, -Delta, 0, -M.Vel);
+			}
+		}
+	}
+
 	void Sim::StepReactive(double Dt)
 	{
+		if (W->bTimetable) return StepTimetable(Dt);
 		for (int I = 0; I < static_cast<int>(W->Movers.size()); ++I)
 		{
 			Mover& M = W->Movers[I];
@@ -259,7 +293,7 @@ namespace rc
 	// Al aterrizar con fuerza tu cesta cede, y quien esté quieto en la otra sale despedido.
 	void Sim::LandReactive(double Impact)
 	{
-		if (Impact < 1.5 || On < 0) return;
+		if (Impact < 1.5 || On < 0 || W->bTimetable) return;
 		const int Index = W->Cols[On].Mover;
 		if (Index < 0) return;
 		const EMover Kind = W->Movers[Index].Kind;

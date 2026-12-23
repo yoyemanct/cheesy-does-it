@@ -51,6 +51,7 @@ namespace rcui
 		double Best = -1;                       // segundos; negativo si no hay
 		double Gold = 0, Silver = 0, Bronze = 0; // 0 = sin medallas
 		int Bits = 0, BitsTotal = 0;            // el mejor resultado guardado
+		bool bRace = false;                     // se puede correr entre amigos
 	};
 	struct Wheel { std::string Name, Hint; double Speed = 0, Jump = 0, Balance = 0; };
 
@@ -67,6 +68,42 @@ namespace rcui
 		bool bActive = false, bDone = false;
 		int Target = 5, Winner = -1;
 		std::vector<DuelPlayer> Players;
+	};
+
+	// ---------- carrera de 2 a 4 en el mismo lugar ----------
+	struct Area { float X = 0, Y = 0, W = 1, H = 1; };
+	// La parte de la pantalla de cada vista, en fracciones: el juego coloca ahí su cámara y la interfaz su marcador.
+	// Dos: una al lado de la otra. Tres y cuatro: en cruz; con tres, la número 3 (la cuarta) es para el recorrido.
+	Area SplitArea(int Count, int Index);
+
+	struct RacePin { int Player = 0; Vec2 At; };
+	struct RacePlayer
+	{
+		std::string Name;
+		int Device = 0;                         // KeysA, KeysB, Machine o mando: decide qué teclas de equilibrio se dibujan: Q y E, N y M, LB y RB
+		int Place = 0;                          // 0 = va primero
+		double At = 0;                          // avance, 0 a 1
+		double Finish = -1;                     // tiempo de llegada; negativo si no ha llegado
+		Vec3 Spot;                              // dónde está, para el recorrido
+		bool bRetry = false;                    // está tumbado o atascado: recordarle la tecla para volver al último control
+		double Lifted = 0;                      // segundos que quedan del aviso de que reapareció más adelante
+		// lo que sigue va en fracciones de su propia vista
+		bool bMeter = false;
+		double Lean = 0, Charge = -1;
+		Vec2 Mouse{0.5f, 0.62f}, Ring;
+		std::vector<RacePin> Pins;              // los rivales que se ven
+		std::string Message;
+		double MessageOpacity = 0, Fade = 0;
+	};
+	struct RaceView
+	{
+		bool bActive = false, bDone = false;
+		int Views = 0;                          // personas con vista propia: los primeros de Players; 0 = todos
+		std::string Where;                      // nombre del lugar
+		double T = 0;                           // negativo en la cuenta atrás
+		double Left = -1, LastCall = 30;        // lo que queda tras la primera llegada (negativo si nadie llegó) y cuánto se da
+		std::vector<Vec3> Route;                // salida, controles y meta
+		std::vector<RacePlayer> Players;
 	};
 
 	struct Model
@@ -100,6 +137,8 @@ namespace rcui
 		bool bFriends = false, bBots = false;   // existe el modo; hay máquina para los puestos vacíos
 		int FriendsTarget = 5;
 		DuelView Duel;
+		bool bRaceBots = false;                 // la máquina sabe correr; sin ella hacen falta dos personas
+		RaceView Race;
 	};
 
 	struct Seat
@@ -110,6 +149,7 @@ namespace rcui
 		int Mouse = 0;
 	};
 	constexpr int KeysA = -1, KeysB = -2;       // teclado: A, D y Espacio; flechas y Enter
+	constexpr int Machine = -100;               // en la carrera: corre la máquina
 
 	// Sala de «Con amigos». Entrar, elegir ratón, listo, empezar.
 	struct Lobby
@@ -156,7 +196,8 @@ namespace rcui
 		virtual void ChangeGraphics(int Which, int Step) {}
 		virtual void ApplyGraphics() {}
 		virtual void StartFriends(const std::vector<Seat>& Line) {}
-		virtual void Rematch() {}
+		virtual void StartRace(const std::vector<Seat>& Line, int GameIndex) {}
+		virtual void Rematch() {}               // otra vez lo mismo, partida o carrera
 		virtual void TurnCamera(double Pixels) {}
 	};
 
@@ -237,9 +278,23 @@ namespace rcui
 		void DrawSettings();
 		void DrawHud(double Dt);
 		void DrawMeter(double Dt);
+		void Meter(double& Show, bool bSees, double Lean, float CX, float CY, float Scale, const std::string& Left, const std::string& Right, bool bRound, double Dt);
+		void Ring(float CX, float CY, double Charge);
 		void DrawTip();
 		void DrawDuel();
 		void DrawDuelEnd();
+		struct Score { int Player; std::string Place, Name, Value; };
+		void DrawScores(const std::string& Title, const std::vector<Score>& Rows);
+		void Tag(int Player, float CX, float CY, float Size);
+		void DrawRace(double Dt);
+		void DrawRaceView(int Player, float X, float Y, float InW, float InH, double Dt);
+		void RaceKeys(const RacePlayer& P, float CX, float CenterY, float MaxW, bool bLean);
+		void DrawRaceMap(float X, float Y, float InW, float InH);
+		void DrawRaceEnd();
+		void DrawGames(float Right);
+		std::string PlaceName(int Rank) const;
+		bool Together() const { return M.Duel.bActive || M.Race.bActive; }
+		std::vector<int> Races() const;         // posiciones en Levels donde se puede correr
 		void DrawPause();
 		void DrawEnd();
 
@@ -264,6 +319,8 @@ namespace rcui
 		bool bPointerPress = false, bDragging = false;
 		float DragX = 0, PX = -1, PY = -1;
 		float Angle = 0, PivotX = 0, PivotY = 0;
+		int Game = 0;                           // «Con amigos»: 0 la Plaza; desde 1, la carrera en Races()[Game - 1]
+		double RaceMeter[4] = {};
 		double MeterShow = 0, RollTime = 0;
 		int Learned = 0, LeanTips = 0;           // consejos ya aprendidos en esta sesión
 		bool bLeaning = false;

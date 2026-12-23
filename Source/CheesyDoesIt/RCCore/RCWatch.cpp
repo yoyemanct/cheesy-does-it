@@ -98,7 +98,7 @@ namespace rc
 		{
 			const Mover& M = W.Movers[I];
 			const double Step = std::fabs(M.Pos - Last[I]);
-			if (bKnown && (M.Kind == EMover::Pulley || M.Kind == EMover::Balloon) && Step > M.VMax * Dt * 1.01 + 1e-9)
+			if (bKnown && (M.Kind == EMover::Pulley || M.Kind == EMover::Balloon) && Step > M.VMax * (W.bTimetable ? 1.3 : 1.0) * Dt * 1.01 + 1e-9)
 			{
 				++Fast;
 				if (First.empty()) First = "pieza movil " + std::to_string(I) + " va a " + std::to_string(Step / Dt) + " m/s y su maximo es " + std::to_string(M.VMax);

@@ -30,6 +30,7 @@ namespace rc
 		}
 		Finish.assign(Sims.size(), -1);
 		Ghost.assign(Sims.size(), 0);
+		Lost.assign(Sims.size(), 0);
 		T = -Rules.Ready;
 	}
 
@@ -103,6 +104,37 @@ namespace rc
 		Events.push_back({ERaceEvent::Lift, static_cast<int>(Player), -1, static_cast<double>(Next)});
 	}
 
+	void Race::Retry(int Player)
+	{
+		Sim& S = *Sims[static_cast<size_t>(Player)];
+		if (bDone || T < 0 || S.bDone || S.State == EState::Void) return;
+		if (S.State == EState::Play && Lost[static_cast<size_t>(Player)] <= 0) ++S.Falls; // tumbado o en el tejado ya se había contado
+		Lost[static_cast<size_t>(Player)] = 0;
+		S.Spawn(S.CP);
+		S.Events.push_back({EEvent::Respawn});
+		Ghost[static_cast<size_t>(Player)] = Rules.Ghost;
+		Lift(static_cast<size_t>(Player));
+	}
+
+	// Un tejado sin salida (bLost) devuelve al ratón solo, igual que con un jugador
+	void Race::Roofs(size_t Player, double Dt)
+	{
+		Sim& S = *Sims[Player];
+		double& Wait = Lost[Player];
+		if (S.bDone || S.State == EState::Void) { Wait = 0; return; }
+		if (Wait <= 0)
+		{
+			if (!S.bGround || S.On < 0 || !W->Cols[static_cast<size_t>(S.On)].bLost) return;
+			if (S.State == EState::Play) ++S.Falls;
+			Wait = 0.75;
+			return;
+		}
+		if ((Wait -= Dt) > 0) return;
+		Wait = 0;
+		S.Spawn(S.CP);
+		S.Events.push_back({EEvent::Respawn});
+	}
+
 	void Race::Step(double Dt, const std::vector<Input>& In)
 	{
 		const bool bWaiting = T < 0;
@@ -117,6 +149,7 @@ namespace rc
 			Sim& S = *Sims[I];
 			const size_t Seen = S.Events.size();
 			S.Step(Dt, bWaiting || bDone || S.bDone || I >= In.size() ? Input() : In[I]);
+			Roofs(I, Dt);
 			Ghost[I] = std::max(0.0, Ghost[I] - Dt);
 			for (size_t E = Seen; E < S.Events.size(); ++E)
 			{

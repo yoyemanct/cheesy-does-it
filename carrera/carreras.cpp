@@ -1,71 +1,34 @@
-// Muchas carreras de simulados fuera del motor, con vigilante. Uso: carreras <nivel.txt> <guion> <cuántas> [corredores] [semilla inicial]
+// Muchas carreras de simulados fuera del motor, con vigilante. Uso: carreras <nivel.txt> <guion> <cuántas> [corredores] [semilla inicial] [opciones: n = equilibrio normal, m = mismo mundo para todas, como la revancha, v = piden volver al control]
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <iterator>
 #include <random>
-#include "RCCore/RCRace.h"
-#include "RCCore/RCScript.h"
+#include "RCCore/RCRaceBot.h"
 #include "RCCore/RCWatch.h"
 #include "mundo.h"
 
-// Sigue el guion y, al reaparecer, lo retoma desde el control. Cada corredor tiene su velocidad y su pulso
-struct Runner
-{
-	struct Line { std::string Order; double Z; bool bPlace; };
-	std::vector<Line> Lines; Script Run; double Still = 0; double Pace = 1, Hand = 0.1; std::mt19937* Gen = nullptr;
-	Runner(const char* File, std::mt19937& G) : Gen(&G)
-	{
-		std::uniform_real_distribution<double> U(0, 1); Pace = 0.88 + U(G) * 0.2;
-		std::ifstream In(File); std::string Text;
-		while (std::getline(In, Text))
-		{
-			std::istringstream S(Text); std::string K; double X = 0, Z = 0; S >> K >> X >> Z;
-			if (K == "ir" || K == "salto" || K == "parar" || K == "esperar" || K == "mirar" || K == "brinco") Lines.push_back({Text, Z, K == "ir" || K == "salto"});
-		}
-		From(1e9);
-	}
-	void From(double Z)
-	{
-		std::uniform_real_distribution<double> U(0, 1); std::string Text = "nivel x\nfin 999\n"; bool bOn = false;
-		for (const Line& L : Lines)
-		{
-			if (!bOn && !(L.bPlace && L.Z < Z - 0.6)) continue;
-			bOn = true; std::istringstream S(L.Order); std::string K; S >> K;
-			if (!L.bPlace) { Text += L.Order + "\n"; continue; }
-			double X, Q, V, C = 0; S >> X >> Q >> V >> C; const double Noise = 1 + (U(*Gen) + U(*Gen) + U(*Gen) - 1.5) * Hand;
-			Text += K + " " + std::to_string(X) + " " + std::to_string(Q) + " " + std::to_string(V * Pace);
-			if (K == "salto") Text += " " + std::to_string(std::min(1.0, C / std::min(1.0, 0.5 + Pace / 2) * Noise));
-			Text += "\n";
-		}
-		std::string Error; Run = Script(); if (!Run.Load(Text, Error)) { std::printf("%s\n", Error.c_str()); std::exit(2); }
-	}
-};
-
 int main(int Argc, char** Argv)
 {
-	const int Total = std::atoi(Argv[3]); int Failed = 0;
+	std::ifstream File(Argv[2]); const std::string Route((std::istreambuf_iterator<char>(File)), {}); const int Total = std::atoi(Argv[3]); int Failed = 0;
+	const std::string Mode = Argc > 6 ? Argv[6] : ""; const auto Has = [&](char C) { return Mode.find(C) != std::string::npos; }; World Same = LoadWorld(Argv[1]);
 	for (int N = Argc > 4 ? std::atoi(Argv[4]) : 2; N <= (Argc > 4 ? std::atoi(Argv[4]) : 4); ++N)
 	{
 		int Home = 0, Falls = 0, Lead = 0, Lift = 0, Hits = 0, Wins[4] = {}, Open = 0; double First = 0, Last = 0, Gap = 0; long Bad = 0, Steps = 0, GapN = 0; std::string Why;
 		std::vector<Respawn> Lost;
 		for (int G = 0; G < Total; ++G)
 		{
-			World W = LoadWorld(Argv[1]); std::mt19937 Gen(static_cast<unsigned>((G + (Argc > 5 ? std::atoi(Argv[5]) : 0)) * 31 + N)); std::uniform_real_distribution<double> U(0, 1);
+			World Fresh; if (!Has('m')) Fresh = LoadWorld(Argv[1]); World& W = Has('m') ? Same : Fresh; for (Bit& B : W.Bits) B.bGot = false; std::mt19937 Gen(static_cast<unsigned>((G + (Argc > 5 ? std::atoi(Argv[5]) : 0)) * 31 + N)); std::uniform_real_distribution<double> U(0, 1);
 			const auto Rand = [&] { return std::min(U(Gen), 0.999999); };
-			Race R(W, std::vector<EWheel>(static_cast<size_t>(N), EWheel::Queso), std::vector<bool>(static_cast<size_t>(N), true), Rand);
-			std::vector<Runner> Pilots; for (int I = 0; I < N; ++I) Pilots.emplace_back(Argv[2], Gen);
+			Race R(W, std::vector<EWheel>(static_cast<size_t>(N), EWheel::Queso), std::vector<bool>(static_cast<size_t>(N), !Has('n')), Rand);
+			std::vector<RaceBot> Pilots; for (int I = 0; I < N; ++I) Pilots.emplace_back(Route, I, Rand);
 			std::vector<Watch> Eyes(static_cast<size_t>(N) + 1);
 			while (!R.bDone && R.T < 300)
 			{
-				std::vector<Input> In;
+				std::vector<Input> In; if (Has('v') && R.T > 1 && U(Gen) < 0.0002) R.Retry(static_cast<int>(U(Gen) * 0.999 * N));
 				for (size_t I = 0; I < Pilots.size(); ++I)
 				{
-					Sim& S = *R.Sims[I];
-					for (const Event& E : S.Events) if (E.Type == EEvent::Respawn) Pilots[I].From(S.CP.Z);
-					// atascado 7 s (un empujón le estropeó la maniobra): retoma desde donde está
-					Sim& Q = S; Runner& P = Pilots[I]; P.Still = R.T > 0 && Q.V < 0.4 && Q.State == EState::Play ? P.Still + FixedDt : 0; if (P.Still > 7) { P.Still = 0; P.From(Q.Z); }
-					S.Events.clear(); In.push_back(R.T < 0 ? Input() : Pilots[I].Run.Next(S, FixedDt));
+					In.push_back(Pilots[I].Next(R, static_cast<int>(I), FixedDt)); R.Sims[I]->Events.clear();
 				}
 				R.Events.clear(); R.Step(FixedDt, In);
 				for (size_t I = 0; I < Pilots.size(); ++I)

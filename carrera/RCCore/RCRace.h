@@ -30,6 +30,7 @@ namespace rc
 		Race& operator=(const Race&) = delete;
 
 		void Step(double Dt, const std::vector<Input>& In);
+		void Retry(int Player);                                // vuelve a su último control; cuenta como caída
 		int Count() const { return static_cast<int>(Sims.size()); }
 		double Progress(int Player) const;                     // metros de recorrido, siguiendo los controles
 		std::vector<int> Order() const;                        // jugadores del primero al último
@@ -47,9 +48,11 @@ namespace rc
 	private:
 		std::vector<Respawn> Grid();
 		void Lift(size_t Player);
+		void Roofs(size_t Player, double Dt);
 		World* W;
 		std::function<double()> Random;
 		std::vector<double> Ghost;
+		std::vector<double> Lost;        // cuenta atrás tras caer donde ya no hay vuelta; 0 = no
 		std::vector<Respawn> Path;       // salida, controles y meta
 		std::vector<double> Along;       // metros recorridos al llegar a cada punto
 	};

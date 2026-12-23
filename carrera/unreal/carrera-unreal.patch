@@ -1,0 +1,1159 @@
+diff --git a/RCCore/RCRace.cpp b/RCCore/RCRace.cpp
+index 6fb707d..5265e02 100644
+--- a/RCCore/RCRace.cpp
++++ b/RCCore/RCRace.cpp
+@@ -30,6 +30,7 @@ namespace rc
+ 		}
+ 		Finish.assign(Sims.size(), -1);
+ 		Ghost.assign(Sims.size(), 0);
++		Lost.assign(Sims.size(), 0);
+ 		T = -Rules.Ready;
+ 	}
+ 
+@@ -103,6 +104,37 @@ namespace rc
+ 		Events.push_back({ERaceEvent::Lift, static_cast<int>(Player), -1, static_cast<double>(Next)});
+ 	}
+ 
++	void Race::Retry(int Player)
++	{
++		Sim& S = *Sims[static_cast<size_t>(Player)];
++		if (bDone || T < 0 || S.bDone || S.State == EState::Void) return;
++		if (S.State == EState::Play && Lost[static_cast<size_t>(Player)] <= 0) ++S.Falls; // tumbado o en el tejado ya se había contado
++		Lost[static_cast<size_t>(Player)] = 0;
++		S.Spawn(S.CP);
++		S.Events.push_back({EEvent::Respawn});
++		Ghost[static_cast<size_t>(Player)] = Rules.Ghost;
++		Lift(static_cast<size_t>(Player));
++	}
++
++	// Un tejado sin salida (bLost) devuelve al ratón solo, igual que con un jugador
++	void Race::Roofs(size_t Player, double Dt)
++	{
++		Sim& S = *Sims[Player];
++		double& Wait = Lost[Player];
++		if (S.bDone || S.State == EState::Void) { Wait = 0; return; }
++		if (Wait <= 0)
++		{
++			if (!S.bGround || S.On < 0 || !W->Cols[static_cast<size_t>(S.On)].bLost) return;
++			if (S.State == EState::Play) ++S.Falls;
++			Wait = 0.75;
++			return;
++		}
++		if ((Wait -= Dt) > 0) return;
++		Wait = 0;
++		S.Spawn(S.CP);
++		S.Events.push_back({EEvent::Respawn});
++	}
++
+ 	void Race::Step(double Dt, const std::vector<Input>& In)
+ 	{
+ 		const bool bWaiting = T < 0;
+@@ -117,6 +149,7 @@ namespace rc
+ 			Sim& S = *Sims[I];
+ 			const size_t Seen = S.Events.size();
+ 			S.Step(Dt, bWaiting || bDone || S.bDone || I >= In.size() ? Input() : In[I]);
++			Roofs(I, Dt);
+ 			Ghost[I] = std::max(0.0, Ghost[I] - Dt);
+ 			for (size_t E = Seen; E < S.Events.size(); ++E)
+ 			{
+diff --git a/RCCore/RCRace.h b/RCCore/RCRace.h
+index bcee305..2eb7e51 100644
+--- a/RCCore/RCRace.h
++++ b/RCCore/RCRace.h
+@@ -30,6 +30,7 @@ namespace rc
+ 		Race& operator=(const Race&) = delete;
+ 
+ 		void Step(double Dt, const std::vector<Input>& In);
++		void Retry(int Player);                                // vuelve a su último control; cuenta como caída
+ 		int Count() const { return static_cast<int>(Sims.size()); }
+ 		double Progress(int Player) const;                     // metros de recorrido, siguiendo los controles
+ 		std::vector<int> Order() const;                        // jugadores del primero al último
+@@ -47,9 +48,11 @@ namespace rc
+ 	private:
+ 		std::vector<Respawn> Grid();
+ 		void Lift(size_t Player);
++		void Roofs(size_t Player, double Dt);
+ 		World* W;
+ 		std::function<double()> Random;
+ 		std::vector<double> Ghost;
++		std::vector<double> Lost;        // cuenta atrás tras caer donde ya no hay vuelta; 0 = no
+ 		std::vector<Respawn> Path;       // salida, controles y meta
+ 		std::vector<double> Along;       // metros recorridos al llegar a cada punto
+ 	};
+diff --git a/RCCore/RCRaceBot.cpp b/RCCore/RCRaceBot.cpp
+new file mode 100644
+index 0000000..c6ba1ec
+--- /dev/null
++++ b/RCCore/RCRaceBot.cpp
+@@ -0,0 +1,84 @@
++#include "RCCore/RCRaceBot.h"
++
++#include <algorithm>
++#include <cmath>
++#include <sstream>
++
++namespace rc
++{
++	RaceBot::RaceBot(const std::string& Route, int Player, std::function<double()> InRandom) : Random(std::move(InRandom))
++	{
++		Pace = 0.88 + Random() * 0.2;
++		Lane = (Player - 1.5) * 0.35; // cada uno por su lado: si todos apuntan al mismo punto se amontonan
++		std::istringstream In(Route);
++		for (std::string Text; std::getline(In, Text);)
++		{
++			std::istringstream S(Text);
++			std::string Word;
++			double X = 0, Z = 0;
++			S >> Word >> X >> Z;
++			const bool bPlace = Word == "ir" || Word == "salto";
++			if (bPlace || Word == "parar" || Word == "esperar" || Word == "mirar" || Word == "brinco") Lines.push_back({Text, Z, bPlace});
++		}
++		From(1e9);
++	}
++
++	// Rehace la ruta desde la primera orden que queda por delante de Z (los recorridos avanzan hacia -Z)
++	void RaceBot::From(double Z)
++	{
++		std::ostringstream Text;
++		Text << "nivel ruta\nfin 100000\n";
++		Waits.assign(3, false);
++		bool bOn = false;
++		for (const Line& L : Lines)
++		{
++			if (!bOn && !(L.bPlace && L.Z < Z - 0.6)) continue;
++			bOn = true;
++			Waits.push_back(!L.bPlace);
++			if (!L.bPlace) { Text << L.Order << "\n"; continue; }
++			std::istringstream S(L.Order);
++			std::string Word;
++			double X = 0, At = 0, Speed = 0, Charge = 0;
++			S >> Word >> X >> At >> Speed >> Charge;
++			Text << Word << " " << X + Lane << " " << At << " " << Speed * Pace;
++			// quien corre más despacio carga un poco más; el pulso varía cerca de un 10 %
++			if (Word == "salto") Text << " " << std::min(1.0, Charge / std::min(1.0, 0.5 + Pace / 2) * (1 + (Random() + Random() + Random() - 1.5) * 0.1));
++			Text << "\n";
++		}
++		std::string Error;
++		Run = Script();
++		if (!Run.Load(Text.str(), Error)) Lines.clear();
++	}
++
++	Input RaceBot::Next(const Race& R, int Player, double Dt)
++	{
++		const Sim& S = *R.Sims[static_cast<size_t>(Player)];
++		for (const Event& E : S.Events)
++			if (E.Type == EEvent::Respawn)
++			{
++				From(S.CP.Z);
++				Still = Back = 0;
++			}
++		if (R.T < 0 || S.bDone || Lines.empty()) return {};
++		// un empujón o un montón de ratones puede estropearle la maniobra: retrocede y la repite
++		if (Back > 0)
++		{
++			if ((Back -= Dt) <= 0) From(S.Z);
++			Input Reverse;
++			Reverse.bBrake = true;
++			Reverse.Bal = std::max(-1.0, std::min(1.0, -(S.Phi * 4 + S.DPhi * 1.5)));
++			return Reverse;
++		}
++		const size_t At = static_cast<size_t>(Run.PilotLine());
++		const bool bWaits = At < Waits.size() && Waits[At];
++		Still = std::fabs(S.V) < 0.4 && S.State == EState::Play && At == Doing ? Still + Dt : 0;
++		Doing = At;
++		if (Still > (bWaits ? 13.0 : 1.6))
++		{
++			Still = 0;
++			if (bWaits) From(S.Z);
++			else Back = 0.8 + Random() * 1.4;
++		}
++		return Run.Next(S, Dt);
++	}
++}
+diff --git a/RCCore/RCRaceBot.h b/RCCore/RCRaceBot.h
+new file mode 100644
+index 0000000..39ffed3
+--- /dev/null
++++ b/RCCore/RCRaceBot.h
+@@ -0,0 +1,30 @@
++#pragma once
++// Corredor simulado: sigue la ruta de un guion y, al reaparecer, la retoma desde su control. No depende del motor.
++#include <functional>
++#include <string>
++#include <vector>
++#include "RCCore/RCRace.h"
++#include "RCCore/RCScript.h"
++
++namespace rc
++{
++	class RaceBot
++	{
++	public:
++		// Route: texto de un guion con órdenes de piloto. Cada corredor sortea su velocidad y su pulso
++		RaceBot(const std::string& Route, int Player, std::function<double()> InRandom);
++		bool IsReady() const { return !Lines.empty(); }
++		// Una vez por paso, antes de Race::Step y de vaciar los eventos de su Sim
++		Input Next(const Race& R, int Player, double Dt);
++
++	private:
++		struct Line { std::string Order; double Z = 0; bool bPlace = false; };
++		void From(double Z);
++		std::vector<Line> Lines;
++		std::function<double()> Random;
++		Script Run;
++		std::vector<bool> Waits;         // por línea del guion en curso: aquí toca estarse quieto
++		size_t Doing = 0;
++		double Pace = 1, Lane = 0, Still = 0, Back = 0;
++	};
++}
+diff --git a/RCGame/RCDuelInput.cpp b/RCGame/RCDuelInput.cpp
+index 9943568..1f5e137 100644
+--- a/RCGame/RCDuelInput.cpp
++++ b/RCGame/RCDuelInput.cpp
+@@ -4,8 +4,8 @@
+ 
+ int32 FRCDuelInput::KeySeat(const FKey& Key) const
+ {
+-	if (Key == EKeys::W || Key == EKeys::A || Key == EKeys::S || Key == EKeys::D || Key == EKeys::SpaceBar) return LeftSeat;
+-	if (Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Enter || Key == EKeys::RightShift) return RightSeat;
++	if (Key == EKeys::W || Key == EKeys::A || Key == EKeys::S || Key == EKeys::D || Key == EKeys::SpaceBar || Key == EKeys::Q || Key == EKeys::E || Key == EKeys::F) return LeftSeat;
++	if (Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Enter || Key == EKeys::RightShift || Key == EKeys::N || Key == EKeys::M || Key == EKeys::BackSpace) return RightSeat;
+ 	return -1;
+ }
+ 
+@@ -20,6 +20,7 @@ FRCDuelInput::FPad& FRCDuelInput::Pad(int32 Device)
+ void FRCDuelInput::Release()
+ {
+ 	Keys.Reset();
++	for (bool& bAsked : bRetry) bAsked = false;
+ 	for (FPad& Item : Pads)
+ 	{
+ 		Item.X = Item.Y = 0;
+@@ -88,11 +89,13 @@ bool FRCDuelInput::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEve
+ 			return true;
+ 		}
+ 		if (State != EState::Playing) return false;
+-		const bool bUsed = Key == EKeys::Gamepad_FaceButton_Bottom || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_DPad_Down || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right;
++		const bool bUsed = Key == EKeys::Gamepad_FaceButton_Bottom || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_DPad_Down || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right
++			|| Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder || Key == EKeys::Gamepad_FaceButton_Left;
+ 		if (bUsed && !Event.IsRepeat())
+ 		{
+ 			Join(Item);
+ 			Item.Down.Add(Key);
++			if (Key == EKeys::Gamepad_FaceButton_Left && Item.Seat >= 0) bRetry[Item.Seat] = true;
+ 		}
+ 		return true;
+ 	}
+@@ -106,6 +109,7 @@ bool FRCDuelInput::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEve
+ 	if (!Event.IsRepeat()) // la tecla que pulsó el menú sigue repitiéndose: no cuenta
+ 	{
+ 		Keys.Add(Key);
++		if (Key == EKeys::F || Key == EKeys::BackSpace) bRetry[Seat] = true;
+ 		bTaken[Seat] = true;
+ 	}
+ 	return true;
+@@ -156,4 +160,32 @@ void FRCDuelInput::Read(int32 Seat, double& OutX, double& OutZ, bool& bOutJump)
+ 		OutZ += -Item.Y + Held(Item.Down, EKeys::Gamepad_DPad_Down) - Held(Item.Down, EKeys::Gamepad_DPad_Up);
+ 		bOutJump |= Item.Down.Contains(EKeys::Gamepad_FaceButton_Bottom);
+ 	}
+-}
+\ No newline at end of file
++}
++
++rc::Input FRCDuelInput::ReadWheel(int32 Seat) const
++{
++	double X = 0, Z = 0;
++	rc::Input Out;
++	Read(Seat, X, Z, Out.bJump);
++	const auto Held = [](const TSet<FKey>& Set, const FKey& Key) { return Set.Contains(Key) ? 1.0 : 0.0; };
++	double Lean = 0;
++	if (Seat == LeftSeat) Lean += Held(Keys, EKeys::E) - Held(Keys, EKeys::Q);
++	if (Seat == RightSeat) Lean += Held(Keys, EKeys::M) - Held(Keys, EKeys::N);
++	for (const FPad& Item : Pads)
++	{
++		if (Item.Seat == Seat) Lean += Held(Item.Down, EKeys::Gamepad_RightShoulder) - Held(Item.Down, EKeys::Gamepad_LeftShoulder);
++	}
++	// los mismos umbrales que ARCPawn::ReadInput
++	Out.bGo = Z < -0.5;
++	Out.bBrake = Z > 0.5;
++	Out.Steer = FMath::Abs(X) > 0.18 ? FMath::Clamp(X, -1.0, 1.0) : 0.0;
++	Out.Bal = FMath::Clamp(Lean, -1.0, 1.0);
++	return Out;
++}
++
++bool FRCDuelInput::TakeRetry(int32 Seat)
++{
++	const bool bAsked = bRetry[Seat];
++	bRetry[Seat] = false;
++	return bAsked;
++}
+diff --git a/RCGame/RCDuelInput.h b/RCGame/RCDuelInput.h
+index a6655e6..135c1ad 100644
+--- a/RCGame/RCDuelInput.h
++++ b/RCGame/RCDuelInput.h
+@@ -3,6 +3,7 @@
+ #include "CoreMinimal.h"
+ #include "Framework/Application/IInputProcessor.h"
+ #include "InputCoreTypes.h"
++#include "RCCore/RCSim.h"
+ 
+ // Controles de la partida en una pantalla: dos lugares en el teclado y hasta cuatro mandos, leídos antes que la interfaz.
+ // Así no hacen falta varios jugadores locales de Unreal ni pantalla dividida.
+@@ -21,6 +22,10 @@ public:
+ 	void SetState(EState InState);
+ 	// Palanca relativa a la pantalla: X a la derecha, Z hacia la cámara
+ 	void Read(int32 Seat, double& OutX, double& OutZ, bool& bOutJump) const;
++	// Lo mismo con cámara detrás de la rueda, para la carrera: avanzar, frenar, girar, saltar y equilibrio (Q y E, N y M, LB y RB)
++	rc::Input ReadWheel(int32 Seat) const;
++	// Pidió volver a su último control (F, Retroceso o X); verdadero una sola vez por pulsación
++	bool TakeRetry(int32 Seat);
+ 	// Alguien ya usó los controles de ese lugar en esta partida
+ 	bool Taken(int32 Seat) const { return bTaken[Seat]; }
+ 
+@@ -42,6 +47,7 @@ private:
+ 	TArray<FPad> Pads;
+ 	TSet<FKey> Keys;
+ 	bool bTaken[MaxSeats] = {};
++	bool bRetry[MaxSeats] = {};
+ 	int32 Seats = 0;
+ 	int32 LeftSeat = 0, RightSeat = 1; // lugar de cada mitad del teclado; -1 = ninguno
+ 	EState State = EState::Off;
+diff --git a/RCGame/RCGameMode.cpp b/RCGame/RCGameMode.cpp
+index ead51f9..3fdb5aa 100644
+--- a/RCGame/RCGameMode.cpp
++++ b/RCGame/RCGameMode.cpp
+@@ -15,6 +15,7 @@
+ #include "RCGame/RCBurst.h"
+ #include "RCGame/RCDuelActor.h"
+ #include "RCGame/RCDuelInput.h"
++#include "RCGame/RCRaceActor.h"
+ #include "RCGame/RCEnvironment.h"
+ #include "RCGame/RCValsActor.h"
+ #include "RCGame/RCLevelActor.h"
+@@ -200,6 +201,17 @@ bool ARCGameMode::Prepare()
+ 		FParse::Value(FCommandLine::Get(), TEXT("RCVistas="), SplitViews);
+ 		FParse::Value(FCommandLine::Get(), TEXT("RCVistasFoto="), SplitPhoto);
+ 	}
++	if (FParse::Value(FCommandLine::Get(), TEXT("RCCarrera="), RacePlayers))
++	{
++		bUnattended = true;
++		RacePlayers = FMath::Clamp(RacePlayers, 2, 4);
++		FParse::Value(FCommandLine::Get(), TEXT("RCCarreras="), RaceGames);
++		FString Shots;
++		TArray<FString> Parts;
++		FParse::Value(FCommandLine::Get(), TEXT("RCCarreraFotos="), Shots);
++		Shots.ParseIntoArray(Parts, TEXT("/"));
++		for (const FString& Part : Parts) RaceShots.Add(FCString::Atod(*Part));
++	}
+ 	if (FParse::Value(FCommandLine::Get(), TEXT("RCDuel="), DuelPlayers))
+ 	{
+ 		bUnattended = true;
+@@ -329,7 +341,7 @@ void ARCGameMode::NewRun()
+ void ARCGameMode::SetMode(ERCMode NewMode)
+ {
+ 	Mode = NewMode;
+-	if (DuelInput.IsValid()) DuelInput->SetState(!Duel ? FRCDuelInput::EState::Off : Mode == ERCMode::Play ? FRCDuelInput::EState::Playing : Mode == ERCMode::Pause ? FRCDuelInput::EState::Paused : FRCDuelInput::EState::Off);
++	if (DuelInput.IsValid()) DuelInput->SetState(!Duel && !Race ? FRCDuelInput::EState::Off : Mode == ERCMode::Play ? FRCDuelInput::EState::Playing : Mode == ERCMode::Pause ? FRCDuelInput::EState::Paused : FRCDuelInput::EState::Off);
+ 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+ 	if (!PC) return;
+ 	if (Mode == ERCMode::Play)
+@@ -350,6 +362,7 @@ void ARCGameMode::SetMode(ERCMode NewMode)
+ 
+ void ARCGameMode::StartDuel(int32 Players)
+ {
++	EndRace();
+ 	if (!Duel)
+ 	{
+ 		Sim.Reset(); // apunta al mundo del nivel que se va a borrar
+@@ -408,9 +421,115 @@ void ARCGameMode::FillDuel(rcui::DuelView& Out) const
+ 	}
+ }
+ 
++bool ARCGameMode::CanRace(int32 LevelIndex) const { return ARCRaceActor::HasRoute(RCNames::LevelId(LevelIndex)); }
++
++// La sala ya decidió quién corre, con qué control y con qué ratón
++void ARCGameMode::StartRace(const std::vector<rcui::Seat>& Line, int32 LevelIndex)
++{
++	if (Line.size() < 2 || !CanRace(LevelIndex)) return;
++	DuelMice.Reset();
++	DuelDevices.Reset();
++	for (const rcui::Seat& Seat : Line)
++	{
++		DuelMice.Add(Seat.Mouse);
++		DuelDevices.Add(Seat.State == rcui::Seat::EState::Free ? FRCDuelInput::Machine : Seat.Device);
++	}
++	if (Duel)
++	{
++		Duel->Destroy();
++		Duel = nullptr;
++	}
++	EndRace(); // puede cambiar la cantidad de vistas
++	Save->LevelIndex = LevelIndex;
++	LoadLevel(); // mundo recién cargado: las piezas móviles parten siempre igual
++	Race = GetWorld()->SpawnActor<ARCRaceActor>();
++	BeginRace();
++}
++
++void ARCGameMode::BeginRace()
++{
++	Accumulator = 0;
++	FinishIn = -1;
++	ConfettiTime = 0;
++	MessageTime = 0;
++	Fade = FadeTarget = 0.f;
++	if (!Race->Begin(this, LevelActor, Burst, Pawn, DuelInput, RCNames::LevelId(Save->LevelIndex), DuelMice, Save->bEasy))
++	{
++		ToMenu();
++		return;
++	}
++	if (DuelDevices.Num() > 0 && DuelInput.IsValid()) DuelInput->Assign(DuelDevices);
++	SetMode(ERCMode::Play);
++}
++
++void ARCGameMode::EndRace()
++{
++	if (!Race) return;
++	Race->Destroy();
++	Race = nullptr;
++	BuildRig(); // el primer ratón vuelve a ser el elegido en «Rueda y ratón»
++}
++
++void ARCGameMode::FillRace(rcui::RaceView& Out) const
++{
++	if (!Race || Race->Count() == 0) return;
++	Race->Fill(Out);
++	Out.Where = TCHAR_TO_UTF8(*RCNames::LevelName(Save->LevelIndex).ToString());
++	for (int32 Player = 0; Player < Race->Count(); ++Player)
++	{
++		rcui::RacePlayer& Item = Out.Players[Player];
++		Item.Name = TCHAR_TO_UTF8(*RCNames::MouseName(DuelMice.IsValidIndex(Player) ? DuelMice[Player] : Player).ToString());
++		Item.Device = DuelDevices.IsValidIndex(Player) ? DuelDevices[Player] : FRCDuelInput::Machine;
++		if (Race->IsBot(Player)) Item.bMeter = false; // a la máquina no se le enseñan teclas
++	}
++}
++
++void ARCGameMode::RaceTick(double RealDt)
++{
++	double Dt = FMath::Min(RealDt, 0.05);
++	if (Mode == ERCMode::Play || Mode == ERCMode::End)
++	{
++		Accumulator += Dt;
++		while (Accumulator >= rc::FixedDt)
++		{
++			Race->Step(rc::FixedDt);
++			Accumulator -= rc::FixedDt;
++		}
++		Race->Frame(Dt);
++		if (Mode == ERCMode::Play && Race->IsDone())
++		{
++			if (FinishIn < 0) FinishIn = 2.5;
++			else if ((FinishIn -= Dt) <= 0)
++			{
++				FinishIn = -1;
++				SetMode(ERCMode::End);
++			}
++		}
++	}
++	else Dt = 0;
++	Clock += Dt;
++	Race->UpdateVisuals(Dt, Clock);
++	Burst->Update(Dt);
++	LevelActor->UpdateVisuals(Clock);
++	Vals->Update(Race->WorldTime(), Pawn->EyeLocation()); // [vals] con el reloj de la física
++	MessageTime = FMath::Max(0.0, MessageTime - Dt);
++
++	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>())
++	{
++		const float Charge = Race->TopCharge();
++		FRCAudioFrame Frame;
++		Frame.bPaused = Mode == ERCMode::Pause;
++		Frame.MaxSpeed = static_cast<float>(rc::GetWheel(rc::EWheel::Queso).V);
++		if (Mode == ERCMode::Play) Frame.Speed = Race->TopSpeed();
++		Frame.bCharging = Charge >= 0;
++		Frame.Charge = FMath::Max(0.f, Charge);
++		Audio->Update(Frame, static_cast<float>(RealDt));
++	}
++}
++
+ bool ARCGameMode::MenuStage() const
+ {
+-	return Mode == ERCMode::Menu && !Duel && MenuScene && MenuScene->IsReady() && FCString::Strcmp(RCNames::LevelId(Save->LevelIndex), TEXT("paris")) == 0;
++	return Mode == ERCMode::Menu && !Duel && !Race && MenuScene && MenuScene->IsReady() && FCString::Strcmp(RCNames::LevelId(Save->LevelIndex), TEXT("paris")) == 0;
+ }
+ 
+ void ARCGameMode::DuelStartButton()
+@@ -477,6 +596,11 @@ void ARCGameMode::DuelTick(double RealDt)
+ 
+ void ARCGameMode::StartRun()
+ {
++	if (Race)
++	{
++		BeginRace();
++		return;
++	}
+ 	if (Duel)
+ 	{
+ 		StartDuel(Duel->Count());
+@@ -488,14 +612,14 @@ void ARCGameMode::StartRun()
+ 
+ void ARCGameMode::Restart()
+ {
+-	if (Duel) return; // en la partida se empieza de nuevo desde la pausa
++	if (Duel || Race) return; // en la partida se empieza de nuevo desde la pausa
+ 	NewRun();
+ 	Say(RCTEXT("Go", "¡A rodar!"), 1.3);
+ }
+ 
+ void ARCGameMode::Retry()
+ {
+-	if (Mode != ERCMode::Play || !Sim || Sim->bDone) return;
++	if (Race || Mode != ERCMode::Play || !Sim || Sim->bDone) return;
+ 	if (LostIn > 0) Sim->Falls = LostFalls;
+ 	else if (Sim->State == rc::EState::Play && !Sim->bGround && Sim->Y < Sim->CP.Y - 1) ++Sim->Falls;
+ 	LostIn = 0;
+@@ -517,6 +641,7 @@ void ARCGameMode::Resume()
+ 
+ void ARCGameMode::ToMenu()
+ {
++	EndRace();
+ 	if (Duel)
+ 	{
+ 		Duel->Destroy();
+@@ -1179,6 +1304,65 @@ void ARCGameMode::DuelKeys(double RealDt)
+ 	++DuelStage;
+ }
+ 
++void ARCGameMode::RaceTest(double RealDt)
++{
++	if (RaceSettle < 3)
++	{
++#if WITH_EDITOR
++		if (GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) { RaceSettle = 0; return; }
++#endif
++		RaceSettle += RealDt;
++		return;
++	}
++	if (!Race)
++	{
++		FString Place = TEXT("paris");
++		FParse::Value(FCommandLine::Get(), TEXT("RCCarreraLugar="), Place);
++		int32 Where = 0;
++		while (Where < RCNames::LevelCount - 1 && Place != RCNames::LevelId(Where)) ++Where;
++		std::vector<rcui::Seat> Line(static_cast<size_t>(RacePlayers)); // todos libres: corre la máquina
++		for (int32 Player = 0; Player < RacePlayers; ++Player) Line[Player].Mouse = Player;
++		CaptureFrames.Reset();
++		StartRace(Line, Where);
++		if (!Race) RacePlayers = 0;
++		return;
++	}
++	const rc::Race* Rules = Race->Rules();
++	if (Rules->T > 0 && !Rules->bDone) CaptureFrames.Add(RealDt);
++	if (RaceShots.Num() > 0 && Rules->T >= RaceShots[0])
++	{
++		FScreenshotRequest::RequestScreenshot(CaptureDir / FString::Printf(TEXT("carrera%d_%.0f.png"), Race->Count(), RaceShots[0]), true, false);
++		RaceShots.RemoveAt(0);
++	}
++	if (Mode != ERCMode::End) return;
++	const bool bShoot = RaceAfter < 0.8 && RaceAfter + RealDt >= 0.8;
++	RaceAfter += RealDt;
++	if (bShoot) FScreenshotRequest::RequestScreenshot(CaptureDir / FString::Printf(TEXT("carrera%d_final.png"), Race->Count()), true, false);
++	if (RaceAfter < 1.5) return;
++	RaceAfter = 0;
++	FString Times;
++	int32 Falls = 0;
++	for (int32 Player = 0; Player < Race->Count(); ++Player)
++	{
++		Times += FString::Printf(TEXT("%s%.2f"), Player ? TEXT("/") : TEXT(""), Rules->Finish[Player]);
++		Falls += Rules->Sims[Player]->Falls;
++	}
++	double Total = 0;
++	for (double One : CaptureFrames) Total += One;
++	CaptureFrames.Sort();
++	const int32 Frames = CaptureFrames.Num();
++	const FString Result = FString::Printf(TEXT("carrera %d vistas=%d llegadas=%s caidas=%d fps=%.1f fps1%%=%.1f fpsmin=%.1f | %s"), ++RacePlayed, Race->Count(), *Times, Falls,
++		Total > 0 ? Frames / Total : 0.0, Frames > 0 ? 1.0 / CaptureFrames[FMath::Min(Frames - 1, Frames * 99 / 100)] : 0.0, Frames > 0 ? 1.0 / CaptureFrames.Last() : 0.0, *Race->WatchReport());
++	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] %s"), *Result);
++	// Shipping no escribe registro: el resultado queda también en un archivo
++	FFileHelper::SaveStringToFile(Result + LINE_TERMINATOR, *(CaptureDir / TEXT("carreras.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
++	CaptureFrames.Reset();
++	if (RacePlayed < RaceGames) { Rematch(); return; }
++	RacePlayers = 0;
++	ToMenu(); // comprueba de paso que las vistas se cierran
++	UKismetSystemLibrary::QuitGame(this, GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
++}
++
+ // Antes de los pasos de cada cuadro: empieza, fotografía y cierra los guiones
+ void ARCGameMode::ScriptFrame(double RealDt)
+ {
+@@ -1273,7 +1457,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
+ {
+ 	Super::Tick(DeltaSeconds);
+ 	if (!bReady && !Prepare()) return;
+-	if ((!Sim && !Duel) || !IsValid(Pawn)) return;
++	if ((!Sim && !Duel && !Race) || !IsValid(Pawn)) return;
+ 
+ #if RC_PRUEBAS
+ 	if (CaptureStep >= 0) CaptureTick(DeltaSeconds);
+@@ -1281,6 +1465,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
+ 	PauseTest(DeltaSeconds);
+ 	if (SweepLines.Num() > 0) LightSweep(DeltaSeconds);
+ 	if (DuelPlayers > 0) DuelTest(DeltaSeconds);
++	if (RacePlayers > 0) RaceTest(DeltaSeconds);
+ #endif
+ 	if (MenuScene) MenuScene->SetActorHiddenInGame(!MenuStage()); // sus casas ocupan el sitio del recorrido
+ 	if (Duel)
+@@ -1288,6 +1473,11 @@ void ARCGameMode::Tick(float DeltaSeconds)
+ 		DuelTick(DeltaSeconds);
+ 		return;
+ 	}
++	if (Race)
++	{
++		RaceTick(DeltaSeconds);
++		return;
++	}
+ 	double Dt = FMath::Min(static_cast<double>(DeltaSeconds), 0.05);
+ 	Clock += Dt;
+ 	if (Mode == ERCMode::Play || Mode == ERCMode::End)
+diff --git a/RCGame/RCGameMode.h b/RCGame/RCGameMode.h
+index 740f903..01bd931 100644
+--- a/RCGame/RCGameMode.h
++++ b/RCGame/RCGameMode.h
+@@ -16,6 +16,7 @@ class ARCVals;
+ class ARCLevelActor;
+ class ARCMenuScene;
+ class ARCPawn;
++class ARCRaceActor;
+ class FRCDuelInput;
+ class SRCRoot;
+ class URCSaveGame;
+@@ -80,6 +81,11 @@ public:
+ 	bool HasBots() const { return true; } // la máquina ocupa los puestos vacíos
+ 	void StartFriends(const std::vector<rcui::Seat>& Line); // en orden de jugador; State Free = máquina
+ 	void Rematch() { StartRun(); }
++	// CARRERA: 2 a 4 en el mismo recorrido, con la pantalla dividida
++	bool CanRace(int32 LevelIndex) const;
++	bool HasRaceBots() const { return true; }
++	void StartRace(const std::vector<rcui::Seat>& Line, int32 LevelIndex);
++	void FillRace(rcui::RaceView& Out) const;
+ 	void FillDuel(rcui::DuelView& Out) const; // bActive = true durante la partida, su pausa y su final
+ 
+ 	// --- lo que lee la interfaz ---
+@@ -118,6 +124,9 @@ private:
+ 	void MouseSounds(double RealDt);
+ 	void UpdateAudio(double RealDt);
+ 	void DuelTick(double RealDt);
++	void RaceTick(double RealDt);
++	void BeginRace(); // también la revancha: repite lugar y reparto
++	void EndRace();
+ 	void DuelStartButton();
+ 	bool MenuStage() const; // INTERFAZ: el ratón está en la azotea del menú y no en la salida del nivel
+ 	void Finish();
+@@ -134,6 +143,7 @@ private:
+ 	UPROPERTY() TObjectPtr<ARCPawn> Pawn;
+ 	UPROPERTY() TObjectPtr<URCSaveGame> Save;
+ 	UPROPERTY() TObjectPtr<ARCDuelActor> Duel;
++	UPROPERTY() TObjectPtr<ARCRaceActor> Race;
+ 	UPROPERTY() TObjectPtr<ARCMenuScene> MenuScene;
+ 	TArray<int32> DuelMice, DuelDevices; // INTERFAZ: ratón y control de cada lugar, según la sala; vacíos = reparto automático
+ 	// Referencias duras para que el empaquetado incluya las formas básicas del motor
+@@ -191,6 +201,11 @@ private:
+ 	// Partidas solas: -RCDuel=2..4 [-RCDuelGames=3] [-RCSpeed=1] [-RCDuelShots=5/12] ; -RCDuelKeys prueba teclado, mandos simulados, pausa y revancha
+ 	void DuelTest(double RealDt);
+ 	void DuelKeys(double RealDt);
++	// Carreras solas: -RCCarrera=2..4 [-RCCarreras=3] [-RCCarreraLugar=paris] [-RCCarreraFotos=2/20/40]; anota fps, llegadas y vigilancia
++	void RaceTest(double RealDt);
++	int32 RacePlayers = 0, RaceGames = 1, RacePlayed = 0;
++	double RaceSettle = 0, RaceAfter = 0;
++	TArray<double> RaceShots;
+ 	int32 DuelPlayers = 0, DuelGames = 1, DuelPlayed = 0, DuelStage = -1;
+ 	double DuelTime = 0, DuelSettle = 0, DuelAfter = 0;
+ 	rc::Respawn DuelFrom[4]; // solo para comparar posiciones
+diff --git a/RCGame/RCRaceActor.cpp b/RCGame/RCRaceActor.cpp
+new file mode 100644
+index 0000000..4264081
+--- /dev/null
++++ b/RCGame/RCRaceActor.cpp
+@@ -0,0 +1,391 @@
++#include "RCGame/RCRaceActor.h"
++
++#include "CheesyDoesIt.h"
++#include "Components/SceneComponent.h"
++#include "Engine/GameInstance.h"
++#include "Engine/GameViewportClient.h"
++#include "Engine/LocalPlayer.h"
++#include "Engine/World.h"
++#include "GameFramework/PlayerController.h"
++#include "Materials/MaterialInstanceDynamic.h"
++#include "Materials/MaterialInterface.h"
++#include "Misc/FileHelper.h"
++#include "Misc/Paths.h"
++#include "RCGame/RCAssets.h"
++#include "RCGame/RCBurst.h"
++#include "RCGame/RCDuelActor.h"
++#include "RCGame/RCDuelInput.h"
++#include "RCGame/RCGameMode.h"
++#include "RCGame/RCLevelActor.h"
++#include "RCGame/RCPawn.h"
++
++static FString RouteFile(const FString& LevelId) { return FPaths::ProjectContentDir() / TEXT("Data/Rutas") / LevelId + TEXT(".txt"); }
++
++ARCRaceActor::ARCRaceActor()
++{
++	PrimaryActorTick.bCanEverTick = false;
++	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
++	Root->SetMobility(EComponentMobility::Movable);
++	RootComponent = Root;
++}
++
++bool ARCRaceActor::HasRoute(const FString& LevelId) { return FPaths::FileExists(RouteFile(LevelId)); }
++
++void ARCRaceActor::EndPlay(const EEndPlayReason::Type Reason)
++{
++	Race.Reset(); // usa el mundo del nivel
++	if (UGameInstance* Instance = GetGameInstance())
++	{
++		for (int32 Index = Extra.Num() - 1; Index >= 0; --Index)
++		{
++			if (Extra[Index]) Instance->RemoveLocalPlayer(Extra[Index]);
++		}
++	}
++	for (int32 Index = 1; Index < Mice.Num(); ++Index)
++	{
++		if (IsValid(Mice[Index])) Mice[Index]->Destroy();
++	}
++	Extra.Reset();
++	Mice.Reset();
++	Super::EndPlay(Reason);
++}
++
++// Reparto de la pantalla: el mismo que dibuja la interfaz. Unreal vuelve a usar SplitscreenInfo cada vez que coloca a los jugadores
++void ARCRaceActor::Layout() const
++{
++	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
++	const int32 Views = Mice.Num();
++	if (!Viewport || Views < 2) return;
++	const auto Set = [Viewport, Views](ESplitScreenType::Type Kind)
++	{
++		if (!Viewport->SplitscreenInfo.IsValidIndex(Kind)) return;
++		TArray<FPerPlayerSplitscreenData>& Areas = Viewport->SplitscreenInfo[Kind].PlayerData;
++		Areas.Reset();
++		for (int32 View = 0; View < Views; ++View)
++		{
++			const rcui::Area Part = rcui::SplitArea(Views, View);
++			Areas.Add(FPerPlayerSplitscreenData(Part.W, Part.H, Part.X, Part.Y));
++		}
++	};
++	if (Views == 2)
++	{
++		Set(ESplitScreenType::TwoPlayer_Horizontal);
++		Set(ESplitScreenType::TwoPlayer_Vertical);
++	}
++	else if (Views == 3)
++	{
++		Set(ESplitScreenType::ThreePlayer_FavorTop);
++		Set(ESplitScreenType::ThreePlayer_FavorBottom);
++		Set(ESplitScreenType::ThreePlayer_Vertical);
++		Set(ESplitScreenType::ThreePlayer_Horizontal);
++	}
++	else Set(ESplitScreenType::FourPlayer_Grid);
++}
++
++bool ARCRaceActor::Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* InBurst, ARCPawn* First, const TSharedPtr<FRCDuelInput>& InInput, const FString& LevelId, const TArray<int32>& Skins, bool bEasy)
++{
++	Game = InGame;
++	Level = InLevel;
++	Burst = InBurst;
++	Input = InInput;
++	Confetti = 0;
++	Beep = 3;
++	Greeted = 0;
++	bWon = false;
++	for (double& One : Home) One = 0;
++	Random.Initialize(FMath::Rand());
++	const auto Dice = [this]() { return FMath::Min(static_cast<double>(Random.FRand()), 0.999999); };
++	const int32 Players = FMath::Clamp(Skins.Num(), 2, 4);
++
++	FString Route;
++	if (!FFileHelper::LoadFileToString(Route, *RouteFile(LevelId)))
++	{
++		UE_LOG(LogCheesyDoesIt, Error, TEXT("[Carrera] falta la ruta de %s"), *LevelId);
++		return false;
++	}
++	if (Mice.Num() == 0) Mice.Add(First);
++	while (Mice.Num() < Players)
++	{
++		FString Reason;
++		ULocalPlayer* Local = GetGameInstance()->CreateLocalPlayer(Mice.Num(), Reason, true);
++		ARCPawn* Mouse = Local && Local->PlayerController ? Cast<ARCPawn>(Local->PlayerController->GetPawn()) : nullptr;
++		if (Local) Extra.Add(Local);
++		if (!Mouse)
++		{
++			UE_LOG(LogCheesyDoesIt, Error, TEXT("[Carrera] no se pudo abrir la vista %d: %s"), Mice.Num() + 1, *Reason);
++			return false;
++		}
++		Mice.Add(Mouse);
++	}
++	Layout();
++
++	Race.Reset(); // antes de crear la nueva: al cerrarse limpia el mundo que comparten
++	for (rc::Bit& Bit : Level->SimWorld.Bits) Bit.bGot = false;
++	const size_t Total = static_cast<size_t>(Players);
++	Race = MakeUnique<rc::Race>(Level->SimWorld, std::vector<rc::EWheel>(Total, rc::EWheel::Queso), std::vector<bool>(Total, bEasy), Dice);
++	Feed.Begin(Players);
++	Input->Begin(Players);
++
++	Bots.clear();
++	const std::string RouteText = TCHAR_TO_UTF8(*Route);
++	UMaterialInterface* RingBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RCRing.M_RCRing"));
++	for (int32 Player = 0; Player < Players; ++Player)
++	{
++		Bots.emplace_back(RouteText, Player, Dice);
++		Mice[Player]->SetActorHiddenInGame(false);
++		Mice[Player]->BuildRig(rc::EWheel::Queso, TEXT("queso"), RCNames::MouseId(Skins.IsValidIndex(Player) ? Skins[Player] : Player));
++		Mice[Player]->Rig.Friend = nullptr;
++		Mice[Player]->Follow.Reset(Race->Sims[static_cast<size_t>(Player)]->Yaw);
++		if (Rings.IsValidIndex(Player)) continue;
++		FRCFallback Shape;
++		Shape.Shape = ERCBasic::Plane;
++		Shape.Size = FVector(160, 160, 100);
++		Shape.bShadow = false;
++		if (RingBase)
++		{
++			UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(RingBase, this);
++			Paint->SetVectorParameterValue(TEXT("Color"), ARCDuelActor::PlayerColor(Player));
++			Shape.Material = Paint;
++		}
++		Rings.Add(RCAssets::AddBasic(this, Root, Shape));
++	}
++#if RC_PRUEBAS
++	for (rc::Watch& One : Watches) One = rc::Watch();
++#endif
++	return true;
++}
++
++bool ARCRaceActor::IsBot(int32 Player) const { return !Input || !Input->Taken(Player); }
++
++float ARCRaceActor::TopSpeed() const
++{
++	double Top = 0;
++	for (int32 Player = 0; Player < Count(); ++Player)
++	{
++		const rc::Sim& S = *Race->Sims[static_cast<size_t>(Player)];
++		if (!IsBot(Player) && S.bGround && S.State == rc::EState::Play) Top = FMath::Max(Top, FMath::Abs(S.V));
++	}
++	return static_cast<float>(Top);
++}
++
++float ARCRaceActor::TopCharge() const
++{
++	double Top = -1;
++	for (int32 Player = 0; Player < Count(); ++Player)
++	{
++		if (!IsBot(Player) && Race->Sims[static_cast<size_t>(Player)]->bCharging) Top = FMath::Max(Top, Race->Sims[static_cast<size_t>(Player)]->Charge);
++	}
++	return static_cast<float>(Top);
++}
++
++void ARCRaceActor::Step(double Dt)
++{
++	std::vector<rc::Input> Orders;
++	for (int32 Player = 0; Player < Count(); ++Player)
++	{
++		if (IsBot(Player)) Orders.push_back(Bots[static_cast<size_t>(Player)].Next(*Race, Player, Dt));
++		else
++		{
++			if (Input->TakeRetry(Player)) Race->Retry(Player);
++			Orders.push_back(Input->ReadWheel(Player));
++		}
++	}
++#if RC_PRUEBAS
++	const size_t Known = Race->Events.size();
++#endif
++	Race->Step(Dt, Orders);
++#if RC_PRUEBAS
++	for (int32 Player = 0; Player < Count(); ++Player)
++	{
++		bool bPushed = false;
++		for (size_t Index = Known; Index < Race->Events.size(); ++Index) bPushed = bPushed || (Race->Events[Index].Type == rc::ERaceEvent::Stomp && Race->Events[Index].A == Player);
++		Watches[Player].Step(*Race->Sims[static_cast<size_t>(Player)], 0, bPushed);
++	}
++	Watches[0].Movers(Level->SimWorld, Dt);
++#endif
++
++	const auto Here = [this](int32 Player) { const rc::Sim& S = *Race->Sims[static_cast<size_t>(Player)]; return RCConv::Position(S.X, S.Y, S.Z); };
++	for (int32 Player = 0; Player < Count(); ++Player)
++	{
++		rc::Sim& S = *Race->Sims[static_cast<size_t>(Player)];
++		// lo que hacen los rivales de la máquina se ve, pero suena más bajo que lo de las personas
++		const double Loud = IsBot(Player) ? 0.5 : 1.0;
++		for (const rc::Event& Event : S.Events)
++		{
++			Mice[Player]->Rig.OnEvent(Event, S);
++			switch (Event.Type)
++			{
++			case rc::EEvent::Charge:
++				if (!IsBot(Player)) Game->Notify(ERCSound::Charge, 0, Here(Player));
++				break;
++			case rc::EEvent::Jump:
++				if (!IsBot(Player)) Game->Notify(ERCSound::Jump, Event.Value, Here(Player));
++				break;
++			case rc::EEvent::Land:
++			{
++				FRCBurstParams Dust;
++				Dust.Speed = 1 + Event.Value * 0.1;
++				Dust.Up = 0.8;
++				Burst->Emit(FMath::Min(10, static_cast<int32>(Event.Value * 1.2)), S.X, S.Y + 0.05, S.Z, Dust);
++				Game->Notify(ERCSound::Land, Event.Value * Loud, Here(Player));
++				break;
++			}
++			case rc::EEvent::Bump:
++				Burst->Emit(4, S.X, S.Y + 0.5, S.Z, FRCBurstParams());
++				Game->Notify(ERCSound::Bump, Event.Value * Loud, Here(Player));
++				break;
++			case rc::EEvent::Fall:
++				Game->Notify(ERCSound::Fall, Loud, Here(Player));
++				break;
++			case rc::EEvent::Thud:
++				Game->Notify(ERCSound::Thud, Event.Value * Loud, Here(Player));
++				break;
++			case rc::EEvent::Void:
++				if (!IsBot(Player)) Game->Notify(ERCSound::Void, 1, Here(Player));
++				break;
++			case rc::EEvent::Check:
++				if (!IsBot(Player) && S.bStarted) Game->Notify(ERCSound::Check, 1, Here(Player));
++				break;
++			case rc::EEvent::Bit:
++			{
++				const rc::Bit& Bit = Level->SimWorld.Bits[static_cast<size_t>(Event.Value)];
++				FRCBurstParams Gold;
++				Gold.Color = 1;
++				Gold.Speed = 1.8;
++				Gold.Up = 2.4;
++				Gold.Gravity = 7;
++				Gold.Size = 0.05;
++				Burst->Emit(12, Bit.X, Bit.Y, Bit.Z, Gold);
++				if (!IsBot(Player)) Game->Notify(ERCSound::Bit, 1, Here(Player));
++				break;
++			}
++			case rc::EEvent::Respawn:
++				Mice[Player]->Follow.Reset(S.Yaw);
++				break;
++			default: break;
++			}
++		}
++		S.Events.clear();
++	}
++}
++
++void ARCRaceActor::Frame(double Dt)
++{
++	Feed.Step(*Race, Dt);
++	const FVector Here = RCConv::Position(Race->Sims[0]->X, Race->Sims[0]->Y, Race->Sims[0]->Z);
++	// un toque por cada segundo de la cuenta atrás
++	if (Race->T < 0 && Race->T > -Beep)
++	{
++		--Beep;
++		Game->Notify(ERCSound::Button, 1, Here);
++	}
++	for (const rc::RaceEvent& Event : Race->Events)
++	{
++		switch (Event.Type)
++		{
++		case rc::ERaceEvent::Go: Game->Notify(ERCSound::Check, 1, Here); break;
++		case rc::ERaceEvent::Finish:
++			Mice[Event.A]->Rig.Gesture(rc::EGesture::Fist, 1);
++			if (!bWon || !IsBot(Event.A)) Game->Notify(ERCSound::Goal, 1, Here);
++			bWon = true;
++			Confetti = 2.2;
++			break;
++		case rc::ERaceEvent::Stomp:
++			Mice[Event.B]->Rig.Gesture(rc::EGesture::Flat, 0.75);
++			Mice[Event.A]->Rig.Gesture(rc::EGesture::Fist, 0.6);
++			break;
++		default: break; // puestos, avisos y ayuda los cuenta la interfaz; el choque ya suena por la física
++		}
++	}
++	Race->Events.clear();
++}
++
++void ARCRaceActor::UpdateVisuals(double Dt, double Time)
++{
++	for (int32 Player = 0; Player < Count(); ++Player)
++	{
++		rc::Sim& S = *Race->Sims[static_cast<size_t>(Player)];
++		const rc::Sim* Near = nullptr;
++		double Best = 12; // solo se fijan en quien tienen cerca
++		for (int32 Other = 0; Other < Count(); ++Other)
++		{
++			const rc::Sim& Q = *Race->Sims[static_cast<size_t>(Other)];
++			const double Away = rc::Hypot(Q.X - S.X, Q.Z - S.Z);
++			if (Other == Player || Away >= Best) continue;
++			Best = Away;
++			Near = &Q;
++		}
++		Mice[Player]->Rig.Friend = Near;
++		if (!(Greeted & (1 << Player)) && Race->T > -2.6 + Player * 0.12)
++		{
++			Greeted |= 1 << Player;
++			Mice[Player]->Rig.Gesture(rc::EGesture::Wave, 1.1);
++		}
++		Mice[Player]->UpdateRig(S, Dt, Time);
++		if (S.bDone) Home[Player] += Dt;
++		Mice[Player]->UpdateCamera(S, false, Dt, Time, FMath::Max(0.0, 2.2 - Home[Player]), 0);
++#if RC_PRUEBAS
++		const FVector Drawn = Mice[Player]->DrawnAt() / 100.0;
++		Watches[Player].Drawn(S, Drawn.Y, Drawn.Z, -Drawn.X);
++#endif
++		// el anillo de color dice quién es; mientras está apagado, ese ratón no choca
++		const double Ground = S.Support(S.X, S.Z, S.Y + 0.3);
++		Rings[Player]->SetVisibility(Ground > -1e8 && !Race->Ghosted(Player), true);
++		Rings[Player]->SetRelativeLocation(RCConv::Position(S.X, (Ground > -1e8 ? Ground : S.Y) + 0.03, S.Z));
++		Rings[Player]->SetRelativeScale3D(FVector(S.bCharging ? 1 - 0.35 * S.Charge : 1.0));
++	}
++	if (Confetti <= 0 || Dt <= 0) return;
++	Confetti -= Dt;
++	if (FMath::FRand() >= 0.6f) return;
++	const rc::Goal& Goal = Level->SimWorld.Finish;
++	FRCBurstParams Paper;
++	Paper.Color = 2 + FMath::RandRange(0, 4);
++	Paper.Speed = 1.6;
++	Paper.Up = 2;
++	Paper.Gravity = 4;
++	Paper.Life = 1.8;
++	Burst->Emit(3, Goal.X + FMath::FRandRange(-1.5, 1.5), Goal.Y + 3.4, Goal.Z, Paper);
++}
++
++// Fracción de su propia vista; falso si queda detrás de la cámara o fuera del cuadro
++bool ARCRaceActor::Project(int32 View, const FVector& At, rcui::Vec2& Out) const
++{
++	const APlayerController* PC = Cast<APlayerController>(Mice[View]->GetController());
++	const ULocalPlayer* Local = PC ? PC->GetLocalPlayer() : nullptr;
++	FVector2D Whole(0, 0), Screen;
++	if (!Local || !Local->ViewportClient) return false;
++	Local->ViewportClient->GetViewportSize(Whole);
++	const FVector2D Part = Whole * Local->Size;
++	if (Part.X < 1 || Part.Y < 1 || !PC->ProjectWorldLocationToScreen(At, Screen, true)) return false;
++	Out = {static_cast<float>(Screen.X / Part.X), static_cast<float>(Screen.Y / Part.Y)};
++	return Out.X > 0 && Out.X < 1 && Out.Y > 0 && Out.Y < 1;
++}
++
++void ARCRaceActor::Fill(rcui::RaceView& Out) const
++{
++	if (!Race) return;
++	Feed.Fill(*Race, Level->SimWorld, Out);
++	for (int32 Player = 0; Player < Count(); ++Player)
++	{
++		const rc::Sim& S = *Race->Sims[static_cast<size_t>(Player)];
++		rcui::RacePlayer& Item = Out.Players[Player];
++		Item.bMeter = Project(Player, RCConv::Position(S.X, S.Y + 1.3, S.Z), Item.Mouse) && Item.bMeter;
++		const double Yaw = Mice[Player]->Follow.Yaw;
++		if (Item.Charge >= 0 && !Project(Player, RCConv::Position(S.X + FMath::Cos(Yaw) * 0.95, S.Y + 1.5, S.Z + FMath::Sin(Yaw) * 0.95), Item.Ring)) Item.Charge = -1;
++		for (int32 Other = 0; Other < Count(); ++Other)
++		{
++			const rc::Sim& Q = *Race->Sims[static_cast<size_t>(Other)];
++			rcui::Vec2 At;
++			if (Other != Player && Q.State != rc::EState::Void && Project(Player, RCConv::Position(Q.X, Q.Y + 2, Q.Z), At)) Item.Pins.push_back({Other, At});
++		}
++	}
++}
++
++#if RC_PRUEBAS
++FString ARCRaceActor::WatchReport() const
++{
++	FString Text;
++	for (int32 Player = 0; Player < Count(); ++Player) Text += FString::Printf(TEXT("%sraton %d %s"), Player ? TEXT(" || ") : TEXT(""), Player + 1, UTF8_TO_TCHAR(Watches[Player].Report().c_str()));
++	return Text;
++}
++#endif
+diff --git a/RCGame/RCRaceActor.h b/RCGame/RCRaceActor.h
+new file mode 100644
+index 0000000..547e68b
+--- /dev/null
++++ b/RCGame/RCRaceActor.h
+@@ -0,0 +1,74 @@
++#pragma once
++
++#include "CoreMinimal.h"
++#include "GameFramework/Actor.h"
++#include "RCCore/RCRaceBot.h"
++#include "RCCore/RCWatch.h"
++#include "RCUI/RCRaceFeed.h"
++#include "RCRaceActor.generated.h"
++
++class ARCBurst;
++class ARCGameMode;
++class ARCLevelActor;
++class ARCPawn;
++class FRCDuelInput;
++class ULocalPlayer;
++class USceneComponent;
++
++// Carrera de 2 a 4 en el mismo recorrido, con la pantalla dividida: las reglas son de rc::Race; aquí van los ratones, las cámaras, los anillos y los avisos.
++// Cada vista es un jugador local de Unreal, pero los controles los lee FRCDuelInput, igual que en la Plaza Mayor.
++UCLASS()
++class ARCRaceActor : public AActor
++{
++	GENERATED_BODY()
++
++public:
++	ARCRaceActor();
++	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
++
++	// Hay una ruta medida para la máquina en Content/Data/Rutas: solo en esos lugares se corre
++	static bool HasRoute(const FString& LevelId);
++
++	// Empieza de cero; sirve también para la revancha. First es el ratón de la primera vista; Skins, el índice de RCNames::MouseId por jugador
++	bool Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* InBurst, ARCPawn* First, const TSharedPtr<FRCDuelInput>& InInput, const FString& LevelId, const TArray<int32>& Skins, bool bEasy);
++	void Step(double Dt);
++	void Frame(double Dt);                      // una vez por cuadro, después de los pasos: avisos y sonidos
++	void UpdateVisuals(double Dt, double Time);
++
++	int32 Count() const { return Race ? Race->Count() : 0; }
++	bool IsDone() const { return Race && Race->bDone; }
++	bool IsBot(int32 Player) const;
++	double WorldTime() const { return Race ? Race->Sims[0]->T : 0; } // el reloj de las piezas móviles
++	const rc::Race* Rules() const { return Race.Get(); }
++	// Velocidad y carga más altas entre las personas, para el sonido continuo
++	float TopSpeed() const;
++	float TopCharge() const;                    // negativo = nadie carga
++	void Fill(rcui::RaceView& Out) const;       // todo menos nombres y controles
++#if RC_PRUEBAS
++	FString WatchReport() const;
++#endif
++
++private:
++	void Layout() const;
++	bool Project(int32 View, const FVector& At, rcui::Vec2& Out) const;
++
++	UPROPERTY() TObjectPtr<USceneComponent> Root;
++	UPROPERTY() TObjectPtr<ARCGameMode> Game;
++	UPROPERTY() TObjectPtr<ARCLevelActor> Level;
++	UPROPERTY() TObjectPtr<ARCBurst> Burst;
++	UPROPERTY() TArray<TObjectPtr<ARCPawn>> Mice; // uno por vista; el primero es el del juego
++	UPROPERTY() TArray<TObjectPtr<ULocalPlayer>> Extra; // los que crea la carrera: se quitan al salir
++	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Rings;
++	TSharedPtr<FRCDuelInput> Input;
++	TUniquePtr<rc::Race> Race;
++	std::vector<rc::RaceBot> Bots; // no TArray: guardan std::function, que no se puede mover copiando bytes
++	FRCRaceFeed Feed;
++	FRandomStream Random;
++	double Confetti = 0;
++	double Home[4] = {}; // segundos desde que llegó cada uno: la cámara da la vuelta a su alrededor
++	bool bWon = false;
++	int32 Beep = 0, Greeted = 0;
++#if RC_PRUEBAS
++	rc::Watch Watches[4]; // uno por ratón
++#endif
++};
+diff --git a/RCUI/SRCRoot.cpp b/RCUI/SRCRoot.cpp
+index 9d8d416..7f39b50 100644
+--- a/RCUI/SRCRoot.cpp
++++ b/RCUI/SRCRoot.cpp
+@@ -334,6 +334,7 @@ void SRCRoot::FillModel()
+ 
+ 	Model.bFriends = Game->HasFriends();
+ 	Model.bBots = Game->HasBots();
++	Model.bRaceBots = Game->HasRaceBots();
+ 	Model.Duel = rcui::DuelView();
+ 	Game->FillDuel(Model.Duel);
+ 	Model.Race = rcui::RaceView();

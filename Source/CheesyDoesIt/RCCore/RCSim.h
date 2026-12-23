@@ -42,7 +42,7 @@ namespace rc
 
 	// Pulley y PulleyMate son las dos cestas de una polea: van seguidas en la lista (A y luego B).
 	// Los que van antes de Pulley solo dependen del reloj; de Pulley en adelante los mueve StepReactive.
-	enum class EMover { Slide, Pendulum, Sink, Bellows, Glide, Pulley, PulleyMate, Balloon };
+	enum class EMover { Slide, Pendulum, Sink, Bellows, Glide, Sway, Pulley, PulleyMate, Balloon };
 
 	struct Mover
 	{
@@ -58,6 +58,8 @@ namespace rc
 		// Con bBack su sitio de los datos es el del final: empieza desplazada y llega a él, como un toldo que se abre
 		double Start = 0;
 		bool bBack = false;
+		// pieza que se mece (Sway): (X, Y, Z) metros a cada lado de su sitio, un vaivén por Cycle. La altura va Lag radianes adelantada
+		double Lag = 0;
 		// estado
 		double OX = 0, OY = 0, OZ = 0;           // desplazamiento actual
 		double Angle = 0;                        // péndulo: giro en Z
@@ -77,6 +79,8 @@ namespace rc
 	// cuánto ha avanzado una pieza de ida y vuelta: 0 en espera, 1 al final
 	double Glided(const Mover& M, double Time);
 	// avisa desde Lead compases antes de volver hasta que termina
+	// borde de un pan (rojo justo antes de moverse) o de una tecla (azul desde antes de hundirse hasta que empieza a volver)
+	bool EdgeWarns(const Mover& M, double Time, bool bKey);
 	bool Leaving(const Mover& M, double Time, double Lead = 0.6);
 	// compases desde el comienzo del ciclo
 	double CycleBeat(const Mover& M, double Time);

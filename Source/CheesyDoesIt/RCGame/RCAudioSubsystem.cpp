@@ -263,15 +263,25 @@ void URCAudioSubsystem::PlayNamed(const FString& InName, int32 Variants, float I
 	if (USoundBase* Asset = Find(Name)) UGameplayStatics::PlaySound2D(GetGameInstance(), Asset, Volume, Pitch);
 }
 
-void URCAudioSubsystem::SetAmbient(const FString& Name, float Volume)
+void URCAudioSubsystem::HushAmbient()
 {
-	if (Name != AmbientName)
+	for (UAudioComponent* Sound : Ambient)
 	{
-		if (IsValid(Ambient)) Ambient->FadeOut(0.3f, 0.f);
-		Ambient = Name.IsEmpty() ? nullptr : Spawn(Name, 0.f, true);
-		AmbientName = Name;
+		if (IsValid(Sound)) Sound->SetVolumeMultiplier(0.f);
 	}
-	if (IsValid(Ambient)) Ambient->SetVolumeMultiplier(Volume * Duck * MasterVolume * SfxVolume);
+}
+
+void URCAudioSubsystem::SetAmbient(const FString& Name, float Volume, int32 Slot)
+{
+	if (Slot < 0 || Slot > 1) return;
+	TObjectPtr<UAudioComponent>& Sound = Ambient[Slot];
+	if (Name != AmbientName[Slot])
+	{
+		if (IsValid(Sound)) Sound->FadeOut(0.3f, 0.f);
+		Sound = Name.IsEmpty() ? nullptr : Spawn(Name, 0.f, true);
+		AmbientName[Slot] = Name;
+	}
+	if (IsValid(Sound)) Sound->SetVolumeMultiplier(Volume * Duck * MasterVolume * SfxVolume);
 }
 
 void URCAudioSubsystem::Update(const FRCAudioFrame& Frame, float RealDt)

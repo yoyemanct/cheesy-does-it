@@ -119,4 +119,49 @@ namespace rc
 
 	// bocanada de una chimenea; Alpha es cuánto se ve
 	Pose Puff(const Place& Chimney, int Index, int Count, double Time, double& Alpha);
+
+	// ---------- jardín de Japón ----------
+	// Caña que vuelca: At es su eje, Side el lado en que está (la bandeja queda al otro), Lift lo que sube la bandeja y Spout la boca del agua
+	struct Reed { Vec3 At; double Side = 1, Lift = 1; Vec3 Spout; };
+	// Open de 0 a 1. 0 tubo, 1 chorro, que se estira hasta la boca de la caña
+	std::vector<Pose> ReedAt(const Reed& Item, double Open);
+	// cola de la carpa de tela
+	Pose FishTail(const Vec3& At, double Phase, double Time, double Beat);
+	// banderín de un poste; Row es 0 el de arriba y 1 el de abajo
+	Pose Pennant(const Vec3& At, double Side, double Phase, int Row, double Time);
+	// el gato gigante saluda en el UN
+	Pose CatWave(const Vec3& At, double Time, double Beat);
+	// brazo que sostiene el cojín: 0 del hombro al codo, 1 del codo a la mano, 2 codo. Rise son los metros que lleva subidos
+	struct CatArm { Vec3 Shoulder, Elbow, Hand; };
+	std::vector<Pose> CatArmAt(const CatArm& Arm, double Rise);
+	// pétalo que cae girando dentro de una caja que acompaña a la cámara
+	struct Petal { double X = 0, Y = 0, Z = 0, Speed = 1, Turn = 0; };
+	Pose PetalAt(const Petal& Item, const Vec3& Eye, double Time, double Beat);
+
+	// ---------- cocina de la abuela ----------
+	// aguja del dial: va y vuelve cada cuatro compases
+	Pose RadioNeedle(const Vec3& At, double Time, double Beat);
+
+	// ---------- China, el dragón de papel ----------
+	// Lomo que serpentea: una onda va de la cabeza a la cola, y las puntas casi no se mueven. Es la misma cuenta que los choques (EMover::Sway).
+	// X, Y y From: centro, altura y avance donde empieza. Rise: lo que sube de punta a punta. Side y High: vaivén de lado y de alto
+	struct Dragon { double X = 0, Y = 0, From = 0, Rise = 0, Long = 1, Wide = 3, Side = 0, High = 0, Wave = 24, Cycle = 6, Calm = 8; };
+	// centro del lomo a U metros de su comienzo
+	Vec3 DragonSpine(const Dragon& Item, double U, double Time, double Beat);
+	// fase de la onda, de 0 a 1: lo que necesita el material
+	double DragonPhase(const Dragon& Item, double Time, double Beat);
+	// aleta derecha, aleta izquierda, luz derecha y luz izquierda de la fila Index
+	std::vector<Pose> DragonFins(const Dragon& Item, int Index, int Count, double Time, double Beat);
+	// cabeza, boca, bigote izquierdo y bigote derecho; la boca se abre en el UN
+	std::vector<Pose> DragonHead(const Vec3& At, double Time, double Beat);
+	// queso que persigue el dragón
+	Pose DragonPearl(const Vec3& At, double Time, double Beat);
+	// farol suelto en el cielo
+	struct SkyLamp { Vec3 At; double Size = 1, Turn = 0; };
+	Pose SkyLampAt(const SkyLamp& Item, double Time, double Beat);
+	// una pieza que se mece está bajando o a punto de hacerlo
+	bool Sinking(double Phase, double Cycle, double Time, double Beat);
+	// Sonido al pisar unas piezas: al llegar y, con Every > 0, otra vez cada tantos compases mientras se siga encima
+	struct StepCue { int First = 0, Last = -1; double Every = 0, Next = 0; bool bOn = false; };
+	bool Stepped(StepCue& Cue, int Mover, double Time, double Beat);
 }

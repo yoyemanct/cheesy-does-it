@@ -46,7 +46,7 @@ public:
 	void Update(double Time, const FVector& Camera, bool bSounds);
 	// Lo que mira al jugador: luz principal y agujas del taller. Se llama antes de Update
 	void Follow(const rc::Sim& Runner, double Dt);
-	// "noche", "aurora", "alba" o "plaza" si el nivel trae cielo propio; vacío si no
+	// "noche", "aurora", "alba", "plaza", "taller", "cueva", "puerto", "japon", "china" o "abuela" si el nivel trae cielo propio; vacío si no
 	const FString& SkyName() const { return Sky; }
 	// Lección que toca a este avance ("rodar", "saltar"...), o vacío. Solo la cueva las trae
 	FString LessonAt(double Forward) const;
@@ -109,7 +109,7 @@ private:
 	UStaticMeshComponent* BoatFlame = nullptr;
 
 	// ---------- sonidos propios del lugar ("sonidos" en <nivel>_extra.json) ----------
-	struct FCue { FString Name; int32 Variants = 0; float Volume = 0; rc::Vec3 Where; double Cycle = 0, Phase = 0, At = 0; double Least = 0, Most = 0, Next = -1; bool bLoop = false, bEverywhere = false; };
+	struct FCue { FString Name; int32 Variants = 0; float Volume = 0; rc::Vec3 Where; double Cycle = 0, Phase = 0, At = 0; double Least = 0, Most = 0, Next = -1; bool bLoop = false, bEverywhere = false; rc::StepCue Step; };
 	void ReadCues(const TSharedPtr<FJsonObject>& Json);
 	void PlayCues(double Before, double Time, const FVector& Camera);
 	TArray<FCue> Cues;
@@ -142,6 +142,63 @@ private:
 	rc::Vec3 Lamp, FarFrom, FarAlong;
 	rc::Place CatAt;
 	double FarYaw = 0;
+
+	// ---------- jardín de Japón ----------
+	struct FReed { int32 Mover = 0; rc::Reed What; UStaticMeshComponent* Pipe = nullptr; UStaticMeshComponent* Jet = nullptr; };
+	// borde de una bandeja: ámbar quieta, crema al subir y azul a punto de caer
+	struct FTrayEdge { int32 Mover = 0; UMaterialInstanceDynamic* Paint = nullptr; bool bPaw = false; int32 Shown = -1; };
+	struct FFish { int32 Mover = 0; rc::Vec3 Base; double Phase = 0; UStaticMeshComponent* Tail = nullptr; };
+	struct FPennant { rc::Vec3 At; double Side = 1, Phase = 0; int32 Row = 0; UStaticMeshComponent* Part = nullptr; };
+	void PaintJapan();
+	void DressJapan(const TSharedPtr<FJsonObject>& Json, const ARCLevelActor& Level);
+	void UpdateJapan(double Time, const FVector& Camera);
+	TArray<FReed> Reeds;
+	TArray<FTrayEdge> TrayEdges;
+	TArray<FFish> Fishes;
+	TArray<FPennant> Pennants;
+	TArray<rc::Petal> Petals;
+	UInstancedStaticMeshComponent* PetalParts = nullptr;
+	UStaticMeshComponent* CatWaving = nullptr;
+	UStaticMeshComponent* CatArm[3] = {};
+	rc::Vec3 CatShoulder;
+	rc::CatArm CatReach;
+	int32 CatMover = -1;
+
+	// ---------- China, el dragón de papel ----------
+	// borde de un farol volador: ámbar si sube y azul si baja
+	struct FLampEdge { UMaterialInstanceDynamic* Paint = nullptr; double Phase = 0, Cycle = 6; int32 Shown = -1; };
+	void PaintChina();
+	void DressChina(const TSharedPtr<FJsonObject>& Json, const ARCLevelActor& Level);
+	void UpdateChina(double Time, double Beating);
+	// pone Paint en los huecos Slot de la pieza que mueve Mover
+	static void PaintMover(const ARCLevelActor& Level, int32 Mover, const TCHAR* Slot, UMaterialInterface* Paint);
+	static void MoveCopies(UInstancedStaticMeshComponent* Part, const std::vector<rc::Pose>& Poses);
+	TArray<FLampEdge> LampEdges;
+	rc::Dragon Dragon;
+	int32 DragonRows = 0;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> DragonBack;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> DragonScales;
+	UInstancedStaticMeshComponent* DragonFin[2] = {};
+	UInstancedStaticMeshComponent* DragonLights = nullptr;
+	UStaticMeshComponent* DragonParts[4] = {}; // cabeza, boca y bigotes
+	UStaticMeshComponent* DragonPearl = nullptr;
+	rc::Vec3 DragonHeadAt, DragonPearlAt;
+	std::vector<rc::SkyLamp> SkyLamps;
+	UInstancedStaticMeshComponent* SkyLampParts = nullptr;
+
+	// ---------- cocina de la abuela ----------
+	// borde de un pan o de una tecla: ámbar, y otro color cuando va a moverse
+	struct FKitchenEdge { int32 Mover = 0; UMaterialInstanceDynamic* Paint = nullptr; bool bKey = false; int32 Shown = -1; };
+	void PaintKitchen();
+	void DressKitchen(const TSharedPtr<FJsonObject>& Json, const ARCLevelActor& Level);
+	void UpdateKitchen(double Time);
+	// humo de chimeneas, ollas y teteras, y halos que viajan con una pieza
+	void AddSmoke(const TSharedPtr<FJsonObject>& Json);
+	void UpdateSmoke(double Time);
+	void UpdateRiders();
+	TArray<FKitchenEdge> KitchenEdges;
+	UStaticMeshComponent* Needle = nullptr;
+	rc::Vec3 NeedleAt;
 
 	// ---------- Plaza Mayor ----------
 	struct FStringPart { UStaticMeshComponent* Part = nullptr; UMaterialInstanceDynamic* Paint = nullptr; };

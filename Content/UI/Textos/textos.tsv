@@ -177,8 +177,6 @@ UiCuevaName	La cueva	The Cave
 UiCuevaText	La casa de Miga. Aprende a rodar, girar y saltar.	Crumb's home. Learn to roll, turn and jump.				
 UiParisName	París	Paris				
 UiParisText	Tejados al atardecer, dos cestas con polea y un globo que te lleva.	Rooftops at sunset, two pulley baskets and a balloon ride.				
-UiCocinaName	La cocina	The Kitchen				
-UiCocinaText	La cocina de la abuela: masa que rebota y olor a pan.	Grandma's kitchen: bouncy dough and the smell of bread.				
 UiRelojeroName	El relojero	The Clockmaker				
 UiRelojeroText	Engranajes que giran y péndulos que barren el paso.	Turning gears, and pendulums that sweep the path.				
 UiJaponName	Japón	Japan				
@@ -243,3 +241,11 @@ UiPuertoName	El puerto de los cerros	Harbor of the Hills
 UiPuertoText	Toldos que abre la luz del faro y un funicular al atardecer.	Lighthouse awnings and a funicular ride at sunset.				
 LevelHarbor	El puerto de los cerros	Harbor of the Hills				
 LevelHarborHint	Sigue la luz del faro	Follow the lighthouse beam				
+LevelJapan	Japón al amanecer	Japan at Dawn				
+LevelJapanHint	Cañas que hacen toc y un gato muy grande	Knocking bamboo and a very big cat				
+LevelChina	El dragón de papel	The Paper Dragon				
+LevelChinaHint	Su lomo no se queda quieto	Its back never stays still				
+LevelGrandma	La cocina de la abuela	Grandma's Kitchen				
+LevelGrandmaHint	Lluvia, pan tostado y un vals en la radio	Rain, toast and a waltz on the radio				
+UiAbuelaName	La cocina de la abuela	Grandma's Kitchen				
+UiAbuelaText	Tapas con vapor, un tostador y una radio que toca el vals.	Steam-lifted lids, a toaster and a radio that plays the waltz.				

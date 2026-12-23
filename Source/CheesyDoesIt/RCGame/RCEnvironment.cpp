@@ -400,7 +400,84 @@ void ARCEnvironment::ApplySky(const FString& Kind)
 		S.AutoExposureBias = RCLight::Get(TEXT("pexpo"), FMath::Log2(1.05f) + 0.46f);
 		S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
 		return;
+	}	if (Kind == TEXT("japon"))
+	{
+		// [japon] amanecer sobre el lago: el sol entra bajo por la izquierda y el relleno sale de la cúpula M_RC_Cielo_japon
+		Atmosphere->SetVisibility(false);
+		Clouds->SetVisibility(false);
+		Sun->SetWorldRotation((-RCConv::Position(-0.66, 0.48, -0.40).GetSafeNormal()).Rotation());
+		Sun->SetLightColor(FLinearColor(FColor::FromHex(TEXT("ffae78"))));
+		Sun->SetIntensity(RCLight::Get(TEXT("jsol"), 5.6f));
+		SkyLight->SetIntensity(RCLight::Get(TEXT("jrelleno"), 3.02f));
+		SkyLight->SetLightColor(FLinearColor(0.705f, 1.f, 0.699f)); // el prototipo suma una luz azulada desde arriba
+		SkyLight->bLowerHemisphereIsBlack = true;
+		SkyLight->SetLowerHemisphereColor(FLinearColor(0.0516f, 0.0293f, 0.0811f));
+		SkyLight->MarkRenderStateDirty();
+		// el lago lleva su propia bruma. El corte deja limpia la cúpula, a 900 m
+		Fog->SetWorldLocation(FVector::ZeroVector);
+		Fog->SetFogDensity(RCLight::Get(TEXT("jniebla"), 0.0617f));
+		Fog->SetFogHeightFalloff(0.001f);
+		Fog->SetStartDistance(9000.f);
+		Fog->SetFogCutoffDistance(80000.f);
+		Fog->SetFogInscatteringColor(FLinearColor(0.462f, 0.162f, 0.202f));
+		S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = true;
+		S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
+		S.AutoExposureBias = RCLight::Get(TEXT("jexpo"), 0.46f);
+		S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
+		return;
+	}	if (Kind == TEXT("china"))
+	{
+		// [china] mañana de jade y oro: el sol entra por la derecha y el relleno sale de la cúpula M_RC_Cielo_china
+		Atmosphere->SetVisibility(false);
+		Clouds->SetVisibility(false);
+		Sun->SetWorldRotation((-RCConv::Position(0.70, 0.46, -0.42).GetSafeNormal()).Rotation());
+		Sun->SetLightColor(FLinearColor(FColor::FromHex(TEXT("ffb060"))));
+		Sun->SetIntensity(RCLight::Get(TEXT("nsol"), 7.4f));
+		SkyLight->SetIntensity(RCLight::Get(TEXT("nrelleno"), 3.99f));
+		SkyLight->SetLightColor(FLinearColor(0.604f, 0.888f, 1.f)); // el prototipo suma una luz celeste desde arriba
+		SkyLight->bLowerHemisphereIsBlack = true;
+		SkyLight->SetLowerHemisphereColor(FLinearColor(0.1001f, 0.0565f, 0.0492f));
+		SkyLight->MarkRenderStateDirty();
+		// las nubes llevan su propia bruma. El corte deja limpia la cúpula, a 900 m
+		Fog->SetWorldLocation(FVector::ZeroVector);
+		Fog->SetFogDensity(RCLight::Get(TEXT("nniebla"), 0.0637f));
+		Fog->SetFogHeightFalloff(0.001f);
+		Fog->SetStartDistance(7800.f);
+		Fog->SetFogCutoffDistance(80000.f);
+		Fog->SetFogInscatteringColor(FLinearColor(FColor::FromHex(TEXT("5d8f80"))));
+		S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = true;
+		S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
+		S.AutoExposureBias = RCLight::Get(TEXT("nexpo"), 0.46f);
+		S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
+		return;
 	}
+	if (Kind == TEXT("abuela"))
+	{
+		// [abuela] tarde de lluvia en una cocina: sol cálido desde arriba y, de la cúpula M_RC_Cielo_abuela, el relleno y los reflejos del cuarto
+		Atmosphere->SetVisibility(false);
+		Clouds->SetVisibility(false);
+		Sun->SetWorldRotation((-RCConv::Position(0.42, 0.86, 0.22).GetSafeNormal()).Rotation());
+		Sun->SetLightColor(FLinearColor(FColor::FromHex(TEXT("ffbe78"))));
+		Sun->SetIntensity(RCLight::Get(TEXT("asol"), 5.2f));
+		SkyLight->SetIntensity(RCLight::Get(TEXT("arelleno"), 6.f));
+		SkyLight->bLowerHemisphereIsBlack = false;
+		SkyLight->MarkRenderStateDirty();
+		// si cambia la niebla, cambiar KITCHEN_FOG en rc_vals_shaders.py: las ventanas la descuentan
+		Fog->SetWorldLocation(FVector::ZeroVector);
+		Fog->SetFogDensity(RCLight::Get(TEXT("aniebla"), 0.055f));
+		Fog->SetFogHeightFalloff(0.001f);
+		Fog->SetStartDistance(9000.f);
+		Fog->SetFogCutoffDistance(60000.f);
+		Fog->SetFogInscatteringColor(FLinearColor(FColor::FromHex(TEXT("234654"))));
+		S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = true;
+		S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
+		S.AutoExposureBias = RCLight::Get(TEXT("aexpo"), FMath::Log2(1.05f) + 0.46f);
+		S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
+		return;
+	}
+
+
+
 
 	struct FHour { FVector ToSun; const TCHAR* Sun; float SunPower; const TCHAR* Fog; float FogStart; float Exposure; };
 	const FHour Hour = Kind == TEXT("aurora") ? FHour{RCConv::Position(0.45, 0.8, 0.4), TEXT("fff0dc"), 2.8f, TEXT("3f7390"), 7000.f, 1.05f}

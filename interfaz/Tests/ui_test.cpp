@@ -1,6 +1,8 @@
 // Pruebas de RCUICore fuera del motor. Escribe además cada pantalla como JSON para fotografiarla (foto.cjs).
-// Uso: ui_test letras.txt carpeta_salida
+// Uso: ui_test letras.txt carpeta_salida textos.tsv
 #include "RCUI/Core/RCUICore.h"
+#include "RCUI/Core/RCUILang.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -11,25 +13,45 @@ using namespace rcui;
 static int Bad = 0, Total = 0;
 #define CHECK(C) do { ++Total; if (!(C)) { ++Bad; std::printf("FALLA linea %d: %s\n", __LINE__, #C); } } while (0)
 
-#define NSLOCTEXT(N, K, S) S
 static const char* const Texts[] = {
 #define RCT(Id, Text) Text,
 #include "RCUI/Core/RCUITexts.inl"
 #undef RCT
 };
+static const char* const Ids[] = {
+#define RCT(Id, Text) "Ui" #Id,
+#include "RCUI/Core/RCUITexts.inl"
+#undef RCT
+};
+static Lang Table;
+static std::string InTable(int L, const std::string& Key) { const std::string* S = Table.Find(L, Key); if (!S) { ++Bad; std::printf("falta en la tabla: %s\n", Key.c_str()); } return S ? *S : "?"; }
 
 struct Fake : Host
 {
 	std::map<unsigned, float> Adv[3];
 	float Tall[3] = {1.2f, 1.2f, 1.2f};
-	bool bLong = false;
+	bool bLong = false, bWide = false;
+	int Tongue = 0;
 	mutable std::map<unsigned, int> Missing;
 	std::string Log;
 	Model M;
 	UI* U = nullptr;
+	// textos inventados con letras de ancho completo y sin espacios, como en japonés y chino: 6 letras por cada 10 del español
+	static std::string Wide(const std::string& S)
+	{
+		std::string R;
+		size_t Letters = 0;
+		for (size_t I = 0; I < S.size(); ++I)
+		{
+			if (S[I] == '{') { R += S.substr(I, 3); I += 2; }
+			else if ((static_cast<unsigned char>(S[I]) & 0xC0) != 0x80 && Letters++ % 5 < 3) R += S[I] == '.' || S[I] == ',' ? "、" : "国";
+		}
+		return R;
+	}
 	std::string Text(EText Id) const override
 	{
-		std::string S = Texts[static_cast<int>(Id)];
+		std::string S = InTable(Tongue, Ids[static_cast<int>(Id)]);
+		if (bWide) return Wide(S);
 		if (!bLong) return S;
 		// textos 30 % más largos, como en otros idiomas
 		const size_t Extra = (S.size() * 3 + 9) / 10;
@@ -47,7 +69,7 @@ struct Fake : Host
 			if (C >= 0xE0) { Code = C & 0x0F; N = 3; } else if (C >= 0xC0) { Code = C & 0x1F; N = 2; }
 			for (int K = 1; K < N; ++K) Code = Code << 6 | (static_cast<unsigned char>(S[I + static_cast<size_t>(K)]) & 0x3F);
 			const auto At = Adv[static_cast<int>(F)].find(Code);
-			if (At == Adv[static_cast<int>(F)].end()) ++Missing[Code]; else X += At->second;
+			if (Code >= 0x3000) X += 1; else if (At == Adv[static_cast<int>(F)].end()) ++Missing[Code]; else X += At->second;
 			I += static_cast<size_t>(N);
 		}
 		return {X * Size, Tall[static_cast<int>(F)] * Size};
@@ -65,6 +87,29 @@ struct Fake : Host
 	void SetMeter(int V) override { M.Meter = V; }
 	void SetShake(bool b) override { M.bShake = b; }
 	void SetHints(bool b) override { M.bHints = b; }
+	void ChangeLanguage(int D) override { Speak((Tongue + D + Table.Count()) % Table.Count()); }
+	void Speak(int L)
+	{
+		Tongue = L;
+		M.Languages = Table.Count();
+		M.Language = InTable(L, "Idioma");
+		M.Decimal = InTable(L, "Decimal");
+		M.Folder = Table.Code(L) == "es" ? "" : Table.Code(L) + "/";
+		for (Level& Each : M.Levels)
+		{
+			EText N, T;
+			int G, O;
+			Known(Each.Id, N, T, G, O);
+			Each.Name = Text(N);
+			Each.Text = Text(T);
+		}
+		const char* const W[] = {"WheelCheese", "WheelCap", "WheelChip", "WheelDonut"};
+		for (size_t I = 0; I < 4; ++I) { M.Wheels[I].Name = Say(W[I]); M.Wheels[I].Hint = Say(std::string(W[I]) + "Hint"); }
+		const char* const R[] = {"MouseCrumb", "MouseCinnamon", "MouseSmoke", "MouseCocoa"};
+		for (size_t I = 0; I < M.Mice.size(); ++I) M.Mice[I] = Say(R[I]);
+		M.Graphics[0] = Text(EText::Borderless); M.Graphics[2] = Text(EText::Medium); M.Graphics[3] = Text(EText::Yes);
+	}
+	std::string Say(const std::string& Key) const { const std::string S = InTable(Tongue, Key); return bWide ? Wide(S) : S; }
 	void ChangeVolume(int W, int S) override { M.Volume[W] = std::min(1.0, std::max(0.0, M.Volume[W] + S * 0.1)); }
 	void ChangeGraphics(int, int) override { Log += "imagen "; }
 	void ApplyGraphics() override { Log += "aplicar "; }
@@ -94,11 +139,11 @@ struct Bench
 			else { unsigned Code; float A; S >> Code >> A; F.Adv[Font][Code] = A; }
 		}
 		Model& M = F.M;
-		const char* Ids[] = {"cueva", "paris", "cocina", "relojero", "japon", "china", "cielo", "noche"};
-		for (int I = 0; I < 8; ++I)
+		const char* Where[] = {"cueva", "paris", "cocina", "relojero", "japon", "cielo1", "china", "cielo2", "cielo3", "noche"};
+		for (int I = 0; I < 10; ++I)
 		{
 			Level L;
-			L.Id = Ids[I];
+			L.Id = Where[I];
 			EText N, T; int O;
 			Known(L.Id, N, T, L.Grade, O);
 			L.Name = F.Text(N); L.Text = F.Text(T); L.GameIndex = I + 10; L.BitsTotal = 12;
@@ -109,8 +154,9 @@ struct Bench
 		M.Wheels = {{"Queso", "Equilibrada", 7.2, 1, 1}, {"Chapa", "Rápida y nerviosa", 9, 1, .72}, {"Ficha", "Salta más alto", 6.8, 1.13, .88}, {"Dona", "Lenta y estable", 6.2, .97, 1.4}};
 		M.Mice = {"Miga", "Canela", "Humo", "Cacao"};
 		M.bFriends = M.bBots = true;
-		M.Graphics[0] = "Completa"; M.Graphics[1] = "1920 x 1080"; M.Graphics[2] = "Alta"; M.Graphics[3] = "Sí";
+		M.Graphics[1] = "1920 x 1080";
 		M.Checks = {.18, .3, .45, .55, .7, .85, .9, .96};
+		F.Speak(0);
 	}
 	void Frame(double Dt = 0.02) { U.Draw(F.M, W, H, Dt); }
 	void Tap(EKey K) { U.KeyDown(K, false); U.KeyUp(K); Frame(); }
@@ -159,12 +205,12 @@ struct Bench
 		F.Mode(EMode::Play);
 		M.Time = 23.48; M.Bits = 4; M.BitsTotal = 12; M.Progress = .34; M.bMeter = true; M.Mouse = {.54f, .65f}; M.Lean = .78; Shot("partida");
 		M.Lean = -.5; M.bPad = true; Shot("partida_mando"); M.bPad = false;
-		M.Lean = .1; M.Charge = .68; M.Ring = {.585f, .5f}; M.Time = 47.1; M.Progress = .78; M.Message = "Punto de control"; M.MessageOpacity = 1; Shot("salto");
+		M.Lean = .1; M.Charge = .68; M.Ring = {.585f, .5f}; M.Time = 47.1; M.Progress = .78; M.Message = F.Say("Checkpoint"); M.MessageOpacity = 1; Shot("salto");
 		M.Charge = -1; M.MessageOpacity = 0; M.Falls = 2;
 		F.Mode(EMode::Pause); Shot("pausa");
 		M.Time = 58.32; M.PreviousBest = 60.06; M.bRecord = true; M.Bits = 9; F.Mode(EMode::End); Shot("meta");
-		M.LevelIndex = 7; M.bRecord = false; Shot("meta_sin_medallas"); M.LevelIndex = 1;
-		M.Duel.bActive = true; M.Duel.Players = {{"Miga", 3, true, {.32f, .7f}}, {"Canela", 4, true, {.4f, .6f}}, {"Humo", 1, true, {.24f, .4f}}, {"Cacao", 2, false, {}, true}};
+		M.LevelIndex = 9; M.bRecord = false; Shot("meta_sin_medallas"); M.LevelIndex = 1;
+		M.Duel.bActive = true; M.Duel.Players = {{M.Mice[0], 3, true, {.32f, .7f}}, {M.Mice[1], 4, true, {.4f, .6f}}, {M.Mice[2], 1, true, {.24f, .4f}}, {M.Mice[3], 2, false, {}, true}};
 		F.Mode(EMode::Play); Shot("duelo");
 		M.Duel.bDone = true; M.Duel.Winner = 1; M.Duel.Players[1].Points = 5; F.Mode(EMode::End); Shot("duelo_final");
 		M.Duel = DuelView(); M.bPad = true; F.Mode(EMode::Menu); Shot("menu_mando"); M.bPad = false;
@@ -176,8 +222,25 @@ int main(int Count, char** Args)
 	const char* Letters = Count > 1 ? Args[1] : "letras.txt";
 	Folder = Count > 2 ? Args[2] : ".";
 
+	// tabla de idiomas
+	{
+		std::ifstream In(Count > 3 ? Args[3] : "textos.tsv");
+		std::stringstream All;
+		All << In.rdbuf();
+		CHECK(Table.Parse(All.str()) && Table.Count() >= 2 && Table.Code(0) == "es" && Table.Code(1) == "en");
+		CHECK(Table.Pick("es-CL") == 0 && Table.Pick("en_US") == 1 && Table.Pick("fr-FR") == 1);
+		for (size_t I = 0; I < std::size(Ids); ++I) CHECK(InTable(0, Ids[I]) == Texts[I]); // el español de reserva es el mismo
+		for (const std::string& Key : Table.Keys())
+		{
+			for (int L = 1; L < Table.Count(); ++L) for (const char* Slot : {"{0}", "{1}", "{2}"}) CHECK((InTable(0, Key).find(Slot) == std::string::npos) == (InTable(L, Key).find(Slot) == std::string::npos));
+			if (Key.compare(0, 2, "Ui") == 0) CHECK(std::count(std::begin(Ids), std::end(Ids), Key) == 1); // ninguna fila sobra
+		}
+		Lang Half; CHECK(Half.Parse("\xEF\xBB\xBF" "clave\tes\ten\tnota\r\nA\tuno\tone\t\r\nB\tdos\t\tx\r\n") && Half.Count() == 1 && *Half.Find(0, "B") == "dos"); // a medias no se ofrece
+		CHECK(Pieces("uno dos").size() == 2 && Pieces("国国、（国）").size() == 3 && Pieces("国 abc国").size() == 3);
+	}
+
 	// cuentas
-	CHECK(Time(58.32) == "0:58.32" && Time(75) == "1:15.00" && Time(-1) == "0:00.00" && Seconds(6.32) == "6,32");
+	CHECK(Time(58.32) == "0:58.32" && Time(75) == "1:15.00" && Time(-1) == "0:00.00" && Seconds(6.32) == "6,32" && Seconds(6.32, ".") == "6.32");
 	CHECK(Fill("{0} de {1}", {"3", "8"}) == "3 de 8" && Fill("{2}x", {"a"}) == "x");
 	const std::vector<Vec3> Route = {{0, 0, 0}, {0, 0, -10}, {10, 0, -10}, {10, 0, -30}};
 	CHECK(std::fabs(Progress(Route, -1, {0, 0, -5}) - 0.125) < 1e-9 && std::fabs(Progress(Route, 1, {10, 0, -20}) - 0.75) < 1e-9);
@@ -185,7 +248,7 @@ int main(int Count, char** Args)
 	CHECK(CheckMarks(Route).size() == 2 && std::fabs(CheckMarks(Route)[1] - 0.5) < 1e-9);
 	Level L; L.Gold = 52; L.Silver = 60; L.Bronze = 75;
 	CHECK(Medal(L, 52) == 3 && Medal(L, 58) == 2 && Medal(L, 75) == 1 && Medal(L, 80) == 0 && Medal(L, -1) == 0 && Medal(Level(), 1) == 0);
-	CHECK(std::string(Art("cielo2")) == "cielo" && std::string(Art("otro")) == "cueva");
+	CHECK(std::string(Art("cielo2")) == "cielo2" && std::string(Art("paris2")) == "paris" && std::string(Art("otro")) == "cueva");
 
 	// sala
 	{
@@ -219,10 +282,12 @@ int main(int Count, char** Args)
 		B.Tap(EKey::Down); B.Tap(EKey::Down); CHECK(B.On() == "Rueda y ratón"); B.Tap(EKey::Accept); CHECK(B.On() == "Miga");
 		B.Tap(EKey::Right); B.Tap(EKey::Accept); CHECK(B.F.M.MouseIndex == 1);
 		B.Tap(EKey::Down); CHECK(B.On() == "Rueda"); B.Tap(EKey::Left); CHECK(B.F.M.WheelIndex == 3); B.Tap(EKey::Right); CHECK(B.F.M.WheelIndex == 0);
-		B.Tap(EKey::Back); CHECK(B.On() == "Rueda y ratón"); B.Tap(EKey::Down); B.Tap(EKey::Accept); CHECK(B.On() == "Volumen general");
+		B.Tap(EKey::Back); CHECK(B.On() == "Rueda y ratón"); B.Tap(EKey::Down); B.Tap(EKey::Accept); CHECK(B.On() == "Idioma");
+		B.Tap(EKey::Right); CHECK(B.On() == "Language" && B.F.M.Language == "English"); B.Tap(EKey::Right); CHECK(B.On() == "Idioma");
+		B.Tap(EKey::Down); CHECK(B.On() == "Modo de juego"); B.Tap(EKey::Right); CHECK(!B.F.M.bEasy); B.Tap(EKey::Left); B.Tap(EKey::Next); CHECK(B.On() == "Volumen general");
 		B.Tap(EKey::Left); CHECK(std::fabs(B.F.M.Volume[0] - 0.9) < 1e-9);
 		B.Tap(EKey::Next); for (int I = 0; I < 4; ++I) B.Tap(EKey::Down); CHECK(B.On() == "Aplicar imagen"); B.Tap(EKey::Accept); CHECK(B.F.Log.find("aplicar") != std::string::npos);
-		B.Tap(EKey::Next); B.Tap(EKey::Next); CHECK(B.On() == "Equilibrio"); B.Tap(EKey::Prev); B.Tap(EKey::Back); CHECK(B.On() == "Ajustes");
+		B.Tap(EKey::Next); B.Tap(EKey::Next); CHECK(B.On() == "Idioma"); B.Tap(EKey::Prev); B.Tap(EKey::Back); CHECK(B.On() == "Ajustes");
 		B.F.Log.clear(); B.Tap(EKey::Up); B.Tap(EKey::Up); B.Tap(EKey::Up); B.Tap(EKey::Accept); B.Tap(EKey::Accept);
 		CHECK(B.F.Log == "nivel11 " && B.F.M.Mode == EMode::Play);
 		CHECK(!B.U.KeyDown(EKey::Accept, false));                         // en partida no se queda con las teclas
@@ -230,7 +295,7 @@ int main(int Count, char** Args)
 		B.F.Mode(EMode::Pause); B.Frame(); B.Tap(EKey::Back); CHECK(B.F.M.Mode == EMode::Play);
 		B.F.Mode(EMode::Pause); B.Frame(); B.Tap(EKey::Start); CHECK(B.F.M.Mode == EMode::Play);
 		B.F.Mode(EMode::Pause); B.Frame(); for (int I = 0; I < 3; ++I) B.Tap(EKey::Down); B.Tap(EKey::Accept); CHECK(B.U.Screen() == EScreen::Settings);
-		B.Tap(EKey::Prev); CHECK(B.On() == "Medidor de equilibrio");       // sin Asistido/Real a media partida
+		B.Tap(EKey::Down); CHECK(B.On() == "Medidor de equilibrio");       // sin Relajado o Real a media partida
 		B.Tap(EKey::Back); CHECK(B.F.M.Mode == EMode::Pause && B.On() == "Ajustes");
 		B.Tap(EKey::Down); B.Tap(EKey::Accept); CHECK(B.F.M.Mode == EMode::Menu && B.U.Screen() == EScreen::Places);
 		B.F.Mode(EMode::Play); B.F.Mode(EMode::End); B.Frame(); CHECK(B.On() == "Siguiente lugar"); B.Tap(EKey::Right); CHECK(B.On() == "Repetir");
@@ -246,7 +311,7 @@ int main(int Count, char** Args)
 	// mouse
 	{
 		Bench B(Letters);
-		B.F.Mode(EMode::Menu); B.Frame(); B.Click("Ajustes"); CHECK(B.U.Screen() == EScreen::Settings);
+		B.F.Mode(EMode::Menu); B.Frame(); B.Click("Ajustes"); CHECK(B.U.Screen() == EScreen::Settings); B.Tap(EKey::Next);
 		B.U.PointerMove(W / 2 + 200, 253); B.U.PointerDown(W / 2 + 200, 253); B.U.PointerUp(W / 2 + 200, 253); CHECK(std::fabs(B.F.M.Volume[0] - 0.9) < 1e-9);
 		CHECK(!B.U.PointerDown(3, 3));
 		B.U.Open(EScreen::Places); B.Frame(); B.U.PointerDown(60, 400); B.U.PointerUp(60, 400); B.Frame(); CHECK(B.On() == "La cueva");
@@ -262,6 +327,9 @@ int main(int Count, char** Args)
 	}
 	{ Bench B(Letters); B.AllShots(); for (auto& E : B.F.Missing) std::printf("falta letra U+%04X\n", E.first); CHECK(B.F.Missing.empty()); }
 	{ Bench B(Letters); B.F.bLong = true; B.Prefix = "largo_"; B.AllShots(); }
+	for (int Each = 1; Each < Table.Count(); ++Each) { Bench B(Letters); B.F.Speak(Each); B.Prefix = Table.Code(Each) + "_"; B.AllShots(); CHECK(B.F.Missing.empty()); for (auto& E : B.F.Missing) std::printf("falta letra U+%04X\n", E.first); }
+	{ Bench B(Letters); B.F.bLong = true; B.F.Speak(1); B.Prefix = "enlargo_"; B.AllShots(); }
+	{ Bench B(Letters); B.F.bWide = true; B.F.Speak(0); B.Prefix = "cjk_"; B.AllShots(); }
 	W = 2520; { Bench B(Letters); B.Prefix = "ancho_"; B.AllShots(); }
 	W = 1920; H = 1200; { Bench B(Letters); B.Prefix = "alto_"; B.AllShots(); }
 	std::printf("%d comprobaciones, %d fallas\n", Total, Bad);

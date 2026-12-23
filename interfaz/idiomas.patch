@@ -1,0 +1,218 @@
+--- a/RCGame/RCDuelActor.cpp
++++ b/RCGame/RCDuelActor.cpp
+@@ -11,6 +11,7 @@
+ #include "RCGame/RCGameMode.h"
+ #include "RCGame/RCLevelActor.h"
+ #include "RCGame/RCPawn.h"
++#include "RCUI/RCLang.h"
+ 
+ ARCDuelActor::ARCDuelActor()
+ {
+@@ -80,8 +81,8 @@
+ 	}
+ 	for (ARCPawn* Mouse : Mice) Mouse->Rig.Reset();
+ 
+-	Game->Say(Players == 2 ? NSLOCTEXT("CheesyDoesIt", "DuelTwo", "Un arco, dos ratones")
+-		: FText::Format(NSLOCTEXT("CheesyDoesIt", "DuelMore", "{0} arcos, {1} ratones"), Players - 1, Players), 1.6);
++	Game->Say(Players == 2 ? RCTEXT("DuelTwo", "Un arco, dos ratones")
++		: FText::Format(RCTEXT("DuelMore", "{0} arcos, {1} ratones"), Players - 1, Players), 1.6);
+ }
+ 
+ bool ARCDuelActor::IsBot(int32 Player) const { return !Input || !Input->Taken(Player); }
+@@ -175,14 +176,14 @@
+ 			break;
+ 		}
+ 		case rc::EDuelEvent::Stomp:
+-			Game->Say(NSLOCTEXT("CheesyDoesIt", "Stomp", "¡Pisotón!"), 0.7);
++			Game->Say(RCTEXT("Stomp", "¡Pisotón!"), 0.7);
+ 			Shake = 0.1;
+ 			break;
+ 		case rc::EDuelEvent::Tie:
+-			Game->Say(NSLOCTEXT("CheesyDoesIt", "DuelTie", "¡Empate! Un punto más"), 1.2);
++			Game->Say(RCTEXT("DuelTie", "¡Empate! Un punto más"), 1.2);
+ 			break;
+ 		case rc::EDuelEvent::Win:
+-			Game->Say(FText::Format(NSLOCTEXT("CheesyDoesIt", "DuelWin", "¡Gana el {0}!"), Event.A + 1), 4);
++			Game->Say(FText::Format(RCTEXT("DuelWin", "¡Gana el {0}!"), Event.A + 1), 4);
+ 			Game->Notify(ERCSound::Goal, 1, Here(Event.A));
+ 			Confetti = 3;
+ 			break;
+--- a/RCGame/RCGameMode.cpp
++++ b/RCGame/RCGameMode.cpp
+@@ -21,6 +21,7 @@
+ #include "RCGame/RCMenuScene.h"
+ #include "RCGame/RCPawn.h"
+ #include "RCGame/RCSaveGame.h"
++#include "RCUI/RCLang.h"
+ #include "RCUI/SRCRoot.h"
+ #include "CheesyDoesIt.h"
+ #include "HAL/FileManager.h"
+@@ -71,33 +72,33 @@
+ 	FText LevelName(int32 Index)
+ 	{
+ 		// [vals]
+-		if (Index == 3) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz1", "El vals del cielo");
+-		if (Index == 4) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz2", "El vals del cielo II");
+-		if (Index == 5) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz3", "El vals del cielo III");
++		if (Index == 3) return RCTEXT("LevelWaltz1", "El vals del cielo");
++		if (Index == 4) return RCTEXT("LevelWaltz2", "El vals del cielo II");
++		if (Index == 5) return RCTEXT("LevelWaltz3", "El vals del cielo III");
+ 		// [/vals]
+-		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParis", "París sobre los tejados");
+-		return Index == 1 ? NSLOCTEXT("CheesyDoesIt", "LevelKitchen", "La cocina") : NSLOCTEXT("CheesyDoesIt", "LevelClouds", "Sobre las nubes");
++		if (Index == 2) return RCTEXT("LevelParis", "París sobre los tejados");
++		return Index == 1 ? RCTEXT("LevelKitchen", "La cocina") : RCTEXT("LevelClouds", "Sobre las nubes");
+ 	}
+ 
+ 	FText LevelHint(int32 Index)
+ 	{
+ 		// [vals]
+-		if (Index == 3) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz1Hint", "Rueda sobre un acordeón gigante");
+-		if (Index == 4) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz2Hint", "Botones que se hunden bajo la aurora");
+-		if (Index == 5) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz3Hint", "Solo para expertos: llega antes que el sol");
+-		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParisHint", "Un gato, un globo y un gramófono gigante");
++		if (Index == 3) return RCTEXT("LevelWaltz1Hint", "Rueda sobre un acordeón gigante");
++		if (Index == 4) return RCTEXT("LevelWaltz2Hint", "Botones que se hunden bajo la aurora");
++		if (Index == 5) return RCTEXT("LevelWaltz3Hint", "Solo para expertos: llega antes que el sol");
++		if (Index == 2) return RCTEXT("LevelParisHint", "Un gato, un globo y un gramófono gigante");
+ 		// [/vals]
+-		return Index == 1 ? NSLOCTEXT("CheesyDoesIt", "LevelKitchenHint", "Libros, ollas y una torta") : NSLOCTEXT("CheesyDoesIt", "LevelCloudsHint", "Tablones, saltos y péndulos");
++		return Index == 1 ? RCTEXT("LevelKitchenHint", "Libros, ollas y una torta") : RCTEXT("LevelCloudsHint", "Tablones, saltos y péndulos");
+ 	}
+ 
+ 	FText WheelName(int32 Index)
+ 	{
+ 		switch (Index)
+ 		{
+-		case 1: return NSLOCTEXT("CheesyDoesIt", "WheelCap", "Chapa");
+-		case 2: return NSLOCTEXT("CheesyDoesIt", "WheelChip", "Ficha");
+-		case 3: return NSLOCTEXT("CheesyDoesIt", "WheelDonut", "Dona");
+-		default: return NSLOCTEXT("CheesyDoesIt", "WheelCheese", "Queso");
++		case 1: return RCTEXT("WheelCap", "Chapa");
++		case 2: return RCTEXT("WheelChip", "Ficha");
++		case 3: return RCTEXT("WheelDonut", "Dona");
++		default: return RCTEXT("WheelCheese", "Queso");
+ 		}
+ 	}
+ 
+@@ -105,10 +106,10 @@
+ 	{
+ 		switch (Index)
+ 		{
+-		case 1: return NSLOCTEXT("CheesyDoesIt", "WheelCapHint", "Rápida y nerviosa");
+-		case 2: return NSLOCTEXT("CheesyDoesIt", "WheelChipHint", "Salta más alto");
+-		case 3: return NSLOCTEXT("CheesyDoesIt", "WheelDonutHint", "Lenta y estable");
+-		default: return NSLOCTEXT("CheesyDoesIt", "WheelCheeseHint", "Equilibrada");
++		case 1: return RCTEXT("WheelCapHint", "Rápida y nerviosa");
++		case 2: return RCTEXT("WheelChipHint", "Salta más alto");
++		case 3: return RCTEXT("WheelDonutHint", "Lenta y estable");
++		default: return RCTEXT("WheelCheeseHint", "Equilibrada");
+ 		}
+ 	}
+ 
+@@ -116,10 +117,10 @@
+ 	{
+ 		switch (Index)
+ 		{
+-		case 1: return NSLOCTEXT("CheesyDoesIt", "MouseCinnamon", "Canela");
+-		case 2: return NSLOCTEXT("CheesyDoesIt", "MouseSmoke", "Humo");
+-		case 3: return NSLOCTEXT("CheesyDoesIt", "MouseCocoa", "Cacao");
+-		default: return NSLOCTEXT("CheesyDoesIt", "MouseCrumb", "Miga");
++		case 1: return RCTEXT("MouseCinnamon", "Canela");
++		case 2: return RCTEXT("MouseSmoke", "Humo");
++		case 3: return RCTEXT("MouseCocoa", "Cacao");
++		default: return RCTEXT("MouseCrumb", "Miga");
+ 		}
+ 	}
+ 
+@@ -153,6 +154,7 @@
+ 
+ 	Save = Cast<URCSaveGame>(UGameplayStatics::LoadGameFromSlot(SaveSlot(), 0));
+ 	if (!Save) Save = Cast<URCSaveGame>(UGameplayStatics::CreateSaveGameObject(URCSaveGame::StaticClass()));
++	RCLang::Choose(Save->Language);
+ 	Save->LevelIndex = FMath::Clamp(Save->LevelIndex, 0, RCNames::LevelCount - 1);
+ 	for (int32 Index = 0; Index < RCNames::LevelCount && !RCNames::LevelShown(Save->LevelIndex); ++Index)
+ 	{
+@@ -487,7 +489,7 @@
+ {
+ 	if (Duel) return; // en la partida se empieza de nuevo desde la pausa
+ 	NewRun();
+-	Say(NSLOCTEXT("CheesyDoesIt", "Go", "¡A rodar!"), 1.3);
++	Say(RCTEXT("Go", "¡A rodar!"), 1.3);
+ }
+ 
+ void ARCGameMode::Retry()
+@@ -582,6 +584,12 @@
+ 	if (Pawn && Mode == ERCMode::Menu) Pawn->Follow.Drag = rc::Clamp(Pawn->Follow.Drag + Amount, -2.6, 2.6);
+ }
+ 
++void ARCGameMode::ChooseLanguage(const FString& Code)
++{
++	Save->Language = Code;
++	SaveNow();
++}
++
+ void ARCGameMode::ChooseMeter(int32 Value)
+ {
+ 	Save->MeterMode = Value;
+@@ -705,7 +713,7 @@
+ 		{
+ 			Pawn->Rig.BeginFly(S);
+ 			const int32 Which = S.Falls % 3;
+-			Say(Which == 0 ? NSLOCTEXT("CheesyDoesIt", "Ouch1", "¡Ay!") : Which == 1 ? NSLOCTEXT("CheesyDoesIt", "Ouch2", "¡Uy!") : NSLOCTEXT("CheesyDoesIt", "Ouch3", "¡Al suelo!"), 0.9);
++			Say(Which == 0 ? RCTEXT("Ouch1", "¡Ay!") : Which == 1 ? RCTEXT("Ouch2", "¡Uy!") : RCTEXT("Ouch3", "¡Al suelo!"), 0.9);
+ 			Notify(ERCSound::Fall, 1, Here);
+ 			break;
+ 		}
+@@ -714,7 +722,7 @@
+ 			break;
+ 		case rc::EEvent::Lost:
+ 			// en París no hay vuelta desde el faldón y el juego lo devuelve solo (UpdateLost); en los demás se avisa
+-			if (LevelActor->SimWorld.Drop <= 0) Say(NSLOCTEXT("CheesyDoesIt", "Lost", "Pulsa F (o X en el mando) para volver"), 2.6);
++			if (LevelActor->SimWorld.Drop <= 0) Say(RCTEXT("Lost", "Pulsa F (o X en el mando) para volver"), 2.6);
+ 			break;
+ 		case rc::EEvent::Void:
+ 			FadeTarget = 1.f;
+@@ -743,13 +751,13 @@
+ 			break;
+ 		}
+ 		case rc::EEvent::Check:
+-			if (S.bStarted) Say(NSLOCTEXT("CheesyDoesIt", "Checkpoint", "Punto de control"), 1.1);
++			if (S.bStarted) Say(RCTEXT("Checkpoint", "Punto de control"), 1.1);
+ 			Notify(ERCSound::Check, 1, Here);
+ 			break;
+ 		case rc::EEvent::Goal:
+ 			ConfettiTime = 2.2;
+ 			FinishIn = 2.3;
+-			Say(NSLOCTEXT("CheesyDoesIt", "GoalReached", "¡Meta!"), 1.8);
++			Say(RCTEXT("GoalReached", "¡Meta!"), 1.8);
+ 			Notify(ERCSound::Goal, 1, Here);
+ 			break;
+ 		}
+@@ -766,7 +774,7 @@
+ 		if (Sim->State == rc::EState::Play) ++Sim->Falls; // tumbado ya se había contado
+ 		LostIn = 0.75;
+ 		LostFalls = Sim->Falls;
+-		Say(NSLOCTEXT("CheesyDoesIt", "RoofDown", "¡Tejado abajo!"), 0.9);
++		Say(RCTEXT("RoofDown", "¡Tejado abajo!"), 0.9);
+ 		return;
+ 	}
+ 	LostIn -= Dt;
+--- a/RCGame/RCGameMode.h
++++ b/RCGame/RCGameMode.h
+@@ -71,6 +71,7 @@
+ 	void TurnMenuCamera(double Amount);
+ 	void ButtonSound();
+ 	// INTERFAZ: ayudas
++	void ChooseLanguage(const FString& Code);
+ 	void ChooseMeter(int32 Value);
+ 	void ChooseShake(bool bOn);
+ 	void ChooseHints(bool bOn);
+--- a/RCGame/RCSaveGame.h
++++ b/RCGame/RCSaveGame.h
+@@ -26,4 +26,5 @@
+ 	UPROPERTY() int32 MeterMode = 0; // medidor de equilibrio: 0 automático, 1 siempre, 2 nunca
+ 	UPROPERTY() bool bShake = true;
+ 	UPROPERTY() bool bHints = true;
++	UPROPERTY() FString Language; // código de la tabla de textos; vacío = el del sistema
+ };

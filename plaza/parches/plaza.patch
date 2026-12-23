@@ -1,0 +1,616 @@
+diff --git a/Source/CheesyDoesIt/RCCore/RCVals.cpp b/Source/CheesyDoesIt/RCCore/RCVals.cpp
+index a950574..418de5b 100644
+--- a/Source/CheesyDoesIt/RCCore/RCVals.cpp
++++ b/Source/CheesyDoesIt/RCCore/RCVals.cpp
+@@ -88,4 +88,34 @@ namespace rc
+ 		Out.Scale.Z = std::max(0.05, A - B);
+ 		return Out;
+ 	}
++
++	double Strum(double Since) { return Since < 0 ? 0 : std::exp(-1.6 * Since); }
++
++	double StringSwing(int Index, double Time, double Beat, double Strummed)
++	{
++		const double Turn = Index / 2 / 3.0;
++		return std::max(std::exp(-Frac(Time / Beat - Turn) * 3.2) * 0.075, Strummed * 0.13);
++	}
++
++	double StringOffset(int Index, double Time, double Swing) { return Swing * std::sin(Time * (70 + Index * 9)); }
++
++	double BulbGroup(int Group, double Time, double Beat) { return 0.6 + 1.4 * std::exp(-Frac(Time / Beat - Group / 3.0) * 4); }
++
++	Pose PlazaNote(int Index, const Vec3& Guitar, double Time, double Beat)
++	{
++		const double L = Frac(Time / Beat / 9 + Index / 9.0), S = std::min({1.0, L * 8, (1 - L) * 4});
++		Pose Out;
++		Out.Pos = {Guitar.X + 0.4 + std::sin(Index * 2.4) * (1 + L * 7) + std::sin(Time + Index) * 0.2, Guitar.Y + 0.3 + L * 4.4, Guitar.Z + 0.06 + std::sin(Index * 1.7) * 0.3};
++		Out.Rot = FromEuler({0, 0, std::sin(Time * 2 + Index) * 0.3});
++		Out.Scale = {S, S, S};
++		return Out;
++	}
++
++	std::vector<Pose> Carousel(const Vec3& Box, double Time, double Beat)
++	{
++		Pose Plate;
++		Plate.Pos = Box;
++		Plate.Rot = FromEuler({0, Time * 2 * Pi / (4 * Beat), 0});
++		return {Plate, Attach(Plate, {0, 0.05 + 0.13 * std::fabs(std::sin(Time / Beat * Pi)), 0}, {})};
++	}
+ }
+diff --git a/Source/CheesyDoesIt/RCCore/RCVals.h b/Source/CheesyDoesIt/RCCore/RCVals.h
+index 1cb7ea6..79056ce 100644
+--- a/Source/CheesyDoesIt/RCCore/RCVals.h
++++ b/Source/CheesyDoesIt/RCCore/RCVals.h
+@@ -40,4 +40,19 @@ namespace rc
+ 
+ 	// tela entre dos placas del fuelle: Back es el borde delantero de la placa de atrás; Front, el trasero de la de adelante
+ 	Pose Cloth(double X, double Y, double Back, double Front);
++
++	// ---------- Plaza Mayor ----------
++	constexpr int StringCount = 6;
++	constexpr int PlazaNotes = 9;
++	// rasgueo al ganar un punto: 1 al empezar y se apaga en un par de segundos. Since: segundos desde el punto
++	double Strum(double Since);
++	// cuánto se abre la cuerda, en metros: dos graves en el uno, dos medias en el dos y dos agudas en el tres
++	double StringSwing(int Index, double Time, double Beat, double Strummed);
++	// desplazamiento del centro de la cuerda en este instante
++	double StringOffset(int Index, double Time, double Swing);
++	// brillo de cada grupo de bombillas (0 a 2): uno por tiempo del vals
++	double BulbGroup(int Group, double Time, double Beat);
++	Pose PlazaNote(int Index, const Vec3& Guitar, double Time, double Beat);
++	// plato de la caja de música (0) y caballito (1)
++	std::vector<Pose> Carousel(const Vec3& Box, double Time, double Beat);
+ }
+diff --git a/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp b/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp
+index 8ecaebb..2eea85d 100644
+--- a/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp
+@@ -161,22 +161,29 @@ void ARCEnvironment::ApplyParis()
+ // Mañana en la plaza. La cámara no se mueve y apenas ve el cielo: sin nubes volumétricas y con la exposición fija.
+ void ARCEnvironment::ApplyMadrid()
+ {
+-	const FVector ToSun = RCConv::Position(-0.372, 0.785, 0.496).GetSafeNormal();
++	// [plaza] anochecer. El relleno sale de la cúpula M_RC_Cielo_plaza que pone ARCVals: es la luz ambiente medida en el prototipo
++	Atmosphere->SetVisibility(false);
++	const FVector ToSun = RCConv::Position(0.07, 1.0, 0.5).GetSafeNormal();
+ 	Sun->SetWorldRotation((-ToSun).Rotation());
+-	Sun->SetIntensity(RCLight::Get(TEXT("sol"), 3.f));
+-	Sun->SetLightColor(FLinearColor(1.f, RCLight::Get(TEXT("solv"), 0.9f), RCLight::Get(TEXT("sola"), 0.75f)));
+-	SkyLight->SetIntensity(RCLight::Get(TEXT("relleno"), 15.f));
++	Sun->SetIntensity(RCLight::Get(TEXT("sol"), 2.5f));
++	Sun->SetLightColor(FLinearColor(FColor::FromHex(TEXT("ffe6cf"))));
++	SkyLight->SetIntensity(RCLight::Get(TEXT("relleno"), 1.f));
+ 	SkyLight->SetLightColor(FLinearColor(RCLight::Get(TEXT("rr"), 1.f), RCLight::Get(TEXT("rg"), 1.f), RCLight::Get(TEXT("rb"), 1.f)));
+-	SkyLight->bLowerHemisphereIsBlack = false;
+-	SkyLight->SetLowerHemisphereColor(FLinearColor(1.f, 0.9f, 0.8f) * RCLight::Get(TEXT("abajo"), 0.3f));
++	SkyLight->bLowerHemisphereIsBlack = false; // la cúpula ya tiene color por debajo del horizonte
+ 	SkyLight->MarkRenderStateDirty();
+-	Atmosphere->SetSkyLuminanceFactor(FLinearColor(1.f, 1.f, 1.f));
+-	Atmosphere->SetMultiScatteringFactor(1.f);
+-	Fog->SetFogDensity(0.f);
++
++	// la niebla recta del prototipo va de 40 a 140 m; esta llega a la mitad en el mismo sitio
++	Fog->SetWorldLocation(FVector::ZeroVector);
++	Fog->SetFogDensity(RCLight::Get(TEXT("niebla"), 0.138f));
++	Fog->SetFogHeightFalloff(0.001f);
++	Fog->SetStartDistance(4000.f);
++	Fog->SetFogCutoffDistance(60000.f); // la cúpula, a 900 m, queda limpia
++	Fog->SetFogInscatteringColor(FLinearColor(FColor::FromHex(TEXT("3a3a80"))));
++
+ 	FPostProcessSettings& S = Post->Settings;
+ 	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
+-	S.AutoExposureBias = RCLight::Get(TEXT("expo"), 0.f);
+-	S.ColorSaturation = FVector4(1.05, 1.05, 1.05, 1.0);
++	S.AutoExposureBias = RCLight::Get(TEXT("expo"), 0.46f); // la misma equivalencia que en París y el cielo
++	S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
+ }
+ 
+ void ARCEnvironment::Apply(ERCAmbience Ambience)
+@@ -286,7 +293,7 @@ void ARCEnvironment::Apply(ERCAmbience Ambience)
+ void ARCEnvironment::ApplySky(const FString& Kind)
+ {
+ 	FPostProcessSettings& S = Post->Settings;
+-	if (Kind.IsEmpty()) return; // lo que cambia aquí lo vuelve a poner Apply en cada nivel
++	if (Kind.IsEmpty() || Kind == TEXT("plaza")) return; // la Plaza se ilumina en ApplyMadrid; lo que cambia aquí lo vuelve a poner Apply en cada nivel
+ 
+ 	struct FHour { FVector ToSun; const TCHAR* Sun; float SunPower; const TCHAR* Fog; float FogStart; float Exposure; };
+ 	const FHour Hour = Kind == TEXT("aurora") ? FHour{RCConv::Position(0.45, 0.8, 0.4), TEXT("fff0dc"), 2.8f, TEXT("3f7390"), 7000.f, 1.05f}
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+index d824ae7..66b3c83 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+@@ -459,6 +459,7 @@ void ARCGameMode::DuelTick(double RealDt)
+ 	Duel->UpdateVisuals(Dt, Clock);
+ 	Burst->Update(Dt);
+ 	Duel->PlaceCamera(Pawn, Dt, Clock);
++	Vals->Update(Clock, Pawn->EyeLocation()); // [plaza] aquí nada que choque se mueve: vale el reloj de la partida
+ 	MessageTime = FMath::Max(0.0, MessageTime - Dt);
+ 	Fade = FMath::FInterpConstantTo(Fade, 0.f, static_cast<float>(Dt), 3.6f);
+ 
+diff --git a/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp b/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp
+index f257de0..e0d2c00 100644
+--- a/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp
+@@ -309,26 +309,15 @@ bool ARCLevelActor::ReadJson(const FString& LevelId)
+ 
+ void ARCLevelActor::DressDuel()
+ {
+-	FRCFallback Beam;
+-	Beam.Shape = ERCBasic::Cylinder;
+-	Beam.Size = RCConv::Size(1.96, 7, 1.96);
+-	Beam.Offset = FVector(0, 0, 352); // 2 cm sobre la tarima, para que las caras no se pisen
+-	Beam.bShadow = false;
+-	Beam.Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RCBeam.M_RCBeam"));
++	// [plaza] el haz, el aro y la luz sobre la tarima los pone ARCVals, que los hace latir con el vals
+ 	for (const rc::Arch& Arch : Arches)
+ 	{
+ 		FArchPart Part;
+ 		const FVector At = RCConv::Position(Arch.X, Arch.Y, Arch.Z);
+ 		Part.Off = RCAssets::AddPart(this, Root, TEXT("SM_Madrid_ArcoOff"), FRCFallback());
+ 		Part.Off->SetRelativeLocation(At);
+-		Part.Off->SetRelativeScale3D(FVector(0.82));
+ 		Part.On = RCAssets::AddPart(this, Root, TEXT("SM_Madrid_ArcoOn"), FRCFallback());
+ 		Part.On->SetRelativeLocation(At);
+-		if (Beam.Material)
+-		{
+-			Part.Beam = RCAssets::AddBasic(this, Root, Beam);
+-			Part.Beam->SetRelativeLocation(At);
+-		}
+ 		ArchParts.Add(Part);
+ 		LightArch(ArchParts.Num() - 1, false);
+ 	}
+@@ -337,10 +326,11 @@ void ARCLevelActor::DressDuel()
+ void ARCLevelActor::LightArch(int32 Index, bool bOn)
+ {
+ 	if (!ArchParts.IsValidIndex(Index)) return;
+-	const FArchPart& Part = ArchParts[Index];
++	FArchPart& Part = ArchParts[Index];
+ 	Part.Off->SetVisibility(!bOn, true);
+ 	Part.On->SetVisibility(bOn, true);
+-	if (Part.Beam) Part.Beam->SetVisibility(bOn, true);
++	if (Part.bLit && !bOn) ++Strums;
++	Part.bLit = bOn;
+ }
+ 
+ void ARCLevelActor::BuildFallbackGeometry()
+diff --git a/Source/CheesyDoesIt/RCGame/RCLevelActor.h b/Source/CheesyDoesIt/RCGame/RCLevelActor.h
+index 919c6ae..c170111 100644
+--- a/Source/CheesyDoesIt/RCGame/RCLevelActor.h
++++ b/Source/CheesyDoesIt/RCGame/RCLevelActor.h
+@@ -29,6 +29,8 @@ public:
+ 	std::vector<rc::Respawn> Starts;
+ 	std::vector<rc::Arch> Arches;
+ 	void LightArch(int32 Index, bool bOn);
++	bool IsArchLit(int32 Index) const { return ArchParts.IsValidIndex(Index) && ArchParts[Index].bLit; }
++	int32 ArchStrums() const { return Strums; } // [plaza] sube cada vez que se apaga un arco encendido: la guitarra rasguea
+ 
+ 	struct FMoverPart { USceneComponent* Part = nullptr; int32 Mover = 0; rc::Vec3 Base; };
+ 	const TArray<FMoverPart>& GetMoverParts() const { return MoverParts; }
+@@ -63,7 +65,8 @@ private:
+ 	struct FChimney { rc::Vec3 At; double Size = 1; };
+ 	TArray<FChimney> Chimneys;
+ 	UInstancedStaticMeshComponent* Smoke = nullptr;
+-	struct FArchPart { USceneComponent* Off = nullptr; USceneComponent* On = nullptr; USceneComponent* Beam = nullptr; };
++	struct FArchPart { USceneComponent* Off = nullptr; USceneComponent* On = nullptr; bool bLit = false; };
++	int32 Strums = 0;
+ 	TArray<FArchPart> ArchParts;
+ 	UPROPERTY() TMap<FString, TObjectPtr<UMaterialInterface>> Paints;
+ };
+diff --git a/Source/CheesyDoesIt/RCGame/RCValsActor.cpp b/Source/CheesyDoesIt/RCGame/RCValsActor.cpp
+index 1b7ebdc..5f7bf98 100644
+--- a/Source/CheesyDoesIt/RCGame/RCValsActor.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCValsActor.cpp
+@@ -123,7 +123,14 @@ void ARCVals::Clear()
+ 	Metronomes.Reset();
+ 	Notes.Reset();
+ 	Windows.Reset();
+-	WindowBase.Reset();
++	WindowBeat.Reset();
++	Paints.Reset();
++	ArchPaints.Reset();
++	Strings.Reset();
++	ArchGlows.Reset();
++	Beats.Reset();
++	Plate = Horse = nullptr;
++	StrumAt = -1;
+ 	Steady = Bulb = Bulb2 = nullptr;
+ 	Record = Horn = Dome = Sea = nullptr;
+ 	Sky.Reset();
+@@ -193,19 +200,23 @@ void ARCVals::LightSlots(UStaticMeshComponent& Part)
+ 	for (int32 Index = 0; Index < Slots.Num(); ++Index)
+ 	{
+ 		const FString Name = Slots[Index].ToString();
++		for (const auto& Paint : Paints)
++		{
++			if (Paint.Value && Name.Contains(Paint.Key)) Part.SetMaterial(Index, Paint.Value);
++		}
+ 		if (Name.Contains(TEXT("M_ciLuz")) && Steady) Part.SetMaterial(Index, Steady);
+ 		else if (Name.Contains(TEXT("M_tjBulb2")) && Bulb2) Part.SetMaterial(Index, Bulb2);
+ 		else if (Name.Contains(TEXT("M_tjBulb")) && Bulb) Part.SetMaterial(Index, Bulb);
+-		else if (Name.Contains(TEXT("M_tjFac")))
++		else if (Name.Contains(TEXT("M_tjFac")) || Name.Contains(TEXT("M_mdTapa")))
+ 		{
+-			// fachadas: solo late la fuerza de la ventana, el dibujo sigue siendo el importado
++			// fachadas de París y tapa de la guitarra: solo late la fuerza de la ventana, el dibujo sigue siendo el importado
+ 			UMaterialInstanceDynamic* Window = Part.CreateDynamicMaterialInstance(Index);
+ 			float Base = 0;
+ 			if (!Window) continue;
+ 			if (Window->GetScalarParameterValue(FHashedMaterialParameterInfo(RCValsFile::WindowName), Base) && Base > 0)
+ 			{
+ 				Windows.Add(Window);
+-				WindowBase.Add(Base);
++				WindowBeat.Add(Name.Contains(TEXT("M_mdTapa")) ? FVector2f(0.867f, 0.467f) * Base : FVector2f(0.85f, 0.4f) * Base);
+ 			}
+ 			else UE_LOG(LogCheesyDoesIt, Warning, TEXT("%s no tiene el parámetro %s: sus ventanas no laten."), *Name, RCValsFile::WindowName);
+ 		}
+@@ -236,12 +247,13 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
+ 	}
+ 	Beat = FMath::Max(Num(Json, TEXT("compas"), 180.0 / 168.0), 0.01);
+ 	Sky = Str(Json, TEXT("cielo"));
+-	const bool bParis = Sky.IsEmpty();
++	const bool bParis = Sky.IsEmpty(), bPlaza = Sky == TEXT("plaza");
+ 	if (bParis)
+ 	{
+ 		Bulb = Light(Hex(TEXT("ffc36b")), 2.2f);
+ 		Bulb2 = Light(Hex(TEXT("ff9d2e")), 1.9f);
+ 	}
++	else if (bPlaza) PaintPlaza();
+ 	else Steady = Light(Hex(TEXT("ffc261")), 1.7f);
+ 
+ 	// luces de las mallas que ya puso el nivel
+@@ -406,6 +418,11 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
+ 			Dome->bVisibleInRayTracing = false;
+ 		}
+ 	}
++	if (bPlaza)
++	{
++		DressPlaza(Json);
++		return;
++	}
+ 	if (UMaterialInterface* Paint = Material(TEXT("M_RC_Nubes_") + Sky))
+ 	{
+ 		Sea = AddMesh(TEXT("SM_Cielo_Nubes"), Paint);
+@@ -417,6 +434,149 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
+ 	}
+ }
+ 
++// ---------- Plaza Mayor ----------
++UMaterialInstanceDynamic* ARCVals::Glossy(const TCHAR* Color, const TCHAR* Glow, float Roughness)
++{
++	using namespace RCValsFile;
++	UMaterialInterface* Base = Material(TEXT("M_RC_Brillo"));
++	UMaterialInstanceDynamic* Made = Base ? UMaterialInstanceDynamic::Create(Base, this) : nullptr;
++	if (!Made) return nullptr;
++	Made->SetVectorParameterValue(ColorName, Hex(Color));
++	Made->SetVectorParameterValue(TEXT("Emision"), Hex(Glow));
++	Made->SetScalarParameterValue(TEXT("Aspereza"), Roughness);
++	return Made;
++}
++
++void ARCVals::PaintPlaza()
++{
++	using namespace RCValsFile;
++	const auto Add = [this](const TCHAR* Slot, UMaterialInstanceDynamic* Paint, float Rest, float Gain)
++	{
++		Paints.Add(Slot, Paint);
++		if (Paint) Beats.Add(FBeat{Paint, Rest, Gain});
++	};
++	Add(TEXT("M_mdV1"), Glossy(TEXT("4a2410"), TEXT("ffab4a"), 0.6f), 0.72f, 0.25f);
++	Add(TEXT("M_mdV2"), Glossy(TEXT("4a2410"), TEXT("ff8a3a"), 0.6f), 0.42f, 0.2f);
++	Add(TEXT("M_mdArcoOn"), Glossy(TEXT("ffb52e"), TEXT("ff8a10"), 0.4f), 1.f, 0.7f);
++	Add(TEXT("M_mdFarol"), Light(Hex(TEXT("ffb861")), 1.1f), 1.1f, 0.4f);
++	Add(TEXT("M_mdCaja"), Light(Hex(TEXT("ffc261")), 1.f), 1.f, 0.7f);
++	// estos dos no siguen el pulso común: los mueve UpdatePlaza
++	Paints.Add(TEXT("M_mdBoca"), Light(Hex(TEXT("ff8a2e")), 0.75f));
++	for (int32 Group = 0; Group < 3; ++Group) Paints.Add(FString::Printf(TEXT("M_mdBombilla%d"), Group), Light(Hex(TEXT("ffbe62")), 0.6f));
++}
++
++void ARCVals::DressPlaza(const TSharedPtr<FJsonObject>& Json)
++{
++	using namespace RCValsFile;
++	const FObj* Item = nullptr;
++	rc::Pose Body;
++	if (Json->TryGetObjectField(TEXT("guitarra"), Item) && Item)
++	{
++		Guitar = {Num(*Item, TEXT("x")), Num(*Item, TEXT("y")), Num(*Item, TEXT("z"))};
++		Body.Pos = Guitar;
++		Body.Rot = rc::FromEuler({Num(*Item, TEXT("inc")), 0, 0});
++	}
++	const FVector Up = RCConv::Position(rc::Rotate(Body.Rot, {0, 1, 0})).GetSafeNormal();
++	for (const FObj& Line : List(Json, TEXT("cuerdas")))
++	{
++		UMaterialInterface* Base = Material(TEXT("M_RC_Cuerda"));
++		FStringPart String;
++		String.Paint = Base ? UMaterialInstanceDynamic::Create(Base, this) : nullptr;
++		String.Part = AddMesh(TEXT("SM_Madrid_Cuerda"), String.Paint);
++		if (!String.Part || !String.Paint) break;
++		const double Thick = Num(Line, TEXT("r"), 0.034) / 0.034; // la malla tiene el grueso de la primera
++		Put(String.Part, rc::Attach(Body, {Num(Line, TEXT("x")), Num(Line, TEXT("y")), Num(Line, TEXT("z"))}, {}, {1, Thick, Thick}));
++		String.Paint->SetVectorParameterValue(TEXT("Arriba"), FLinearColor(static_cast<float>(Up.X), static_cast<float>(Up.Y), static_cast<float>(Up.Z)));
++		String.Part->SetCastShadow(false);
++		String.Part->SetBoundsScale(1.1f); // el material la mueve hasta 13 cm
++		Strings.Add(String);
++	}
++	if (Json->TryGetObjectField(TEXT("caja"), Item) && Item) MusicBox = {Num(*Item, TEXT("x")), Num(*Item, TEXT("y")), Num(*Item, TEXT("z"))};
++	Plate = AddMesh(TEXT("SM_Madrid_Plato"));
++	Horse = AddMesh(TEXT("SM_Madrid_Caballo"));
++
++	const TCHAR* const NoteColors[] = {TEXT("ffd27a"), TEXT("ff9d7a"), TEXT("9fe0ff")};
++	for (const TCHAR* Color : NoteColors) ArchPaints.Add(Light(Hex(Color), 1.35f));
++	for (int32 Index = 0; Index < rc::PlazaNotes; ++Index)
++	{
++		UStaticMeshComponent* Part = AddMesh(TEXT("SM_Madrid_Nota"), ArchPaints[Index % 3]);
++		if (!Part) break;
++		Part->SetCastShadow(false);
++		Notes.Add(Part);
++	}
++
++	// luz de los arcos encendidos: haz, aro y brasa sobre la tarima
++	UMaterialInterface* Beam = Material(TEXT("M_RC_Haz"));
++	UMaterialInstanceDynamic* BeamPaint = Beam ? UMaterialInstanceDynamic::Create(Beam, this) : nullptr;
++	UMaterialInstanceDynamic* RingPaint = Light(Hex(TEXT("ffb43a")), 1.f);
++	ArchPaints.Add(BeamPaint);
++	ArchPaints.Add(RingPaint);
++	if (BeamPaint) Beats.Add(FBeat{BeamPaint, 0.5f, 0.3f});
++	if (RingPaint) Beats.Add(FBeat{RingPaint, 1.f, 0.8f});
++	UMaterialInterface* Ember = Material(TEXT("M_RC_Brasa"));
++	for (const rc::Arch& Arch : LevelActor->Arches)
++	{
++		FArchGlow Glow;
++		const double Ring = Arch.R + 0.02, Disc = Arch.R * 0.96;
++		rc::Pose At[3];
++		At[0].Pos = {Arch.X, Arch.Y, Arch.Z};
++		At[1].Pos = {Arch.X, Arch.Y - 0.03, Arch.Z};
++		At[1].Scale = {Ring, 1.5, Ring};
++		At[2].Pos = {Arch.X, Arch.Y + 0.012, Arch.Z};
++		At[2].Scale = {Disc, 1, Disc};
++		Glow.Parts[0] = BeamPaint ? AddMesh(TEXT("SM_Madrid_Haz"), BeamPaint) : nullptr;
++		Glow.Parts[1] = RingPaint ? AddMesh(TEXT("SM_Madrid_Aro"), RingPaint) : nullptr;
++		Glow.Parts[2] = Ember ? AddMesh(TEXT("SM_Madrid_Brasa"), Ember) : nullptr;
++		for (int32 Index = 0; Index < 3; ++Index)
++		{
++			if (!Glow.Parts[Index]) continue;
++			Put(Glow.Parts[Index], At[Index]);
++			Glow.Parts[Index]->SetCastShadow(false);
++			Glow.Parts[Index]->SetVisibility(false);
++		}
++		ArchGlows.Add(Glow);
++	}
++	StrumSeen = LevelActor->ArchStrums();
++}
++
++void ARCVals::UpdatePlaza(double Time, double Beating)
++{
++	using namespace RCValsFile;
++	if (StrumSeen != LevelActor->ArchStrums())
++	{
++		StrumSeen = LevelActor->ArchStrums();
++		StrumAt = Time;
++	}
++	const double Strummed = StrumAt < 0 ? 0 : rc::Strum(Time - StrumAt);
++	const FLinearColor Quiet = Hex(TEXT("e8c48c")), Loud = Hex(TEXT("fff3cf")) * 1.7f;
++	for (int32 Index = 0; Index < Strings.Num(); ++Index)
++	{
++		const double Swing = rc::StringSwing(Index, Time, Beat, Strummed);
++		Strings[Index].Paint->SetScalarParameterValue(TEXT("Amplitud"), static_cast<float>(rc::StringOffset(Index, Time, Swing) * 100));
++		Strings[Index].Paint->SetVectorParameterValue(ColorName, FMath::Lerp(Quiet, Loud, static_cast<float>(FMath::Min(1.0, Swing * 13))));
++	}
++	for (const FBeat& Item : Beats) Item.Paint->SetScalarParameterValue(StrengthName, static_cast<float>(Item.Rest + Item.Gain * Beating));
++	const auto Set = [this](const FString& Slot, double Value)
++	{
++		const TObjectPtr<UMaterialInstanceDynamic>* Paint = Paints.Find(Slot);
++		if (Paint && *Paint) (*Paint)->SetScalarParameterValue(StrengthName, static_cast<float>(Value));
++	};
++	Set(TEXT("M_mdBoca"), 0.75 + 0.45 * Beating + 0.8 * Strummed);
++	for (int32 Group = 0; Group < 3; ++Group) Set(FString::Printf(TEXT("M_mdBombilla%d"), Group), rc::BulbGroup(Group, Time, Beat));
++
++	const std::vector<rc::Pose> Turning = rc::Carousel(MusicBox, Time, Beat);
++	Put(Plate, Turning[0]);
++	Put(Horse, Turning[1]);
++	for (int32 Index = 0; Index < Notes.Num(); ++Index) Put(Notes[Index], rc::PlazaNote(Index, Guitar, Time, Beat));
++	for (int32 Index = 0; Index < ArchGlows.Num(); ++Index)
++	{
++		for (UStaticMeshComponent* Part : ArchGlows[Index].Parts)
++		{
++			if (Part) Part->SetVisibility(LevelActor->IsArchLit(Index));
++		}
++	}
++}
++
+ // ---------- cada cuadro ----------
+ void ARCVals::Update(double Time, const FVector& Camera)
+ {
+@@ -430,7 +590,7 @@ void ARCVals::Update(double Time, const FVector& Camera)
+ 	if (Bulb2) Bulb2->SetScalarParameterValue(StrengthName, static_cast<float>(1.7 + 0.7 * Beating));
+ 	for (int32 Index = 0; Index < Windows.Num(); ++Index)
+ 	{
+-		Windows[Index]->SetScalarParameterValue(WindowName, static_cast<float>(WindowBase[Index] * (0.85 + 0.4 * Beating)));
++		Windows[Index]->SetScalarParameterValue(WindowName, static_cast<float>(WindowBeat[Index].X + WindowBeat[Index].Y * Beating));
+ 	}
+ 	if (Record)
+ 	{
+@@ -445,7 +605,7 @@ void ARCVals::Update(double Time, const FVector& Camera)
+ 		Pose.Scale = {1 + 0.05 * Beating, 1 + 0.03 * Beating, 1 + 0.05 * Beating};
+ 		Put(Horn, Pose);
+ 	}
+-	for (int32 Index = 0; Index < Notes.Num(); ++Index) Put(Notes[Index], rc::Note(Index, Time, Beat));
++	if (Sky.IsEmpty()) for (int32 Index = 0; Index < Notes.Num(); ++Index) Put(Notes[Index], rc::Note(Index, Time, Beat));
+ 	for (const FCloth& Cloth : Cloths) Put(Cloth.Part, rc::Cloth(Cloth.X, Cloth.Y, World.Cols[Cloth.Back].Z0, World.Cols[Cloth.Front].Z1));
+ 	const auto Move = [](const FGiant& Giant, const std::vector<rc::Pose>& Poses)
+ 	{
+@@ -454,6 +614,8 @@ void ARCVals::Update(double Time, const FVector& Camera)
+ 	for (const FGiant& Giant : Accordions) Move(Giant, rc::Accordion(Giant.Where, Time, Beat));
+ 	for (const FGiant& Giant : Metronomes) Move(Giant, rc::Metronome(Giant.Where, Time, Beat));
+ 
++	if (Strings.Num() > 0) UpdatePlaza(Time, Beating);
++
+ 	// el cielo y el mar de nubes acompañan a la cámara
+ 	if (Dome) Dome->SetWorldLocation(Camera);
+ 	if (Sea) Sea->SetWorldLocation(FVector(Camera.X, Camera.Y, -1300));
+diff --git a/Source/CheesyDoesIt/RCGame/RCValsActor.h b/Source/CheesyDoesIt/RCGame/RCValsActor.h
+index 0994c35..db24e9b 100644
+--- a/Source/CheesyDoesIt/RCGame/RCValsActor.h
++++ b/Source/CheesyDoesIt/RCGame/RCValsActor.h
+@@ -7,6 +7,7 @@
+ #include "RCValsActor.generated.h"
+ 
+ class ARCLevelActor;
++class FJsonObject;
+ class UMaterialInstanceDynamic;
+ class UMaterialInterface;
+ class UInstancedStaticMeshComponent;
+@@ -28,6 +29,7 @@ struct FRCSinkDisc
+ };
+ 
+ // Adornos que siguen el vals: gramófono, notas, bruma, bombillas, halos, acordeones, metrónomos, tela del fuelle y cielo.
++// En la Plaza Mayor: guitarra gigante, caballito, bombillas y luz de los arcos encendidos.
+ // Lee Content/Data/<nivel>_extra.json. Si el nivel no tiene ese archivo no crea nada.
+ UCLASS()
+ class ARCVals : public AActor
+@@ -39,7 +41,7 @@ public:
+ 	void Load(const FString& LevelId, ARCLevelActor& Level);
+ 	// Time es Sim->T: con otro reloj la luz de aviso y el vals se separan de los choques
+ 	void Update(double Time, const FVector& Camera);
+-	// "noche", "aurora" o "alba" si el nivel trae cielo propio; vacío si no
++	// "noche", "aurora", "alba" o "plaza" si el nivel trae cielo propio; vacío si no
+ 	const FString& SkyName() const { return Sky; }
+ 
+ private:
+@@ -62,12 +64,32 @@ private:
+ 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Bulb2;     // bombillas del borde y notas de París
+ 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Windows;
+ 
++	// ---------- Plaza Mayor ----------
++	struct FStringPart { UStaticMeshComponent* Part = nullptr; UMaterialInstanceDynamic* Paint = nullptr; };
++	struct FArchGlow { UStaticMeshComponent* Parts[3] = {}; };
++	struct FBeat { UMaterialInstanceDynamic* Paint = nullptr; float Rest = 0, Gain = 0; };
++	void PaintPlaza();                       // antes de repartir los materiales a las mallas
++	void DressPlaza(const TSharedPtr<FJsonObject>& Json);
++	void UpdatePlaza(double Time, double Beating);
++	UMaterialInstanceDynamic* Glossy(const TCHAR* Color, const TCHAR* Glow, float Roughness);
++	// nombre del material glTF -> el nuestro
++	UPROPERTY() TMap<FString, TObjectPtr<UMaterialInstanceDynamic>> Paints;
++	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> ArchPaints;
++	TArray<FStringPart> Strings;
++	TArray<FArchGlow> ArchGlows;
++	TArray<FBeat> Beats;
++	UStaticMeshComponent* Plate = nullptr;
++	UStaticMeshComponent* Horse = nullptr;
++	rc::Vec3 Guitar, MusicBox;
++	double StrumAt = -1;
++	int32 StrumSeen = 0;
++
+ 	// Las piezas viven en InstanceComponents del actor, que las mantiene vivas
+ 	TArray<FRCSinkDisc> Discs;
+ 	TArray<FCloth> Cloths;
+ 	TArray<FGiant> Accordions, Metronomes;
+ 	TArray<UStaticMeshComponent*> Notes;
+-	TArray<float> WindowBase;
++	TArray<FVector2f> WindowBeat;            // fuerza en reposo y lo que suma el pulso
+ 	UStaticMeshComponent* Record = nullptr;
+ 	UStaticMeshComponent* Horn = nullptr;
+ 	UStaticMeshComponent* Dome = nullptr;
+diff --git a/Content/Python/create_vals_materials.py b/Content/Python/create_vals_materials.py
+index 56d2903..c9edb98 100644
+--- a/Content/Python/create_vals_materials.py
++++ b/Content/Python/create_vals_materials.py
+@@ -1,4 +1,4 @@
+-"""Cheesy Does It: crea en /Game/Materials los materiales del vals (París 2 y los tres recorridos del cielo). Unreal 5.9.
++"""Cheesy Does It: crea en /Game/Materials los materiales del vals (París 2, los tres recorridos del cielo y la Plaza Mayor). Unreal 5.9.
+ 
+ Ejecutar en el editor:  Tools > Execute Python Script...   o en el Output Log (Cmd):  py create_vals_materials.py
+ Se puede repetir: vuelve a escribir los nodos de cada material sin borrar el asset.
+@@ -150,9 +150,52 @@ def sea(hour):
+     g.done()
+ 
+ 
++def glossy():
++    """Pieza iluminada que además emite: ventanas de la Plaza y arco encendido."""
++    g = Graph("M_RC_Brillo", shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT, used_with_nanite=True)
++    color = g.node("MaterialExpressionVectorParameter", parameter_name="Color", default_value=unreal.LinearColor(0.07, 0.018, 0.005, 1.0))
++    glow = g.node("MaterialExpressionVectorParameter", parameter_name="Emision", default_value=unreal.LinearColor(1.0, 0.41, 0.07, 1.0))
++    g.to(color, "", MP.MP_BASE_COLOR)
++    g.to(g.scalar("Aspereza", 0.6), "", MP.MP_ROUGHNESS)
++    g.to(g.custom("return C.rgb * F;", OUT.CMOT_FLOAT3, C=(glow, ""), F=(g.scalar("Fuerza", 1.0), "")), "", MP.MP_EMISSIVE_COLOR)
++    g.done()
++
++
++def string():
++    """Cuerda de la guitarra: quieta en los extremos y con todo el vaivén en el centro."""
++    g = Graph("M_RC_Cuerda")
++    g.to(g.node("MaterialExpressionVectorParameter", parameter_name="Color", default_value=unreal.LinearColor(0.8, 0.55, 0.26, 1.0)), "", MP.MP_EMISSIVE_COLOR)
++    up = g.node("MaterialExpressionVectorParameter", parameter_name="Arriba", default_value=unreal.LinearColor(0.0, 0.0, 1.0, 0.0))
++    made = g.custom(shaders.string(), OUT.CMOT_FLOAT3, UV=(g.node("MaterialExpressionTextureCoordinate"), ""), D=(up, ""), A=(g.scalar("Amplitud", 0.0), ""))
++    g.to(made, "", MP.MP_WORLD_POSITION_OFFSET)
++    g.done()
++
++
++def beam():
++    g = Graph("M_RC_Haz", blend_mode=unreal.BlendMode.BLEND_ADDITIVE, two_sided=True)
++    made = g.custom(shaders.beam(), OUT.CMOT_FLOAT3, N=(g.node("MaterialExpressionVertexNormalWS"), ""), V=(g.node("MaterialExpressionCameraVectorWS"), ""),
++                    UV=(g.node("MaterialExpressionTextureCoordinate"), ""), F=(g.scalar("Fuerza", 0.5), ""))
++    g.to(made, "", MP.MP_EMISSIVE_COLOR)
++    g.done()
++
++
++def ember():
++    g = Graph("M_RC_Brasa", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT)
++    g.to(g.node("MaterialExpressionVectorParameter", parameter_name="Color", default_value=unreal.LinearColor(1.0, 0.3231, 0.0232, 1.0)), "", MP.MP_EMISSIVE_COLOR)
++    g.to(g.scalar("Alfa", 0.3), "", MP.MP_OPACITY)
++    g.done()
++
++
++def plaza():
++    g = Graph("M_RC_Cielo_plaza", two_sided=True, is_sky=True)
++    made = g.custom(shaders.plaza(), OUT.CMOT_FLOAT3, V=(g.node("MaterialExpressionCameraVectorWS"), ""))
++    g.to(made, "", MP.MP_EMISSIVE_COLOR)
++    g.done()
++
++
+ def main():
+     EAL.make_directory(FOLDER)
+-    jobs = [("luz", light), ("halo", halo), ("bruma", haze)]
++    jobs = [("luz", light), ("halo", halo), ("bruma", haze), ("brillo", glossy), ("cuerda", string), ("haz", beam), ("brasa", ember), ("cielo plaza", plaza)]
+     for hour in shaders.HOURS:
+         jobs += [("cielo " + hour, lambda q=hour: sky(q)), ("nubes " + hour, lambda q=hour: sea(q))]
+     for name, job in jobs:
+@@ -172,7 +215,7 @@ def main():
+                 break
+     if errors:
+         raise RuntimeError("Materiales del vals con %d errores:\n  %s" % (len(errors), "\n  ".join(errors)))
+-    unreal.log("[RC] 9 materiales listos")
++    unreal.log("[RC] 14 materiales listos")
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/Content/Python/rc_vals_shaders.py b/Content/Python/rc_vals_shaders.py
+index cbc9b71..6f838d2 100644
+--- a/Content/Python/rc_vals_shaders.py
++++ b/Content/Python/rc_vals_shaders.py
+@@ -185,6 +185,26 @@ def halo():
+ return C * (pow(a, 3.0) * 0.75 + pow(a, 14.0) * 1.6) * (0.88 + 0.12 * sin(T * (1.5 + S * 3.0) + S * 40.0));"""
+ 
+ 
++def string():
++    """Vaivén de una cuerda. Entradas: UV (V va de punta a punta), D (hacia arriba en el mundo), A (cm en el centro)."""
++    return "return D.xyz * A * cos((UV.y - 0.5) * 3.14159265);"
++
++
++def beam():
++    """Haz del arco encendido: fuerte abajo y sin borde. Entradas: N, V, UV (V = 1 arriba), F."""
++    return """float s = pow(abs(dot(normalize(N), normalize(V))), 2.5);
++return float3(1.0, 0.42, 0.08) * F * s * pow(saturate(1.0 - UV.y), 1.6);"""
++
++
++# luz ambiente del anochecer en la Plaza, medida en el prototipo sobre una bola blanca (madrid2.cjs): media y lo que cambia hacia arriba
++PLAZA = (.1965, .1632, .3636), (.0353, .1265, .2627)
++
++
++def plaza():
++    """Cúpula de la Plaza: no sale en cámara, da la luz ambiente. Entradas: V (de la superficie a la cámara, ejes de Unreal)."""
++    return "return max(%s - %s * V.z, 0.0);" % tuple(vec(q) for q in PLAZA)
++
++
+ if __name__ == "__main__":  # para Tests/ver_cielo.cjs
+     import json
+     print(json.dumps({"cielo": {q: sky(q) for q in HOURS}, "nubes": {q: sea_color(q) for q in HOURS}, "alto": sea_height(), "bruma": haze()}))

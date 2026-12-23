@@ -1,0 +1,245 @@
+diff -ru c/Tests/export_level.cjs d/Tests/export_level.cjs
+--- c/Tests/export_level.cjs	2026-12-23 06:33:21.340592280 +0000
++++ d/Tests/export_level.cjs	2026-12-23 06:33:21.949867696 +0000
+@@ -4,16 +4,19 @@
+ const [,, JUEGO,THREE,ID]=process.argv, T=require(path.resolve(THREE));
+ const ctx=new Proxy(()=>ctx,{get:(o,k)=>k==='createImageData'?(w,h)=>({data:new Uint8ClampedArray(w*h*4)}):k===Symbol.toPrimitive?()=>0:ctx,set:()=>true,apply:()=>ctx});
+ const document={createElement:()=>({getContext:()=>ctx,width:1,height:1})};
+-const src=['p2.js','p3.js','level_gadgets.js','level_tejados.js','level_paris.js','p4.js'].map(f=>fs.readFileSync(path.join(JUEGO,f),'utf8')).join('\n');
+-const G=new Function('T','document','window',src+'\nmakeMaterials();return {LEVELS,World,Polea,Globo,PA_PEND}')(T,document,{});
++const src=['p2.js','p3.js','level_gadgets.js','level_tejados.js','level_paris.js','level_paris_v2.js','p4.js'].map(f=>fs.readFileSync(path.join(JUEGO,f),'utf8')).join('\n');
++const W0={};Object.defineProperty(globalThis,'PAR',{get:()=>W0.PAR,configurable:true}); // PAR es global en el navegador
++const G=new Function('T','document','window',src+'\nmakeMaterials();return {LEVELS,World,Polea,Globo,PA_PEND,PA2_S,V_C}')(T,document,W0);
+ const L=G.LEVELS.find(l=>l.id===ID),W=G.World(new T.Scene());L.build(W);
+ const spheres=W.cols.filter(c=>c.t==='s'),own=new Map(),movers=[],moverMeshes=[];
+-if(W.movers.length!==G.PA_PEND.length)throw Error('móvil sin exportar');
+-G.PA_PEND.forEach(([f,l,amp,w,ph],i)=>{own.set(spheres[i],i);movers.push({kind:'pendulum',x:28.5,y:4.4+l+.8,z:-f,L:l,amp,w,ph});moverMeshes.push({mesh:'SM_Mover_Farol',mover:i,x:28.5,y:4.4+l+.8,z:-f})});
++const S=G.PA2_S;if(W.movers.length!==G.PA_PEND.length+S.n)throw Error('móvil sin exportar');
++G.PA_PEND.forEach(([f,l,amp,w,ph],i)=>{own.set(spheres[i],i);movers.push({kind:'pendulum',x:28.5,y:4.4+l+.8,z:-f,L:l,amp,w,ph});moverMeshes.push({mesh:i?'SM_Mover_Farol':'SM_Mover_Cola',mover:i,x:28.5,y:4.4+l+.8,z:-f})});
+ const mesh=(name,c)=>moverMeshes.push({mesh:name,mover:own.get(c),x:(c.x0+c.x1)/2,y:c.y0,z:(c.z0+c.z1)/2});
+ for(const g of W.gadgets){
+   if(g instanceof G.Polea){own.set(g.a,movers.length);own.set(g.b,movers.length+1);movers.push({kind:'pulley',range:g.max,vmax:g.vmax,acc:g.acc,wait:2.5,sack:g.saco},{kind:'pulleyMate'});mesh('SM_Mover_Cesta',g.a);mesh('SM_Mover_Cesta',g.b)}
+   else{own.set(g.c,movers.length);movers.push({kind:'balloon',range:g.largo,vmax:g.vmax,acc:g.acc,wait:g.espera});mesh('SM_Mover_Globo',g.c)}}
++// los discos van al final para no mover los índices que usan los guiones
++S.pts.forEach(([x,f],j)=>{const i=movers.length;own.set(W.movers[G.PA_PEND.length+j].c,i);movers.push({kind:'sink',amp:3,ph:S.fase+(j-S.n)*S.paso,beat:G.V_C,cycle:S.ciclo,down:S.baja,ramp:.16});moverMeshes.push({mesh:'SM_Paris_Sombrilla',mover:i,x,y:S.y,z:-f,fold:true})});
+ const cols=W.cols.map(c=>{const mover=own.get(c)??-1;return c.t==='b'?{t:'b',x0:c.x0,x1:c.x1,z0:c.z0,z1:c.z1,y0:c.y0,y1:c.y1,bot:c.bot,lost:!!c.lost,mover}:c.t==='c'?{t:'c',cx:c.cx,cz:c.cz,r:c.r,y0:c.y0,y1:c.y1,bot:c.bot,lost:!!c.lost,mover}:{t:'s',cx:c.cx,cy:c.cy,cz:c.cz,r:c.r,mover}});
+ const D={id:L.id,name:L.name,floor:L.floor,drop:W.drop||0,start:{x:L.start.x,y:L.start.y,z:-L.start.f||0,yaw:0},goal:W.goal,checks:W.checks,bits:W.bits.map(({x,y,z})=>({x,y,z})),cols,movers,moverMeshes,spinners:[]};
+ fs.writeFileSync(path.join(__dirname,'..','Content','Data',ID+'.json'),JSON.stringify(D,null,1)+'\n');console.log(ID,cols.length,'colisiones',movers.length,'móviles');
+diff -ru c/Tests/gen_trace.cjs d/Tests/gen_trace.cjs
+--- c/Tests/gen_trace.cjs	2026-12-23 06:33:21.340632526 +0000
++++ d/Tests/gen_trace.cjs	2026-12-23 06:33:21.949966891 +0000
+@@ -5,8 +5,10 @@
+ // lienzo falso: las texturas no importan aquí
+ const ctx=new Proxy(()=>ctx,{get:(o,k)=>k==='createImageData'?(w,h)=>({data:new Uint8ClampedArray(w*h*4)}):k===Symbol.toPrimitive?()=>0:ctx,set:()=>true,apply:()=>ctx});
+ const document={createElement:()=>({getContext:()=>ctx,width:1,height:1})};
+-const src=['p2.js','p3.js','level_gadgets.js','level_tejados.js','level_paris.js','p4.js'].map(f=>fs.readFileSync(path.join(JUEGO,f),'utf8')).join('\n');
++const src=['p2.js','p3.js','level_gadgets.js','level_tejados.js','level_paris.js','level_paris_v2.js','p4.js'].map(f=>fs.readFileSync(path.join(JUEGO,f),'utf8')).join('\n');
+ const window={};
++// el nivel de París lee PAR como variable global del navegador
++Object.defineProperty(globalThis,'PAR',{get:()=>window.PAR,configurable:true});
+ const G=new Function('T','document','window',src+'\nmakeMaterials();return {LEVELS,World,Sim,WHEELS,NOI,makeMouse,poseMouse,setSeed(s){seed=s}}')(T,document,window);
+ const DATA=path.join(__dirname,'..','Content','Data');
+ let rs=1;const rnd=()=>{rs=(rs*48271)%2147483647;return rs/2147483647};
+@@ -15,14 +17,14 @@
+ G.LEVELS.splice(2,1); // tejados no viaja a Unreal: solo presta su cielo a París
+ const worlds=G.LEVELS.map((L,i)=>{const s=new T.Scene(),W=G.World(s);G.setSeed(101+i);L.build(W);W.floor=L.floor;W.snap=W.cols.map(c=>({...c}));
+   const J=JSON.parse(fs.readFileSync(path.join(DATA,L.id+'.json'),'utf8')),bad=[];const eq=(a,b,n)=>{if(!Object.is((a??0)+0,(b??0)+0))bad.push(`${n}: json ${a} / js ${b}`)};
+-  eq(J.cols.length,W.cols.length,'cols');eq(J.bits.length,W.bits.length,'bits');eq(J.checks.length,W.checks.length,'checks');eq(J.movers.filter(m=>m.kind==='slide'||m.kind==='pendulum').length,W.movers.length,'movers');
++  eq(J.cols.length,W.cols.length,'cols');eq(J.bits.length,W.bits.length,'bits');eq(J.checks.length,W.checks.length,'checks');eq(J.movers.filter(m=>['slide','pendulum','sink'].includes(m.kind)).length,W.movers.length,'movers');
+   W.cols.forEach((c,k)=>{const j=J.cols[k];if(j.t!==c.t)bad.push('tipo '+k);for(const f of c.t==='b'?['x0','x1','z0','z1','y0','y1','bot']:c.t==='c'?['cx','cz','r','y0','y1','bot']:['cx','cy','cz','r'])eq(j[f],c[f],`col ${k}.${f}`);if(!!j.lost!==!!c.lost)bad.push('lost '+k)});
+   W.bits.forEach((b,k)=>{for(const f of 'xyz')eq(J.bits[k][f],b[f],`bit ${k}.${f}`)});W.checks.forEach((b,k)=>{for(const f of ['x','y','z','yaw','r'])eq(J.checks[k][f],b[f],`check ${k}.${f}`)});for(const f of ['x','y','z','r'])eq(J.goal[f],W.goal[f],'goal.'+f);eq(J.floor,L.floor,'floor');
+   console.log(`nivel ${L.id}: ${W.cols.length} colisiones, ${W.bits.length} quesitos, ${W.checks.length} controles; diferencias con el prototipo: ${bad.length}`);bad.slice(0,8).forEach(b=>console.log('  ',b));if(bad.length)process.exitCode=1;
+   // versión en texto para el programa de C++
+   const o=[`floor ${J.floor} ${J.drop||0}`,`start ${J.start.x} ${J.start.y} ${J.start.z} ${J.start.yaw}`,`goal ${J.goal.x} ${J.goal.y} ${J.goal.z} ${J.goal.r}`];
+   J.cols.forEach(c=>o.push(c.t==='b'?`box ${c.x0} ${c.x1} ${c.z0} ${c.z1} ${c.y0} ${c.y1} ${c.bot} ${+c.lost} ${c.mover}`:c.t==='c'?`cyl ${c.cx} ${c.cz} ${c.r} ${c.y0} ${c.y1} ${c.bot} ${+c.lost} ${c.mover}`:`sph ${c.cx} ${c.cy} ${c.cz} ${c.r} ${c.mover}`));
+-  J.movers.forEach(m=>o.push(m.kind==='pulley'?`pulley ${m.range} ${m.vmax} ${m.acc} ${m.wait} ${+m.sack}`:m.kind==='pulleyMate'?'mate':m.kind==='balloon'?`balloon ${m.range} ${m.vmax} ${m.acc} ${m.wait}`:m.kind==='slide'?`slide ${'xyz'.indexOf(m.axis)} ${m.amp} ${m.w}`:`pend ${m.x} ${m.y} ${m.z} ${m.L} ${m.amp} ${m.w} ${m.ph}`));
++  J.movers.forEach(m=>o.push(m.kind==='pulley'?`pulley ${m.range} ${m.vmax} ${m.acc} ${m.wait} ${+m.sack}`:m.kind==='sink'?`sink ${m.amp} ${m.ph} ${m.beat} ${m.cycle} ${m.down} ${m.ramp}`:m.kind==='pulleyMate'?'mate':m.kind==='balloon'?`balloon ${m.range} ${m.vmax} ${m.acc} ${m.wait}`:m.kind==='slide'?`slide ${'xyz'.indexOf(m.axis)} ${m.amp} ${m.w}`:`pend ${m.x} ${m.y} ${m.z} ${m.L} ${m.amp} ${m.w} ${m.ph}`));
+   J.checks.forEach(c=>o.push(`check ${c.x} ${c.y} ${c.z} ${c.yaw} ${c.r}`));J.bits.forEach(b=>o.push(`bit ${b.x} ${b.y} ${b.z}`));fs.writeFileSync(path.join(OUT,L.id+'.txt'),o.join('\n')+'\n');return W});
+ const reset=W=>{for(const g of W.gadgets||[])g.reset();W.cols.forEach((c,i)=>{for(const k in c)if(!(k in W.snap[i]))delete c[k];Object.assign(c,W.snap[i])});W.bits.forEach(b=>b.got=false)};
+ 
+@@ -45,9 +47,9 @@
+ for(let lv=0;lv<3;lv++)for(const wheel of wheels)for(const easy of [true,false]){
+   // robot que recorre el nivel
+   const game={get world(){return worlds[lv]},LEVELS:G.LEVELS,Sim:Rec};new Function('window','__game','PAR',bot.replace('ROUTES[lv]','ROUTES[lv===2?3:lv]').replace('lv===3&&jy','lv===2&&jy'))(window,game,window.PAR);
+-  for(const seed of [0,2.3]){const r=save('robot',lv,wheel,easy,()=>window.runBot(lv,wheel,easy,seed));bots++;done+=r.done}
++  for(const seed of [0,2.3]){const r=save('robot',lv,wheel,easy,()=>window.runBot(lv,wheel,easy,seed));bots++;done+=r.done;if(!r.done)console.log('  robot sin meta:',lv,wheel,easy?'asistido':'real',seed,JSON.stringify(r).slice(0,200))}
+   // entradas al azar desde el inicio, los controles y las piezas móviles
+-  const spots=[null,...worlds[lv].checks,...(lv===2?[{x:27,y:1.4,z:-87.7,yaw:0},{x:27,y:1.4,z:-84,yaw:0},{x:32,y:4.4,z:-87.7,yaw:3},{x:28.5,y:4.4,z:-109,yaw:0},{x:28.5,y:4.4,z:-103,yaw:0},{x:28.5,y:4.4,z:-146,yaw:0}]:lv?[{x:0,y:3.1,z:-69,yaw:0},{x:0,y:3.1,z:-72,yaw:0},{x:0,y:0,z:-18,yaw:0},{x:.5,y:2.1,z:-41,yaw:1}]:[{x:19.5,y:2.9,z:-69.3,yaw:0},{x:19.5,y:2.9,z:-86,yaw:0},{x:19.5,y:2.9,z:-90,yaw:0},{x:19.5,y:2.9,z:-93,yaw:0},{x:8,y:2.9,z:-61.3,yaw:1.57}])];
++  const spots=[null,...worlds[lv].checks,...(lv===2?[{x:27,y:1.4,z:-87.7,yaw:0},{x:27,y:1.4,z:-84,yaw:0},{x:32,y:4.4,z:-87.7,yaw:3},{x:28.5,y:4.4,z:-109,yaw:0},{x:28.5,y:4.4,z:-103,yaw:0},{x:28.5,y:4.4,z:-146,yaw:0},{x:22,y:4.4,z:-139,yaw:0},{x:19.1,y:4.4,z:-151,yaw:0}]:lv?[{x:0,y:3.1,z:-69,yaw:0},{x:0,y:3.1,z:-72,yaw:0},{x:0,y:0,z:-18,yaw:0},{x:.5,y:2.1,z:-41,yaw:1}]:[{x:19.5,y:2.9,z:-69.3,yaw:0},{x:19.5,y:2.9,z:-86,yaw:0},{x:19.5,y:2.9,z:-90,yaw:0},{x:19.5,y:2.9,z:-93,yaw:0},{x:8,y:2.9,z:-61.3,yaw:1.57}])];
+   for(let k=0;k<spots.length*2;k++)save('azar',lv,wheel,easy,W=>{rs=1+k*7919+lv*31+wheels.indexOf(wheel)*131+easy*17;const s=new Rec(W,wheel,easy,G.LEVELS[lv].start),p=spots[k%spots.length];s.t=k*1.37;if(p)s.spawn(p);
+     let I={...G.NOI},left=0,fwd=rnd();for(let n=0;n<120*40;n++){if(left--<=0){left=6+rnd()*90|0;I={w:rnd()<.35+.5*fwd?1:0,s:rnd()<.18?1:0,steer:rnd()<.45?0:rnd()*2-1,bal:rnd()<.5?0:rnd()<.7?Math.max(-1,Math.min(1,-(s.phi*4+s.dphi*1.5))):Math.sign(rnd()-.5),jump:rnd()<.4}}
+       s.step(1/120,I);s.ev.length=0;if(p&&n%1200===1199)s.spawn(p)}});
+diff -ru c/Tests/mundo.h d/Tests/mundo.h
+--- c/Tests/mundo.h	2026-12-23 06:33:21.343800785 +0000
++++ d/Tests/mundo.h	2026-12-23 06:33:21.950374095 +0000
+@@ -23,6 +23,8 @@
+ 		else if (K == "slide") { S >> M.Axis >> M.Amp >> M.W; W.Movers.push_back(M); }
+ 		else if (K == "pend") { M.Kind = EMover::Pendulum; S >> M.X >> M.Y >> M.Z >> M.L >> M.Amp >> M.W >> M.Ph; W.Movers.push_back(M); }
+ 		else if (K == "pulley") { M.Kind = EMover::Pulley; S >> M.Range >> M.VMax >> M.Acc >> M.Wait >> M.bSack; W.Movers.push_back(M); }
++		else if (K == "sink") { M.Kind = EMover::Sink; M.Axis = 1; S >> M.Amp >> M.Ph >> M.Beat >> M.Cycle >> M.Down >> M.Ramp; W.Movers.push_back(M); }
++		else if (K == "bellows") { M.Kind = EMover::Bellows; M.Axis = 2; S >> M.Amp >> M.Ph >> M.Beat >> M.Open >> M.Hold >> M.Shut; W.Movers.push_back(M); }
+ 		else if (K == "mate") { M.Kind = EMover::PulleyMate; W.Movers.push_back(M); }
+ 		else if (K == "balloon") { M.Kind = EMover::Balloon; S >> M.Range >> M.VMax >> M.Acc >> M.Wait; W.Movers.push_back(M); }
+ 		else if (K == "check") { Respawn R; S >> R.X >> R.Y >> R.Z >> R.Yaw >> R.R; W.Checks.push_back(R); }
+diff -ru c/Tests/parity.cpp d/Tests/parity.cpp
+--- c/Tests/parity.cpp	2026-12-23 06:33:21.343841928 +0000
++++ d/Tests/parity.cpp	2026-12-23 06:33:21.950440152 +0000
+@@ -24,6 +24,8 @@
+ 		else if (K == "slide") { S >> M.Axis >> M.Amp >> M.W; W.Movers.push_back(M); }
+ 		else if (K == "pend") { M.Kind = EMover::Pendulum; S >> M.X >> M.Y >> M.Z >> M.L >> M.Amp >> M.W >> M.Ph; W.Movers.push_back(M); }
+ 		else if (K == "pulley") { M.Kind = EMover::Pulley; S >> M.Range >> M.VMax >> M.Acc >> M.Wait >> M.bSack; W.Movers.push_back(M); }
++		else if (K == "sink") { M.Kind = EMover::Sink; M.Axis = 1; S >> M.Amp >> M.Ph >> M.Beat >> M.Cycle >> M.Down >> M.Ramp; W.Movers.push_back(M); }
++		else if (K == "bellows") { M.Kind = EMover::Bellows; M.Axis = 2; S >> M.Amp >> M.Ph >> M.Beat >> M.Open >> M.Hold >> M.Shut; W.Movers.push_back(M); }
+ 		else if (K == "mate") { M.Kind = EMover::PulleyMate; W.Movers.push_back(M); }
+ 		else if (K == "balloon") { M.Kind = EMover::Balloon; S >> M.Range >> M.VMax >> M.Acc >> M.Wait; W.Movers.push_back(M); }
+ 		else if (K == "check") { Respawn R; S >> R.X >> R.Y >> R.Z >> R.Yaw >> R.R; W.Checks.push_back(R); }
+@@ -37,7 +39,7 @@
+ {
+ 	if (Argc < 2) return 2;
+ 	const std::string Dir = std::string(Argv[1]) + "/";
+-	std::map<std::string, World> Worlds{{"nubes", Load(Dir + "nubes.txt")}, {"cocina", Load(Dir + "cocina.txt")}, {"paris", Load(Dir + "paris.txt")}};
++	std::map<std::string, World> Worlds;
+ 	const std::map<std::string, EWheel> Wheels{{"queso", EWheel::Queso}, {"chapa", EWheel::Chapa}, {"ficha", EWheel::Ficha}, {"dona", EWheel::Dona}};
+ 	constexpr int N = 31;
+ 	const char* Names[] = {"x", "y", "z", "yaw", "vx", "vy", "vz", "phi", "dphi", "yawR", "charge", "spin", "time", "coyote", "air"};
+@@ -47,6 +49,7 @@
+ 	while (List >> File >> Level >> Wheel >> Easy >> Count >> Name)
+ 	{
+ 		std::vector<double> D(static_cast<size_t>(Count * N)); std::ifstream In(Dir + File, std::ios::binary); In.read(reinterpret_cast<char*>(D.data()), static_cast<std::streamsize>(D.size() * 8));
++		if (!Worlds.count(Level)) Worlds[Level] = Load(Dir + Level + ".txt");
+ 		World W = Worlds.at(Level); Sim S(W, Wheels.at(Wheel), Easy != 0); long First = -1; double Worst = 0;
+ 		for (long I = 0; I < Count; ++I)
+ 		{
+@@ -69,6 +72,7 @@
+ 	for (int J = 0; J < 15; ++J) std::printf("  error máx %-7s %.3g\n", Names[J], Max[J]);
+ 	std::printf("  eventos C++:"); for (auto& [K, V] : Seen) std::printf(" %d:%d", K, V); std::printf("\n");
+ 
++	if (!std::ifstream(Dir + "pose.txt")) return RunsBad ? 1 : 0; // el cielo no repite la prueba de la pose
+ 	// pose
+ 	std::ifstream P(Dir + "pose.txt"); std::string K, Parent; int NP; P >> K >> NP; MouseRig M; std::vector<int> Idx; int Missing = 0; double RestErr = 0;
+ 	const MouseRig Built;
+diff -ru c/Tests/simular.ps1 d/Tests/simular.ps1
+--- c/Tests/simular.ps1	2026-12-23 06:33:21.344159371 +0000
++++ d/Tests/simular.ps1	2026-12-23 06:33:21.950491595 +0000
+@@ -2,10 +2,10 @@
+ param([string]$Filtro='*')
+ $raiz=Split-Path $PSScriptRoot; $o="$raiz\Saved\Guiones"; New-Item -ItemType Directory -Force "$o\fuera","$o\obj" | Out-Null
+ $inv=[Globalization.CultureInfo]::InvariantCulture; function N($x){ ([double]$x).ToString('R',$inv) }
+-foreach($id in 'nubes','cocina','paris'){ $J=Get-Content "$raiz\Content\Data\$id.json" -Raw | ConvertFrom-Json; $s=$J.start; $g=$J.goal
++foreach($id in 'nubes','cocina','paris','cielo1','cielo2','cielo3'){ $J=Get-Content "$raiz\Content\Data\$id.json" -Raw | ConvertFrom-Json; $s=$J.start; $g=$J.goal
+  $l=@("floor $(N $J.floor) $(N $J.drop)","start $(N $s.x) $(N $s.y) $(N $s.z) $(N $s.yaw)","goal $(N $g.x) $(N $g.y) $(N $g.z) $(N $g.r)")
+  $l+=foreach($c in $J.cols){ switch($c.t){ 'b'{"box $(N $c.x0) $(N $c.x1) $(N $c.z0) $(N $c.z1) $(N $c.y0) $(N $c.y1) $(N $c.bot) $([int]$c.lost) $($c.mover)"} 'c'{"cyl $(N $c.cx) $(N $c.cz) $(N $c.r) $(N $c.y0) $(N $c.y1) $(N $c.bot) $([int]$c.lost) $($c.mover)"} 's'{"sph $(N $c.cx) $(N $c.cy) $(N $c.cz) $(N $c.r) $($c.mover)"} } }
+- $l+=foreach($m in $J.movers){ switch($m.kind){ 'slide'{"slide $('xyz'.IndexOf($m.axis)) $(N $m.amp) $(N $m.w)"} 'pendulum'{"pend $(N $m.x) $(N $m.y) $(N $m.z) $(N $m.L) $(N $m.amp) $(N $m.w) $(N $m.ph)"} 'pulley'{"pulley $(N $m.range) $(N $m.vmax) $(N $m.acc) $(N $m.wait) $([int]$m.sack)"} 'pulleyMate'{'mate'} 'balloon'{"balloon $(N $m.range) $(N $m.vmax) $(N $m.acc) $(N $m.wait)"} default{throw "pieza desconocida: $($m.kind)"} } }
++ $l+=foreach($m in $J.movers){ switch($m.kind){ 'slide'{"slide $('xyz'.IndexOf($m.axis)) $(N $m.amp) $(N $m.w)"} 'pendulum'{"pend $(N $m.x) $(N $m.y) $(N $m.z) $(N $m.L) $(N $m.amp) $(N $m.w) $(N $m.ph)"} 'pulley'{"pulley $(N $m.range) $(N $m.vmax) $(N $m.acc) $(N $m.wait) $([int]$m.sack)"} 'sink'{"sink $(N $m.amp) $(N $m.ph) $(N $m.beat) $(N $m.cycle) $(N $m.down) $(N $m.ramp)"} 'bellows'{"bellows $(N $m.amp) $(N $m.ph) $(N $m.beat) $(N $m.open) $(N $m.hold) $(N $m.shut)"} 'pulleyMate'{'mate'} 'balloon'{"balloon $(N $m.range) $(N $m.vmax) $(N $m.acc) $(N $m.wait)"} default{throw "pieza desconocida: $($m.kind)"} } }
+  $l+=foreach($c in $J.checks){"check $(N $c.x) $(N $c.y) $(N $c.z) $(N $c.yaw) $(N $c.r)"}; $l+=foreach($b in $J.bits){"bit $(N $b.x) $(N $b.y) $(N $b.z)"}
+  $l | Out-File "$o\obj\$id.txt" -Encoding ascii }
+ $vc=(Get-Item 'F:\DevTools\BuildTools\VC\Tools\MSVC\14.50*' | Select-Object -Last 1).FullName; $k='F:\Windows Kits\10'; $v=(Get-ChildItem "$k\Include" | Select-Object -Last 1).Name
+diff -ru c/Tests/vigilar.cpp d/Tests/vigilar.cpp
+--- c/Tests/vigilar.cpp	2026-12-23 06:33:21.344243202 +0000
++++ d/Tests/vigilar.cpp	2026-12-23 06:33:21.950622351 +0000
+@@ -1,4 +1,4 @@
+-// Vigila la física en todos los niveles: rutas, teclas al azar, ratones en el mismo mundo y partidas. Uso: vigilar <niveles> <guion del primero> <guion de los demás> guion...
++// Vigila la física en todos los niveles: rutas, teclas al azar, ratones en el mismo mundo y partidas. Uso: vigilar <niveles> <carpeta Tests> guion...
+ #include <algorithm>
+ #include <cstdio>
+ #include <iterator>
+@@ -56,27 +56,61 @@
+ 	Show("al azar en " + Level + " (" + std::to_string(Places * 24) + " min, " + std::to_string(Falls) + " caidas)", All);
+ }
+ 
+-// Varios ratones en el mismo París, cada uno con su física y su piloto; salen con 4 s de diferencia
+-static void Shared(const char* File, const char* Others, int Count)
++// Varios ratones en el mismo nivel, cada uno con su física y su piloto; salen con Wait segundos de diferencia
++static void Shared(const std::string& File, const std::string& Others, int Count, double Wait)
+ {
+ 	std::string Error; std::vector<Script> Runs(static_cast<size_t>(Count));
+-	for (size_t I = 0; I < Runs.size(); ++I) Runs[I].Load(Read(I ? Others : File), Error);
+-	World W = LoadWorld(Dir + "/paris.txt"); std::vector<std::unique_ptr<Sim>> Sims; std::vector<Watch> R(static_cast<size_t>(Count) + 1);
++	for (size_t I = 0; I < Runs.size(); ++I) if (!Runs[I].Load(Read((I ? Others : File).c_str()), Error)) { std::printf("MAL %s %s\n", File.c_str(), Error.c_str()); ++Failed; return; }
++	World W = LoadWorld(Dir + "/" + Runs[0].Level + ".txt"); std::vector<std::unique_ptr<Sim>> Sims; std::vector<Watch> R(static_cast<size_t>(Count) + 1);
+ 	for (int I = 0; I < Count; ++I) Sims.push_back(std::make_unique<Sim>(W, EWheel::Queso, true));
+-	for (auto& S : Sims) W.Sims.push_back(S.get());
++	for (auto& S : Sims) { S->T = Runs[0].Phase; W.Sims.push_back(S.get()); }
+ 	const auto Going = [&] { for (int I = 0; I < Count; ++I) if (!Runs[static_cast<size_t>(I)].Finished(*Sims[static_cast<size_t>(I)])) return true; return false; };
+ 	double T = 0;
+ 	for (; Going() && T < 300; T += FixedDt)
+ 	{
+ 		for (auto& S : Sims) S->Events.clear();
+-		for (size_t I = 0; I < Sims.size(); ++I) Sims[I]->Step(FixedDt, T < 4.0 * static_cast<double>(I) ? Input() : Runs[I].Next(*Sims[I], FixedDt));
++		for (size_t I = 0; I < Sims.size(); ++I) Sims[I]->Step(FixedDt, T < Wait * static_cast<double>(I) ? Input() : Runs[I].Next(*Sims[I], FixedDt));
+ 		for (size_t I = 0; I < Sims.size(); ++I) R[I].Step(*Sims[I], 0);
+ 		R.back().Movers(W, FixedDt);
+ 	}
+ 	std::string Ends; Watch All;
+ 	for (auto& S : Sims) { Ends += (S->bDone ? " meta " : " SIN META ") + std::to_string(S->Time).substr(0, 5) + "s/" + std::to_string(S->Falls) + " caidas"; if (!S->bDone) ++Failed; }
+ 	for (const Watch& One : R) Add(All, One);
+-	Show("Paris compartido con " + std::to_string(Count) + Ends, All);
++	Show(Runs[0].Level + " compartido con " + std::to_string(Count) + Ends, All);
++}
++
++// Las rutas del cielo son teclas grabadas y solo valen a su hora: el primero la recorre y los demás juegan al azar en el mismo mundo.
++// Que el primero llegue igual que solo demuestra que los otros no le mueven las piezas
++static void Mixed(const std::string& File, int Count)
++{
++	std::string Error, Ends; Watch All; double Alone = 0;
++	for (int Seed = 0; Seed < (Count > 1 ? 24 : 1); ++Seed)
++	{
++		Script Run; if (!Run.Load(Read(File.c_str()), Error)) { std::printf("MAL %s %s\n", File.c_str(), Error.c_str()); ++Failed; return; }
++		World W = LoadWorld(Dir + "/" + Run.Level + ".txt"); std::vector<std::unique_ptr<Sim>> Sims; std::vector<Watch> R(static_cast<size_t>(Count) + 1);
++		std::mt19937 G(static_cast<unsigned>(Seed * 17 + Count)); std::uniform_real_distribution<double> U(0, 1);
++		std::vector<Input> Keys(static_cast<size_t>(Count)); std::vector<double> Left(static_cast<size_t>(Count));
++		for (int I = 0; I < Count; ++I)
++		{
++			Sims.push_back(std::make_unique<Sim>(W, I ? static_cast<EWheel>(Seed % 4) : Run.Wheel, I ? Seed % 8 < 4 : Run.bEasy));
++			Sim& S = *Sims.back(); S.T = Run.Phase;
++			if (I) { S.CP = W.Checks[static_cast<size_t>(Seed + I) % W.Checks.size()]; S.Spawn(S.CP); }
++		}
++		for (auto& S : Sims) W.Sims.push_back(S.get());
++		while (!Run.Finished(*Sims[0]))
++		{
++			for (auto& S : Sims) S->Events.clear();
++			Keys[0] = Run.Next(*Sims[0], FixedDt);
++			for (size_t I = 1; I < Sims.size(); ++I) if ((Left[I] -= FixedDt) <= 0) { Left[I] = 0.1 + U(G) * 1.1; Input& In = Keys[I]; In.bGo = U(G) < 0.7; In.bBrake = !In.bGo && U(G) < 0.6; In.bJump = U(G) < 0.45; In.Steer = U(G) < 0.5 ? 0 : U(G) * 2 - 1; In.Bal = U(G) < 0.7 ? 0 : U(G) * 2 - 1; }
++			for (size_t I = 0; I < Sims.size(); ++I) Sims[I]->Step(FixedDt, Keys[I]);
++			for (size_t I = 0; I < Sims.size(); ++I) R[I].Step(*Sims[I], 0);
++			R.back().Movers(W, FixedDt);
++		}
++		if (Seed == 0) Alone = Sims[0]->Time;
++		if (!Sims[0]->bDone || Sims[0]->Falls || Sims[0]->Time != Alone) { ++Failed; Ends += " EL PRIMERO NO LLEGA IGUAL"; }
++		for (const Watch& One : R) Add(All, One);
++	}
++	Show(File.substr(File.find_last_of("/\\") + 1, 6) + " ruta de " + std::to_string(Alone).substr(0, 5) + " s con " + std::to_string(Count) + " en el mismo mundo" + Ends, All);
+ }
+ 
+ static void Games(int Count, int Total)
+@@ -114,10 +148,15 @@
+ int main(int Argc, char** Argv)
+ {
+ 	Dir = Argv[1];
+-	for (int I = 4; I < Argc; ++I) Route(Argv[I]);
+-	std::printf(" %d rutas\n", Argc - 4);
+-	for (const char* Level : {"nubes", "cocina", "paris"}) Monkey(Level);
+-	for (int Count = 1; Count <= 4; ++Count) Shared(Argv[2], Argv[3], Count);
++	const std::string Tests = Argv[2];
++	for (int I = 3; I < Argc; ++I) Route(Argv[I]);
++	std::printf(" %d rutas\n", Argc - 3);
++	for (const char* Level : {"nubes", "cocina", "paris", "cielo1", "cielo2", "cielo3"}) Monkey(Level);
++	for (int Count = 1; Count <= 4; ++Count)
++	{
++		Shared(Tests + "/guiones_vistas/paris_compartido.txt", Tests + "/guiones_vistas/paris_atajo_compartido.txt", Count, 4);
++		for (const char* Level : {"cielo1", "cielo2", "cielo3"}) Mixed(Tests + "/guiones/" + Level + ".txt", Count);
++	}
+ 	for (int Count = 2; Count <= 4; ++Count) Games(Count, 60);
+ 	std::printf("%s\n", Failed ? "HAY FALLOS" : "TODO BIEN");
+ 	return Failed ? 1 : 0;
+diff -ru c/Tests/vigilar.ps1 d/Tests/vigilar.ps1
+--- c/Tests/vigilar.ps1	2026-12-23 06:33:21.344285117 +0000
++++ d/Tests/vigilar.ps1	2026-12-23 06:33:21.950658209 +0000
+@@ -5,4 +5,4 @@
+ $vc=(Get-Item 'F:\DevTools\BuildTools\VC\Tools\MSVC\14.50*'|Select-Object -Last 1).FullName
+ & "$vc\bin\Hostx64\x64\cl.exe" /nologo /utf-8 /std:c++20 /O2 /fp:precise /EHsc /W3 "/I$src" "/I$PSScriptRoot" "/Fo$o\" "/Fe$o\vigilar.exe" "$PSScriptRoot\vigilar.cpp" "$src\RCCore\RCSim.cpp" "$src\RCCore\RCScript.cpp" "$src\RCCore\RCWatch.cpp" "$src\RCCore\RCDuel.cpp" "$src\RCCore\RCDuelBot.cpp" | Where-Object {$_ -match 'error|warning'}
+ if($LASTEXITCODE){exit 1}
+-& "$o\vigilar.exe" $o "$PSScriptRoot\guiones_vistas\paris_compartido.txt" "$PSScriptRoot\guiones_vistas\paris_atajo_compartido.txt" (Get-ChildItem "$PSScriptRoot\guiones\*.txt").FullName
+\ No newline at end of file
++& "$o\vigilar.exe" $o $PSScriptRoot (Get-ChildItem "$PSScriptRoot\guiones\*.txt").FullName
+\ No newline at end of file

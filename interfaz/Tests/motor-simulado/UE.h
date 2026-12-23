@@ -22,13 +22,13 @@ using int32=int32_t;using uint32=uint32_t;using uint8=uint8_t;using int64=int64_
 #define check(x) do{}while(0)
 #define NSLOCTEXT(N,K,S) FText(TEXT(S))
 #define UE_BUILD_SHIPPING 0
-struct FString{std::wstring S;FString()=default;FString(const TCHAR*c):S(c){}const TCHAR*operator*()const{return S.c_str();}friend FString operator/(const FString&a,const TCHAR*b){return FString((a.S+L"/"+b).c_str());}friend FString operator/(const FString&a,const FString&b){return a/ *b;}friend FString operator+(const FString&a,const TCHAR*b){return FString((a.S+b).c_str());}bool operator==(const FString&o)const{return S==o.S;}};
-struct FName{};struct FText{FString S;FText()=default;explicit FText(const TCHAR*c):S(c){}const FString&ToString()const{return S;}};
+struct FString{std::wstring S;FString()=default;FString(const TCHAR*c):S(c){}bool IsEmpty()const{return S.empty();}const TCHAR*operator*()const{return S.c_str();}friend FString operator/(const FString&a,const TCHAR*b){return FString((a.S+L"/"+b).c_str());}friend FString operator/(const FString&a,const FString&b){return a/ *b;}friend FString operator+(const FString&a,const TCHAR*b){return FString((a.S+b).c_str());}bool operator==(const FString&o)const{return S==o.S;}};
+struct FName{};struct FText{FString S;FText()=default;explicit FText(const TCHAR*c):S(c){}static FText FromString(const FString&f){return FText(*f);}const FString&ToString()const{return S;}};
 struct FU8{std::string s;operator const char*()const{return s.c_str();}};struct FWd{std::wstring s;operator const TCHAR*()const{return s.c_str();}};
-inline FU8 TCHAR_TO_UTF8(const TCHAR*){return{};}inline FWd UTF8_TO_TCHAR(const char*){return{};}
+inline const char*TCHAR_TO_UTF8(const TCHAR*){return"";}inline FWd UTF8_TO_TCHAR(const char*){return{};}
 enum{INDEX_NONE=-1};
 template<class T>struct TArray{std::vector<T>v;void Add(const T&x){v.push_back(x);}int32 AddUnique(const T&x){v.push_back(x);return 0;}void Insert(const T&x,int32 i){v.insert(v.begin()+i,x);}int32 Num()const{return(int32)v.size();}bool IsValidIndex(int32)const{return true;}T&operator[](int32 i){return v[i];}const T&operator[](int32 i)const{return v[i];}void Reset(){}void Reserve(int32){}};
-template<class K,class V>struct TMap{K k;V v;V*Find(const K&){return&v;}const V*Find(const K&)const{return&v;}V&Add(const K&,const V&){return v;}V&FindOrAdd(const K&){return v;}};
+template<class K,class V>struct TMap{K k;V v;V*Find(const K&){return&v;}const V*Find(const K&)const{return&v;}V&Add(const K&,const V&){return v;}V&FindOrAdd(const K&){return v;}V&operator[](const K&){return v;}void Reset(){}};
 template<class T>struct TSharedRef;
 template<class T>struct TSharedPtr{std::shared_ptr<T>p;TSharedPtr()=default;TSharedPtr(std::nullptr_t){}TSharedPtr(std::shared_ptr<T>q):p(q){}template<class U,class=std::enable_if_t<std::is_convertible_v<U*,T*>>>TSharedPtr(const TSharedPtr<U>&o):p(o.p){}template<class U,class=std::enable_if_t<std::is_convertible_v<U*,T*>>>TSharedPtr(const TSharedRef<U>&o):p(o.p){}bool IsValid()const{return!!p;}explicit operator bool()const{return!!p;}T*Get()const{return p.get();}T*operator->()const{return p.get();}T&operator*()const{return*p;}void Reset(){p.reset();}TSharedRef<T>ToSharedRef()const{return TSharedRef<T>(p);}};
 template<class T>struct TSharedRef{std::shared_ptr<T>p;explicit TSharedRef(std::shared_ptr<T>q):p(q){}template<class U,class=std::enable_if_t<std::is_convertible_v<U*,T*>>>TSharedRef(const TSharedRef<U>&o):p(o.p){}T*operator->()const{return p.get();}T&operator*()const{return*p;}};
@@ -52,3 +52,5 @@ struct FTransform{};struct FRandomStream{explicit FRandomStream(int32=0){}};
 struct UObject{void AddToRoot(){}};
 struct EEndPlayReason{enum Type{Quit};};
 template<class T>struct TAttribute{template<class L>static TAttribute CreateLambda(L){return{};}};
+
+struct FFileHelper{static bool LoadFileToString(FString&,const TCHAR*){return true;}};struct FPlatformMisc{static FString GetDefaultLocale(){return{};}};

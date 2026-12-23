@@ -3,11 +3,11 @@ const fs=require('fs'),path=require('path');const {chromium}=require(process.env
 const [,,J,UI,O,parte='0/1']=process.argv;const [K,N]=parte.split('/').map(Number);const FONDO={partida:'tilt',salto:'paris_4',pausa:'paris_4',meta:'paris_5',duelo:'duelo',amigos:'duelo'};
 (async()=>{fs.mkdirSync(O,{recursive:true});const b=await chromium.launch(),p=await b.newPage();
 const d=f=>'data:'+(f.endsWith('ttf')?'font/ttf':f.endsWith('jpg')?'image/jpeg':'image/png')+';base64,'+fs.readFileSync(f).toString('base64');
-const imgs={};for(const f of fs.readdirSync(UI))if(f.endsWith('.png'))imgs[f.slice(0,-4)]=d(path.join(UI,f));
+const imgs={};for(const f of fs.readdirSync(UI))if(f.endsWith('.png'))imgs[f.slice(0,-4)]=d(path.join(UI,f));else if(/^[a-z]{2}$/.test(f))for(const g of fs.readdirSync(path.join(UI,f)))imgs[f+'/'+g.slice(0,-4)]=d(path.join(UI,f,g));
 const B=process.env.FONDOS;if(B)for(const f of ['tilt','paris_4','paris_5','duelo','menu'])imgs['#'+f]=d(path.join(B,f+'.jpg'));
 await p.setContent('<canvas id=c></canvas>');
 await p.evaluate(async([imgs,fonts])=>{window.I={};for(const k in imgs){const i=new Image();i.src=imgs[k];await i.decode();I[k]=i}for(const[n,u]of fonts){const f=new FontFace(n,`url(${u})`);await f.load();document.fonts.add(f)}},[imgs,['Chango-Regular','Rubik-700','Rubik-500'].map((n,i)=>['f'+i,d(path.join(UI,'Fonts',n+'.ttf'))])]);
-for(const f of fs.readdirSync(J).filter(f=>f.endsWith('.json')).filter((f,i)=>i%N===K)){const s=JSON.parse(fs.readFileSync(path.join(J,f))),k=Object.keys(FONDO).find(k=>f.replace(/^(largo|ancho|alto|hoy)_/,'').startsWith(k));
+for(const f of fs.readdirSync(J).filter(f=>f.endsWith('.json')).filter((f,i)=>i%N===K)){const s=JSON.parse(fs.readFileSync(path.join(J,f))),k=Object.keys(FONDO).find(k=>f.replace(/^(largo|ancho|alto|hoy|enlargo|cjk|[a-z]{2})_/,'').startsWith(k));
 const r=await p.evaluate(([s,bg])=>{const c=document.getElementById('c');c.width=s.w;c.height=s.h;const g=c.getContext('2d'),lost=[];const B=I['#'+bg];g.fillStyle='#444';g.fillRect(0,0,s.w,s.h);if(B){const e=Math.max(s.w/B.width,s.h/B.height);g.drawImage(B,(s.w-B.width*e)/2,(s.h-B.height*e)/2,B.width*e,B.height*e)}
 const col=(c,a)=>`rgba(${c>>16&255},${c>>8&255},${c&255},${a})`;
 // se pinta por capas, como Slate: si el reparto en capas estuviera mal, se vería

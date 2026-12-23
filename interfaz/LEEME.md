@@ -1,9 +1,23 @@
 # Interfaz final para Unreal 5.9: SIN COMPILAR EN UNREAL
 Reemplaza RCUI entero. Diseño: ../final/LEEME.md. Nada de esto se ha abierto en el motor.
 
+## Idiomas (entrega del 23-dic, 2ª): español e inglés
+**Orden:** interfaz (juego.patch), vals-entrega, y encima `idiomas.patch`. El RCUI de esta carpeta ya es el de idiomas y necesita ese parche (ChooseLanguage). Todo junto y en orden: ../codigo-con-idiomas/CheesyDoesIt; comparar contra esa carpeta es lo más fácil.
+- `Content/UI/Textos/textos.tsv`: una fila por texto y una columna por idioma, con notas para quien traduce. Se abre en cualquier hoja de cálculo; guardar como TSV en UTF-8. Un idioma aparece en Ajustes solo cuando tiene todas las filas.
+- Elegí tabla propia y no la localización de Unreal: cambia en marcha, se prueba fuera del motor y no agrega pasos al empaquetado.
+- Texto nuevo del juego: `RCTEXT("Clave", "español")` y una fila en la tabla. No usar NSLOCTEXT: no se traduciría.
+- Primera vez: idioma del sistema; si no es español ni inglés, inglés. Se cambia en Ajustes > Juego.
+- Dibujos con texto (etiquetas): UI/<idioma>/. `node Tests/etiquetas.cjs Tests/arte.js Content/UI pt` los hace para otro idioma.
+- Portugués: basta con llenar la columna `pt`, y poner en LetraTitulo, LetraNegrita y LetraTexto las mismas letras del español (tienen todos sus signos).
+- Japonés y chino: letras OFL en ../letras-futuras (no van en el paquete todavía, 40 MB). Copiar a UI/Fonts, con su licencia a UI/Licencias, y nombrarlas en la tabla. Los párrafos ya se cortan entre letras. Probado con textos inventados de ancho completo, no con traducciones.
+- `Asistido` ahora se llama **Relajado** (en inglés, Relaxed) y sigue siendo el valor inicial. Mismo código de antes; solo cambia el nombre.
+- Lugares nuevos: cielo1, cielo2 y cielo3, con nombre, dificultad 3, 4 y 5, foto y etiqueta. Fotos del prototipo.
+- Pendiente fuera de la interfaz: el cartel «META» está dibujado en las mallas de los lugares y no se traduce. Mejor una bandera a cuadros sin letras.
+- El inglés lo escribí yo; conviene que lo lea alguien nativo antes de vender.
+
 ## Cómo está hecho y por qué
 RCUI/Core es C++ puro, como RCSim: recibe datos y entrega una lista de dibujos. SRCRoot la pinta con Slate. Se eligió en vez de un árbol de widgets porque así se prueba y se fotografía fuera del motor, y usa pocas funciones de Slate.
-Comprobado (Tests/run_ui.sh): 150 comprobaciones sin fallas (recorrido completo con teclas, clics, sala de amigos, avance, medallas; ningún texto fuera de la pantalla en 1920x1080, 21:9, 16:10 y con textos 30 % más largos). SRCRoot y RCUIAssets pasan revisión de tipos contra un motor simulado que escribí yo (Tests/motor-simulado): atrapa errores míos, no diferencias con el motor real.
+Comprobado (Tests/run_ui.sh): 1165 comprobaciones sin fallas (recorrido completo con teclas, clics, sala de amigos, avance, medallas; ningún texto fuera de la pantalla en 1920x1080, 21:9, 16:10 y con textos 30 % más largos). SRCRoot y RCUIAssets pasan revisión de tipos contra un motor simulado que escribí yo (Tests/motor-simulado): atrapa errores míos, no diferencias con el motor real.
 Las fotos/ se pintan en un navegador desde la misma lista de dibujos, sobre fondos del prototipo. Tiempos y récords de ejemplo.
 
 ## Instalar (en este orden)
@@ -23,7 +37,7 @@ Las fotos/ se pintan en un navegador desde la misma lista de dibujos, sobre fond
 - fps con la interfaz puesta: hasta unos 180 dibujos en 8 capas (Lugares) y unos 50 en partida. La lista se arma cada cuadro.
 
 ## Qué hace el parche
-- `RCNames::LevelShown`: nubes y cocina del prototipo no salen; con -RCTodos sí. Un nivel nuevo aparece solo al añadirlo a RCNames; si su id está en el catálogo (cueva, paris, cocina, relojero, japon, china, cielo, noche; con número final también), trae nombre, texto, dificultad, postal y etiqueta. OJO: la cocina nueva necesita quitar «cocina» de LevelShown o usar otro id.
+- `RCNames::LevelShown`: nubes y cocina del prototipo no salen; con -RCTodos sí. Un nivel nuevo aparece solo al añadirlo a RCNames; si su id está en el catálogo (cueva, paris, cocina, relojero, japon, china, cielo1 a cielo3, noche), trae nombre, texto, dificultad, postal y etiqueta. OJO: la cocina nueva necesita quitar «cocina» de LevelShown o usar otro id.
 - Guarda quesitos por nivel, medidor, temblor y consejos. Partidas guardadas viejas siguen sirviendo.
 
 ## «Con amigos», conectado
@@ -48,5 +62,5 @@ Primero la interfaz. nucleo.patch entra limpio después. A vals-entrega/parches/
 ## Provisional o sin hacer
 - Medallas de París (oro 60, plata 72, bronce 90) salen de partidas del robot: RCMedals en SRCRoot.cpp. Con París 2 hay que medir otra vez. Los demás lugares no tienen medallas y no se muestran.
 - Las postales de cueva, París y relojero son capturas del prototipo; las demás, dibujos. Cambiar Foto_<id>.png (1035x774) y FotoS_<id>.png (720x420) por capturas de Unreal.
-- No hay diferencia con el récord por control (no se guardan parciales) ni idioma, vibración o tamaño de letra: no existen en el código.
-- Asistido/Real no se ofrece en la pausa porque reinicia la partida.
+- No hay diferencia con el récord por control (no se guardan parciales) ni vibración o tamaño de letra: no existen en el código.
+- Relajado/Real no se ofrece en la pausa porque reinicia la partida.

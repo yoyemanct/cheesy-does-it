@@ -1,30 +1,202 @@
---- a/Source/CheesyDoesIt/RCGame/RCLevelActor.h	2026-12-23 03:07:56.041543282 +0000
-+++ b/Source/CheesyDoesIt/RCGame/RCLevelActor.h	2026-12-23 03:07:56.056701027 +0000
-@@ -22,8 +22,10 @@
- 
- 	rc::World SimWorld;
- 
--private:
- 	struct FMoverPart { USceneComponent* Part = nullptr; int32 Mover = 0; rc::Vec3 Base; };
-+	const TArray<FMoverPart>& GetMoverParts() const { return MoverParts; }
+diff -ru c/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp d/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp
+--- c/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp	2026-12-23 06:33:21.781633678 +0000
++++ d/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp	2026-12-23 06:33:21.949070640 +0000
+@@ -281,3 +281,38 @@
+ 	S.AutoExposureBias = RCLight::Get(TEXT("expo"), bKitchen ? 0.5f : 1.05f);
+ 	S.ColorSaturation = FVector4(1.08, 1.08, 1.08, 1.0);
+ }
 +
-+private:
- 	struct FSpinnerPart { USceneComponent* Part = nullptr; double Speed = 0; double Phase = 0; };
++// Los tres recorridos del vals traen su propio cielo (ARCVals): aquí van la luz, la niebla y la exposición que lo acompañan.
++void ARCEnvironment::ApplySky(const FString& Kind)
++{
++	FPostProcessSettings& S = Post->Settings;
++	if (Kind.IsEmpty()) return; // lo que cambia aquí lo vuelve a poner Apply en cada nivel
++
++	struct FHour { FVector ToSun; const TCHAR* Sun; float SunPower; const TCHAR* Fog; float FogStart; float Exposure; };
++	const FHour Hour = Kind == TEXT("aurora") ? FHour{RCConv::Position(0.45, 0.8, 0.4), TEXT("fff0dc"), 2.8f, TEXT("3f7390"), 7000.f, 1.05f}
++		: Kind == TEXT("alba") ? FHour{RCConv::Position(-0.4, 0.75, 0.45), TEXT("ffd9b0"), 3.f, TEXT("c88f98"), 8000.f, 1.f}
++		: FHour{RCConv::Position(-0.45, 0.8, 0.4), TEXT("fff0dc"), 2.8f, TEXT("6f6595"), 7000.f, 1.05f};
++
++	Atmosphere->SetVisibility(false);
++	Clouds->SetVisibility(false); // el mar de nubes es una malla propia
++	Sun->SetWorldRotation((-Hour.ToSun.GetSafeNormal()).Rotation());
++	Sun->SetLightColor(FLinearColor(FColor::FromHex(Hour.Sun)));
++	Sun->SetIntensity(RCLight::Get(TEXT("vsol"), Hour.SunPower));
++	SkyLight->SetIntensity(RCLight::Get(TEXT("vrelleno"), 1.5f));
++	SkyLight->bLowerHemisphereIsBlack = false; // la cúpula ya tiene color por debajo del horizonte
++	SkyLight->MarkRenderStateDirty();
++
++	// la niebla recta del prototipo va de FogStart a 330 m; esta llega a la mitad en el mismo sitio
++	Fog->SetWorldLocation(FVector::ZeroVector);
++	Fog->SetFogDensity(RCLight::Get(TEXT("vniebla"), 0.053f));
++	Fog->SetFogHeightFalloff(0.001f);
++	Fog->SetStartDistance(Hour.FogStart);
++	Fog->SetFogCutoffDistance(60000.f); // la cúpula, a 900 m, queda limpia
++	Fog->SetFogInscatteringColor(FLinearColor(FColor::FromHex(Hour.Fog)));
++
++	// exposición fija: el prototipo no la adapta y la luz de aviso debe verse siempre igual
++	S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = true;
++	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
++	S.AutoExposureBias = RCLight::Get(TEXT("vexpo"), FMath::Log2(Hour.Exposure) + 0.46f);
++	S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
++}
+diff -ru c/Source/CheesyDoesIt/RCGame/RCEnvironment.h d/Source/CheesyDoesIt/RCGame/RCEnvironment.h
+--- c/Source/CheesyDoesIt/RCGame/RCEnvironment.h	2026-12-23 06:33:21.782811798 +0000
++++ d/Source/CheesyDoesIt/RCGame/RCEnvironment.h	2026-12-23 06:33:21.949124783 +0000
+@@ -36,6 +36,8 @@
+ public:
+ 	ARCEnvironment();
+ 	void Apply(ERCAmbience Ambience);
++	// Después de Apply. Kind: "noche", "aurora" o "alba"; vacío deja lo que puso Apply
++	void ApplySky(const FString& Kind);
  
- 	bool ReadJson(const FString& LevelId);
---- a/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp	2026-12-23 03:07:56.041481924 +0000
-+++ b/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp	2026-12-23 03:07:56.054246321 +0000
-@@ -103,7 +103,8 @@
+ private:
+ 	UPROPERTY() TObjectPtr<USceneComponent> Root;
+diff -ru c/Source/CheesyDoesIt/RCGame/RCGameMode.cpp d/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+--- c/Source/CheesyDoesIt/RCGame/RCGameMode.cpp	2026-12-23 06:33:21.783565466 +0000
++++ d/Source/CheesyDoesIt/RCGame/RCGameMode.cpp	2026-12-23 06:33:35.261145376 +0000
+@@ -16,6 +16,7 @@
+ #include "RCGame/RCDuelActor.h"
+ #include "RCGame/RCDuelInput.h"
+ #include "RCGame/RCEnvironment.h"
++#include "RCGame/RCValsActor.h"
+ #include "RCGame/RCLevelActor.h"
+ #include "RCGame/RCMenuScene.h"
+ #include "RCGame/RCPawn.h"
+@@ -39,7 +40,7 @@
+ {
+ 	const TCHAR* LevelId(int32 Index)
+ 	{
+-		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris")};
++		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3")};
+ 		return Ids[FMath::Clamp(Index, 0, LevelCount - 1)];
+ 	}
+ 
+@@ -69,13 +70,23 @@
+ 
+ 	FText LevelName(int32 Index)
+ 	{
++		// [vals]
++		if (Index == 3) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz1", "El vals del cielo");
++		if (Index == 4) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz2", "El vals del cielo II");
++		if (Index == 5) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz3", "El vals del cielo III");
++		// [/vals]
+ 		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParis", "París sobre los tejados");
+ 		return Index == 1 ? NSLOCTEXT("CheesyDoesIt", "LevelKitchen", "La cocina") : NSLOCTEXT("CheesyDoesIt", "LevelClouds", "Sobre las nubes");
+ 	}
+ 
+ 	FText LevelHint(int32 Index)
+ 	{
+-		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParisHint", "Un globo y un gato dormido");
++		// [vals]
++		if (Index == 3) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz1Hint", "Rueda sobre un acordeón gigante");
++		if (Index == 4) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz2Hint", "Botones que se hunden bajo la aurora");
++		if (Index == 5) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz3Hint", "Solo para expertos: llega antes que el sol");
++		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParisHint", "Un gato, un globo y un gramófono gigante");
++		// [/vals]
+ 		return Index == 1 ? NSLOCTEXT("CheesyDoesIt", "LevelKitchenHint", "Libros, ollas y una torta") : NSLOCTEXT("CheesyDoesIt", "LevelCloudsHint", "Tablones, saltos y péndulos");
+ 	}
+ 
+@@ -209,9 +220,10 @@
+ 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+ 	LevelActor = World->SpawnActor<ARCLevelActor>(ARCLevelActor::StaticClass(), FTransform::Identity, Spawn);
+ 	Environment = World->SpawnActor<ARCEnvironment>(ARCEnvironment::StaticClass(), FTransform::Identity, Spawn);
++	Vals = World->SpawnActor<ARCVals>(ARCVals::StaticClass(), FTransform::Identity, Spawn); // [vals]
+ 	Burst = World->SpawnActor<ARCBurst>(ARCBurst::StaticClass(), FTransform::Identity, Spawn);
+ 	MenuScene = World->SpawnActor<ARCMenuScene>(ARCMenuScene::StaticClass(), FTransform::Identity, Spawn);
+-	if (!LevelActor || !Environment || !Burst)
++	if (!LevelActor || !Environment || !Vals || !Burst)
+ 	{
+ 		UE_LOG(LogCheesyDoesIt, Error, TEXT("No se pudieron crear los actores del juego."));
+ 		return false;
+@@ -281,7 +293,9 @@
+ {
+ 	Sim.Reset(); // apunta al mundo del nivel que se va a borrar
+ 	LevelActor->Load(RCNames::LevelId(Save->LevelIndex));
++	Vals->Load(RCNames::LevelId(Save->LevelIndex), *LevelActor); // [vals]
+ 	Environment->Apply(Save->LevelIndex == 2 ? ERCAmbience::Paris : Save->LevelIndex == 1 ? ERCAmbience::Kitchen : ERCAmbience::Clouds);
++	Environment->ApplySky(Vals->SkyName()); // [vals]
+ }
+ 
+ void ARCGameMode::BuildRig()
+@@ -338,6 +352,7 @@
+ 	{
+ 		Sim.Reset(); // apunta al mundo del nivel que se va a borrar
+ 		LevelActor->Load(TEXT("madrid"));
++		Vals->Load(TEXT("madrid"), *LevelActor); // [vals] quita lo del nivel anterior
+ 		if (!LevelActor->bDuel || LevelActor->Arches.empty() || LevelActor->Starts.size() < 2)
+ 		{
+ 			UE_LOG(LogCheesyDoesIt, Error, TEXT("Content/Data/madrid.json no sirve para una partida."));
+@@ -824,7 +839,11 @@
+ 		Script.Reset();
+ 		return;
+ 	}
+-	Save->LevelIndex = Script->Level == "paris" ? 2 : Script->Level == "cocina" ? 1 : 0;
++	Save->LevelIndex = 0;
++	for (int32 Index = 0; Index < RCNames::LevelCount; ++Index)
++	{
++		if (Script->Level == TCHAR_TO_UTF8(RCNames::LevelId(Index))) Save->LevelIndex = Index;
++	}
+ 	Save->WheelIndex = static_cast<int32>(Script->Wheel);
+ 	Save->bEasy = Script->bEasy;
+ 	FMath::RandInit(Script->Seed); // solo afecta a partículas: la física no usa azar
+@@ -977,6 +996,7 @@
+ 	SweepLines[SweepIndex % SweepLines.Num()].Split(TEXT(" "), &Name, &Pairs);
+ 	RCLight::Set(Pairs);
+ 	Environment->Apply(Save->LevelIndex == 2 ? ERCAmbience::Paris : Save->LevelIndex == 1 ? ERCAmbience::Kitchen : ERCAmbience::Clouds);
++	Environment->ApplySky(Vals->SkyName()); // [vals]
+ }
+ 
+ void ARCGameMode::PauseTest(double RealDt)
+@@ -1350,6 +1370,7 @@
+ 	LevelActor->UpdateVisuals(Clock);
+ 	if (MenuStage()) MenuScene->Update(Sim->T);
+ 	Pawn->UpdateCamera(*Sim, Mode == ERCMode::Menu, Dt, Clock, ConfettiTime, Interface.IsValid() ? Interface->MenuFraction() : 0.0);
++	Vals->Update(Sim->T, Pawn->EyeLocation()); // [vals] con el reloj de la física, no con Clock
+ #if RC_PRUEBAS
+ 	if (Script) SplitFrame(Dt);
+ #endif
+diff -ru c/Source/CheesyDoesIt/RCGame/RCGameMode.h d/Source/CheesyDoesIt/RCGame/RCGameMode.h
+--- c/Source/CheesyDoesIt/RCGame/RCGameMode.h	2026-12-23 06:33:21.784264910 +0000
++++ d/Source/CheesyDoesIt/RCGame/RCGameMode.h	2026-12-23 06:33:35.259581073 +0000
+@@ -12,6 +12,7 @@
+ class ARCBurst;
+ class ARCDuelActor;
+ class ARCEnvironment;
++class ARCVals;
+ class ARCLevelActor;
+ class ARCMenuScene;
+ class ARCPawn;
+@@ -24,7 +25,7 @@
+ // Identificadores internos (archivos y mallas) y textos visibles, por índice
+ namespace RCNames
+ {
+-	constexpr int32 LevelCount = 3, WheelCount = 4, MouseCount = 4;
++	constexpr int32 LevelCount = 6, WheelCount = 4, MouseCount = 4;
+ 	const TCHAR* LevelId(int32 Index);
+ 	const TCHAR* WheelId(int32 Index);
+ 	const TCHAR* MouseId(int32 Index);
+@@ -127,6 +128,7 @@
+ 
+ 	UPROPERTY() TObjectPtr<ARCLevelActor> LevelActor;
+ 	UPROPERTY() TObjectPtr<ARCEnvironment> Environment;
++	UPROPERTY() TObjectPtr<ARCVals> Vals;
+ 	UPROPERTY() TObjectPtr<ARCBurst> Burst;
+ 	UPROPERTY() TObjectPtr<ARCPawn> Pawn;
+ 	UPROPERTY() TObjectPtr<URCSaveGame> Save;
+diff -ru c/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp d/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp
+--- c/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp	2026-12-23 06:33:21.784789627 +0000
++++ d/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp	2026-12-23 06:33:21.949444755 +0000
+@@ -114,7 +114,7 @@
  		SimWorld.Finish.R = 1.5;
  	}
  
--	const FString StaticMesh = LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : TEXT("SM_Nubes_Static");
-+	const FString StaticMesh = LevelId == TEXT("cocina") ? FString(TEXT("SM_Cocina_Static")) : LevelId == TEXT("paris") ? FString(TEXT("SM_Paris_Static"))
-+		: LevelId.StartsWith(TEXT("cielo")) ? TEXT("SM_Cielo") + LevelId.RightChop(5) + TEXT("_Static") : FString(TEXT("SM_Nubes_Static"));
+-	const FString StaticMesh = LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : TEXT("SM_Nubes_Static");
++	const FString StaticMesh = LevelId.StartsWith(TEXT("cielo")) ? *(TEXT("SM_Cielo") + LevelId.RightChop(5) + TEXT("_Static")) : LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : TEXT("SM_Nubes_Static");
  	if (SimWorld.Cols.size() > 1 && RCAssets::MeshExists(StaticMesh)) RCAssets::AddPart(this, Root, StaticMesh, FRCFallback());
  	else
  	{
-@@ -187,6 +188,26 @@
+@@ -203,6 +203,26 @@
  			Mover.Wait = Num(Item, TEXT("wait"), bPulley ? 2.5 : 1.6);
  			Item->TryGetBoolField(TEXT("sack"), Mover.bSack);
  		}
@@ -51,204 +223,25 @@
  		else if (Str(Item, TEXT("kind")) == TEXT("pulleyMate")) Mover.Kind = rc::EMover::PulleyMate;
  		else
  		{
---- a/Source/CheesyDoesIt/RCGame/RCEnvironment.h	2026-12-23 03:07:56.041169308 +0000
-+++ b/Source/CheesyDoesIt/RCGame/RCEnvironment.h	2026-12-23 03:07:56.055395116 +0000
-@@ -21,6 +21,8 @@
- public:
- 	ARCEnvironment();
- 	void Apply(bool bKitchen);
-+	// Después de Apply. Kind: "noche", "aurora" o "alba"; vacío deja lo que puso Apply
-+	void ApplySky(const FString& Kind);
+diff -ru c/Source/CheesyDoesIt/RCGame/RCLevelActor.h d/Source/CheesyDoesIt/RCGame/RCLevelActor.h
+--- c/Source/CheesyDoesIt/RCGame/RCLevelActor.h	2026-12-23 06:33:21.785288216 +0000
++++ d/Source/CheesyDoesIt/RCGame/RCLevelActor.h	2026-12-23 06:33:21.949515756 +0000
+@@ -30,8 +30,10 @@
+ 	std::vector<rc::Arch> Arches;
+ 	void LightArch(int32 Index, bool bOn);
  
- private:
- 	UPROPERTY() TObjectPtr<USceneComponent> Root;
---- a/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp	2026-12-23 03:07:56.041107010 +0000
-+++ b/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp	2026-12-23 03:07:56.055324179 +0000
-@@ -46,6 +46,11 @@
- 		return Found ? *Found : Default;
- 	}
- }
-+#else
-+namespace RCLight
-+{
-+	static float Get(const TCHAR*, float Default) { return Default; }
-+}
- #endif
- 
- ARCEnvironment::ARCEnvironment()
-@@ -182,3 +187,41 @@
- 	S.bOverride_ColorSaturation = true;
- 	S.ColorSaturation = FVector4(1.08, 1.08, 1.08, 1.0);
- }
+-private:
+ 	struct FMoverPart { USceneComponent* Part = nullptr; int32 Mover = 0; rc::Vec3 Base; };
++	const TArray<FMoverPart>& GetMoverParts() const { return MoverParts; }
 +
-+// Los tres recorridos del vals traen su propio cielo (ARCVals): aquí van la luz, la niebla y la exposición que lo acompañan.
-+void ARCEnvironment::ApplySky(const FString& Kind)
-+{
-+	FPostProcessSettings& S = Post->Settings;
-+	const bool bOwnSky = !Kind.IsEmpty();
-+	Atmosphere->SetVisibility(!bOwnSky);
-+	S.bOverride_AutoExposureMethod = bOwnSky;
-+	S.bOverride_AutoExposureApplyPhysicalCameraExposure = bOwnSky;
-+	Fog->SetFogCutoffDistance(0.f);
-+	if (!bOwnSky) return;
-+
-+	struct FHour { FVector ToSun; const TCHAR* Sun; float SunPower; const TCHAR* Fog; float FogStart; float Exposure; };
-+	const FHour Hour = Kind == TEXT("aurora") ? FHour{RCConv::Position(0.45, 0.8, 0.4), TEXT("fff0dc"), 2.8f, TEXT("3f7390"), 7000.f, 1.05f}
-+		: Kind == TEXT("alba") ? FHour{RCConv::Position(-0.4, 0.75, 0.45), TEXT("ffd9b0"), 3.f, TEXT("c88f98"), 8000.f, 1.f}
-+		: FHour{RCConv::Position(-0.45, 0.8, 0.4), TEXT("fff0dc"), 2.8f, TEXT("6f6595"), 7000.f, 1.05f};
-+
-+	Clouds->SetVisibility(false); // el mar de nubes es una malla propia
-+	Sun->SetWorldRotation((-Hour.ToSun.GetSafeNormal()).Rotation());
-+	Sun->SetLightColor(FLinearColor(FColor::FromHex(Hour.Sun)));
-+	Sun->SetIntensity(RCLight::Get(TEXT("vsol"), Hour.SunPower));
-+	SkyLight->SetIntensity(RCLight::Get(TEXT("vrelleno"), 1.5f));
-+	SkyLight->bLowerHemisphereIsBlack = false; // la cúpula ya tiene color por debajo del horizonte
-+	SkyLight->MarkRenderStateDirty();
-+
-+	// la niebla recta del prototipo va de FogStart a 330 m; esta llega a la mitad en el mismo sitio
-+	Fog->SetWorldLocation(FVector::ZeroVector);
-+	Fog->SetFogDensity(RCLight::Get(TEXT("vniebla"), 0.053f));
-+	Fog->SetFogHeightFalloff(0.001f);
-+	Fog->SetStartDistance(Hour.FogStart);
-+	Fog->SetFogCutoffDistance(60000.f); // la cúpula, a 900 m, queda limpia
-+	Fog->SetFogInscatteringColor(FLinearColor(FColor::FromHex(Hour.Fog)));
-+
-+	// exposición fija: el prototipo no la adapta y la luz de aviso debe verse siempre igual
-+	S.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
-+	S.AutoExposureApplyPhysicalCameraExposure = false;
-+	S.AutoExposureBias = RCLight::Get(TEXT("vexpo"), FMath::Log2(Hour.Exposure) + 0.2f);
-+}
---- a/Source/CheesyDoesIt/RCGame/RCGameMode.h	2026-12-23 03:07:56.041415854 +0000
-+++ b/Source/CheesyDoesIt/RCGame/RCGameMode.h	2026-12-23 03:07:56.056502873 +0000
-@@ -9,6 +9,7 @@
++private:
+ 	struct FSpinnerPart { USceneComponent* Part = nullptr; double Speed = 0; double Phase = 0; };
  
- class ARCBurst;
- class ARCEnvironment;
-+class ARCVals;
- class ARCLevelActor;
- class ARCPawn;
- class SRCRoot;
-@@ -19,7 +20,7 @@
- // Identificadores internos (archivos y mallas) y textos visibles, por índice
- namespace RCNames
- {
--	constexpr int32 LevelCount = 3, WheelCount = 4, MouseCount = 3;
-+	constexpr int32 LevelCount = 6, WheelCount = 4, MouseCount = 3;
- 	const TCHAR* LevelId(int32 Index);
- 	const TCHAR* WheelId(int32 Index);
- 	const TCHAR* MouseId(int32 Index);
-@@ -101,6 +102,7 @@
- 
- 	UPROPERTY() TObjectPtr<ARCLevelActor> LevelActor;
- 	UPROPERTY() TObjectPtr<ARCEnvironment> Environment;
-+	UPROPERTY() TObjectPtr<ARCVals> Vals;
- 	UPROPERTY() TObjectPtr<ARCBurst> Burst;
- 	UPROPERTY() TObjectPtr<ARCPawn> Pawn;
- 	UPROPERTY() TObjectPtr<URCSaveGame> Save;
---- a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp	2026-12-23 03:07:56.041249456 +0000
-+++ b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp	2026-12-23 03:07:56.056013118 +0000
-@@ -11,6 +11,7 @@
- #include "RCGame/RCAssets.h"
- #include "RCGame/RCBurst.h"
- #include "RCGame/RCEnvironment.h"
-+#include "RCGame/RCValsActor.h"
- #include "RCGame/RCLevelActor.h"
- #include "RCGame/RCPawn.h"
- #include "RCGame/RCSaveGame.h"
-@@ -33,7 +34,7 @@
- {
- 	const TCHAR* LevelId(int32 Index)
- 	{
--		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris")};
-+		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3")};
- 		return Ids[FMath::Clamp(Index, 0, LevelCount - 1)];
- 	}
- 
-@@ -51,13 +52,19 @@
- 
- 	FText LevelName(int32 Index)
- 	{
-+		if (Index == 3) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz1", "El vals del cielo");
-+		if (Index == 4) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz2", "El vals del cielo II");
-+		if (Index == 5) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz3", "El vals del cielo III");
- 		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParis", "París sobre los tejados");
- 		return Index == 1 ? NSLOCTEXT("CheesyDoesIt", "LevelKitchen", "La cocina") : NSLOCTEXT("CheesyDoesIt", "LevelClouds", "Sobre las nubes");
- 	}
- 
- 	FText LevelHint(int32 Index)
- 	{
--		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParisHint", "Dos cestas, un globo y un gato");
-+		if (Index == 3) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz1Hint", "Rueda sobre un acordeón gigante");
-+		if (Index == 4) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz2Hint", "Botones que se hunden bajo la aurora");
-+		if (Index == 5) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz3Hint", "Solo para expertos: llega antes que el sol");
-+		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParisHint", "Un gato, un globo y un gramófono gigante");
- 		return Index == 1 ? NSLOCTEXT("CheesyDoesIt", "LevelKitchenHint", "Libros, ollas y una torta") : NSLOCTEXT("CheesyDoesIt", "LevelCloudsHint", "Tablones, saltos y péndulos");
- 	}
- 
-@@ -168,8 +175,9 @@
- 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
- 	LevelActor = World->SpawnActor<ARCLevelActor>(ARCLevelActor::StaticClass(), FTransform::Identity, Spawn);
- 	Environment = World->SpawnActor<ARCEnvironment>(ARCEnvironment::StaticClass(), FTransform::Identity, Spawn);
-+	Vals = World->SpawnActor<ARCVals>(ARCVals::StaticClass(), FTransform::Identity, Spawn);
- 	Burst = World->SpawnActor<ARCBurst>(ARCBurst::StaticClass(), FTransform::Identity, Spawn);
--	if (!LevelActor || !Environment || !Burst)
-+	if (!LevelActor || !Environment || !Vals || !Burst)
- 	{
- 		UE_LOG(LogCheesyDoesIt, Error, TEXT("No se pudieron crear los actores del juego."));
- 		return false;
-@@ -230,7 +238,9 @@
- {
- 	Sim.Reset(); // apunta al mundo del nivel que se va a borrar
- 	LevelActor->Load(RCNames::LevelId(Save->LevelIndex));
-+	Vals->Load(RCNames::LevelId(Save->LevelIndex), *LevelActor);
- 	Environment->Apply(Save->LevelIndex == 1);
-+	Environment->ApplySky(Vals->SkyName());
- }
- 
- void ARCGameMode::BuildRig()
-@@ -601,7 +611,11 @@
- 		Script.Reset();
- 		return;
- 	}
--	Save->LevelIndex = Script->Level == "paris" ? 2 : Script->Level == "cocina" ? 1 : 0;
-+	Save->LevelIndex = 0;
-+	for (int32 Index = 0; Index < RCNames::LevelCount; ++Index)
-+	{
-+		if (Script->Level == TCHAR_TO_UTF8(RCNames::LevelId(Index))) Save->LevelIndex = Index;
-+	}
- 	Save->WheelIndex = static_cast<int32>(Script->Wheel);
- 	Save->bEasy = Script->bEasy;
- 	FMath::RandInit(Script->Seed); // solo afecta a partículas: la física no usa azar
-@@ -665,6 +679,7 @@
- 	SweepLines[SweepIndex % SweepLines.Num()].Split(TEXT(" "), &Name, &Pairs);
- 	RCLight::Set(Pairs);
- 	Environment->Apply(Save->LevelIndex == 1);
-+	Environment->ApplySky(Vals->SkyName());
- }
- 
- void ARCGameMode::PauseTest(double RealDt)
-@@ -860,6 +875,7 @@
- 	Burst->Update(Dt);
- 	LevelActor->UpdateVisuals(Clock);
- 	Pawn->UpdateCamera(*Sim, Mode == ERCMode::Menu, Dt, Clock, ConfettiTime, Interface.IsValid() ? Interface->MenuFraction() : 0.0);
-+	if (Vals && Sim) Vals->Update(Sim->T, Pawn->EyeLocation());
- 
- 	MessageTime = FMath::Max(0.0, MessageTime - Dt);
- 	Fade = FMath::FInterpConstantTo(Fade, FadeTarget, static_cast<float>(Dt), 3.6f);
---- a/Source/CheesyDoesIt/RCGame/RCPawn.h	2026-12-23 03:07:56.042132144 +0000
-+++ b/Source/CheesyDoesIt/RCGame/RCPawn.h	2026-12-23 03:07:56.057277949 +0000
-@@ -26,6 +26,8 @@
- 	void UpdateRig(rc::Sim& Sim, double Dt, double Time);
- 	void UpdateCamera(const rc::Sim& Sim, bool bMenu, double Dt, double Time, double ConfettiTime, double MenuPanel);
- 
-+	FVector EyeLocation() const;
-+
- 	rc::PlayerRig Rig;
- 	rc::FollowCamera Follow;
- 
---- a/Source/CheesyDoesIt/RCGame/RCPawn.cpp	2026-12-23 03:07:56.041705316 +0000
-+++ b/Source/CheesyDoesIt/RCGame/RCPawn.cpp	2026-12-23 03:07:56.056803069 +0000
-@@ -157,6 +157,8 @@
+ 	bool ReadJson(const FString& LevelId);
+diff -ru c/Source/CheesyDoesIt/RCGame/RCPawn.cpp d/Source/CheesyDoesIt/RCGame/RCPawn.cpp
+--- c/Source/CheesyDoesIt/RCGame/RCPawn.cpp	2026-12-23 06:33:21.787111041 +0000
++++ d/Source/CheesyDoesIt/RCGame/RCPawn.cpp	2026-12-23 06:33:21.949571937 +0000
+@@ -198,6 +198,8 @@
  	}
  }
  
@@ -257,3 +250,15 @@
  void ARCPawn::UpdateCamera(const rc::Sim& Sim, bool bMenu, double Dt, double Time, double ConfettiTime, double MenuPanel)
  {
  	if (bMenu) Follow.UpdateMenu(Sim, Time);
+diff -ru c/Source/CheesyDoesIt/RCGame/RCPawn.h d/Source/CheesyDoesIt/RCGame/RCPawn.h
+--- c/Source/CheesyDoesIt/RCGame/RCPawn.h	2026-12-23 06:33:21.787684463 +0000
++++ d/Source/CheesyDoesIt/RCGame/RCPawn.h	2026-12-23 06:33:21.949648364 +0000
+@@ -32,6 +32,8 @@
+ 	static double ScreenAspect();
+ 	FVector DrawnAt() const; // dónde está dibujada la rueda
+ 
++	FVector EyeLocation() const;
++
+ 	rc::PlayerRig Rig;
+ 	rc::FollowCamera Follow;
+ 

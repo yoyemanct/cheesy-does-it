@@ -276,8 +276,8 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
 	}
 
 	UStaticMesh* Ball = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	// halos: esferas aditivas que se apagan hacia el borde
-	if (UInstancedStaticMeshComponent* Halos = AddInstances(Ball, Material(TEXT("M_RC_Halo")), 3))
+	// halos: esferas aditivas que se apagan hacia el borde. Los de París ya los pone ARCLevelActor::DressParis
+	if (UInstancedStaticMeshComponent* Halos = bParis ? nullptr : AddInstances(Ball, Material(TEXT("M_RC_Halo")), 3))
 	{
 		for (const FObj& Item : List(Json, TEXT("halos")))
 		{
@@ -401,6 +401,9 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
 		{
 			Dome->SetRelativeScale3D(FVector(1800)); // 900 m de radio
 			Dome->SetCastShadow(false);
+			Dome->bAffectDynamicIndirectLighting = false;
+			Dome->bAffectDistanceFieldLighting = false;
+			Dome->bVisibleInRayTracing = false;
 		}
 	}
 	if (UMaterialInterface* Paint = Material(TEXT("M_RC_Nubes_") + Sky))

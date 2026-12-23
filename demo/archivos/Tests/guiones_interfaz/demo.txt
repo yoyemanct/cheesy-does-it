@@ -1,0 +1,20 @@
+# Demo: con -RCDemo -RCSteam=480 -RCSaveSlot=pruebademo. Menú, lugares con candado, sala, meta de París y despedida. Sin -RCSteam no sale el botón de deseados
+estado inicio
+foto menu
+tecla Down
+tecla Enter
+espera 1
+foto sala
+tecla Escape
+espera 0.5
+tecla Up
+tecla Enter
+espera 1
+foto lugares
+tecla Right
+tecla Right
+espera 0.5
+foto lugar_cerrado
+tecla Escape
+espera 0.5
+estado menu_otra_vez

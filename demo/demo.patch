@@ -1,0 +1,689 @@
+diff --git a/Source/CheesyDoesIt/CheesyDoesIt.Build.cs b/Source/CheesyDoesIt/CheesyDoesIt.Build.cs
+index 629070e..f2e330e 100644
+--- a/Source/CheesyDoesIt/CheesyDoesIt.Build.cs
++++ b/Source/CheesyDoesIt/CheesyDoesIt.Build.cs
+@@ -13,5 +13,7 @@ public class CheesyDoesIt : ModuleRules
+ 		// Pruebas automáticas: en Shipping quedan fuera salvo en el paquete de pruebas (empaquetar.ps1 -Pruebas)
+ 		bool bTests = Target.Configuration != UnrealTargetConfiguration.Shipping || Target.ProjectDefinitions.Contains("RC_PAQUETE_PRUEBAS=1");
+ 		PublicDefinitions.Add("RC_PRUEBAS=" + (bTests ? 1 : 0));
++		// Demo de Steam (empaquetar.ps1 -Demo): mismo código, con lugares cerrados. Ver RCGame/RCDemo.h
++		PublicDefinitions.Add("RC_DEMO=" + (Target.ProjectDefinitions.Contains("RC_DEMO=1") ? 1 : 0));
+ 	}
+ }
+diff --git a/Source/CheesyDoesIt/RCGame/RCDemo.cpp b/Source/CheesyDoesIt/RCGame/RCDemo.cpp
+new file mode 100644
+index 0000000..a03525d
+--- /dev/null
++++ b/Source/CheesyDoesIt/RCGame/RCDemo.cpp
+@@ -0,0 +1,47 @@
++#include "RCGame/RCDemo.h"
++
++#include "CheesyDoesIt.h"
++#include "HAL/PlatformProcess.h"
++#include "Misc/CommandLine.h"
++#include "Misc/Parse.h"
++
++namespace RCDemo
++{
++	bool IsOn()
++	{
++#if RC_DEMO
++		return true;
++#elif RC_PRUEBAS
++		static const bool bAsked = FParse::Param(FCommandLine::Get(), TEXT("RCDemo"));
++		return bAsked;
++#else
++		return false;
++#endif
++	}
++
++	int32 StoreApp()
++	{
++		int32 App = SteamApp;
++#if RC_PRUEBAS
++		FParse::Value(FCommandLine::Get(), TEXT("RCSteam="), App);
++#endif
++		return App;
++	}
++
++	bool CanPlay(const FString& LevelId) { return !IsOn() || LevelId == TEXT("cueva") || LevelId == TEXT("paris"); }
++	bool CanRace(const FString& LevelId) { return !IsOn() || LevelId == TEXT("paris"); }
++	bool HasPlaza() { return !IsOn(); }
++	FString Slot(const FString& Full) { return Full + TEXT("Demo"); }
++
++	void OpenStore()
++	{
++		const int32 App = StoreApp();
++		if (App <= 0) return;
++		// en Steam la persona ya entró con su cuenta y puede añadirlo de un clic; en el navegador, casi nunca
++		FString Error;
++		FPlatformProcess::LaunchURL(*FString::Printf(TEXT("steam://store/%d"), App), nullptr, &Error);
++		if (Error.IsEmpty()) return;
++		UE_LOG(LogCheesyDoesIt, Warning, TEXT("Steam no abrió la página (%s): se abre en el navegador."), *Error);
++		FPlatformProcess::LaunchURL(*FString::Printf(TEXT("https://store.steampowered.com/app/%d/"), App), nullptr, &Error);
++	}
++}
+diff --git a/Source/CheesyDoesIt/RCGame/RCDemo.h b/Source/CheesyDoesIt/RCGame/RCDemo.h
+new file mode 100644
+index 0000000..1234252
+--- /dev/null
++++ b/Source/CheesyDoesIt/RCGame/RCDemo.h
+@@ -0,0 +1,23 @@
++#pragma once
++
++#include "CoreMinimal.h"
++
++#ifndef RC_DEMO
++#define RC_DEMO 0 // lo pone CheesyDoesIt.Build.cs: Tests/empaquetar.ps1 -Demo
++#endif
++
++// La demo de Steam: el mismo juego con unos lugares cerrados. Todo lo que la distingue se decide aquí.
++namespace RCDemo
++{
++	// EL ÚNICO SITIO del número de Steam: el de la página del JUEGO COMPLETO, no el de la demo. 0 = todavía no hay, y el botón no sale.
++	constexpr int32 SteamApp = 0;
++
++	bool IsOn();                              // en versiones de prueba, también con -RCDemo
++	int32 StoreApp();                         // SteamApp; en versiones de prueba, -RCSteam=numero
++	bool CanPlay(const FString& LevelId);
++	bool CanRace(const FString& LevelId);
++	bool HasPlaza();
++	void OpenStore();                         // la página del juego completo, en Steam si está instalado
++	// La demo guarda aparte: así una demo vieja nunca pisa la partida del juego completo. Este la adopta si aún no tiene la suya.
++	FString Slot(const FString& Full);        // «CheesyDoesIt» pasa a «CheesyDoesItDemo»
++}
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+index cb69d5c..020714a 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+@@ -14,6 +14,7 @@
+ #include "Kismet/KismetSystemLibrary.h"
+ #include "RCGame/RCAssets.h"
+ #include "RCGame/RCBurst.h"
++#include "RCGame/RCDemo.h"
+ #include "RCGame/RCDuelActor.h"
+ #include "RCGame/RCDuelInput.h"
+ #include "RCGame/RCRaceActor.h"
+@@ -167,6 +168,8 @@ bool ARCGameMode::Prepare()
+ 	if (!Pawn || !World->GetGameViewport()) return false;
+ 
+ 	Save = Cast<URCSaveGame>(UGameplayStatics::LoadGameFromSlot(SaveSlot(), 0));
++	// juego completo sin partida propia: sigue la de la demo, si la hubo
++	if (!Save && !RCDemo::IsOn()) Save = Cast<URCSaveGame>(UGameplayStatics::LoadGameFromSlot(RCDemo::Slot(SaveSlot()), 0));
+ 	if (!Save) Save = Cast<URCSaveGame>(UGameplayStatics::CreateSaveGameObject(URCSaveGame::StaticClass()));
+ 	RCLang::Choose(Save->Language);
+ 	Save->LevelIndex = FMath::Clamp(Save->LevelIndex, 0, RCNames::LevelCount - 1);
+@@ -174,6 +177,10 @@ bool ARCGameMode::Prepare()
+ 	{
+ 		if (RCNames::LevelShown(Index)) Save->LevelIndex = Index;
+ 	}
++	for (int32 Index = 0; Index < RCNames::LevelCount && !CanPlay(Save->LevelIndex); ++Index)
++	{
++		if (FCString::Strcmp(RCNames::LevelId(Index), TEXT("paris")) == 0) Save->LevelIndex = Index; // demo: detrás del menú, París
++	}
+ 	Save->WheelIndex = FMath::Clamp(Save->WheelIndex, 0, RCNames::WheelCount - 1);
+ 	Save->MouseIndex = FMath::Clamp(Save->MouseIndex, 0, RCNames::MouseCount - 1);
+ 
+@@ -400,6 +407,7 @@ void ARCGameMode::SetMode(ERCMode NewMode)
+ 
+ void ARCGameMode::StartDuel(int32 Players)
+ {
++	if (!RCDemo::HasPlaza()) return;
+ 	EndRace();
+ 	if (!Duel)
+ 	{
+@@ -459,7 +467,8 @@ void ARCGameMode::FillDuel(rcui::DuelView& Out) const
+ 	}
+ }
+ 
+-bool ARCGameMode::CanRace(int32 LevelIndex) const { return ARCRaceActor::HasRoute(RCNames::LevelId(LevelIndex)); }
++bool ARCGameMode::CanRace(int32 LevelIndex) const { return RCDemo::CanRace(RCNames::LevelId(LevelIndex)) && ARCRaceActor::HasRoute(RCNames::LevelId(LevelIndex)); }
++bool ARCGameMode::CanPlay(int32 LevelIndex) const { return RCDemo::CanPlay(RCNames::LevelId(LevelIndex)); }
+ 
+ // La sala ya decidió quién corre, con qué control y con qué ratón
+ void ARCGameMode::StartRace(const std::vector<rcui::Seat>& Line, int32 LevelIndex)
+@@ -699,7 +708,9 @@ void ARCGameMode::ToMenu()
+ 
+ void ARCGameMode::NextLevel()
+ {
+-	ChooseLevel((Save->LevelIndex + 1) % RCNames::LevelCount);
++	int32 Next = (Save->LevelIndex + 1) % RCNames::LevelCount;
++	while (!CanPlay(Next)) Next = (Next + 1) % RCNames::LevelCount;
++	ChooseLevel(Next);
+ 	StartRun();
+ }
+ 
+@@ -711,7 +722,7 @@ void ARCGameMode::Quit()
+ 
+ void ARCGameMode::ChooseLevel(int32 Index)
+ {
+-	if (Index == Save->LevelIndex) return;
++	if (Index == Save->LevelIndex || !CanPlay(Index)) return;
+ 	Save->LevelIndex = Index;
+ 	LoadLevel();
+ 	NewRun();
+@@ -789,13 +800,13 @@ FString ARCGameMode::SaveSlot() const
+ #if RC_PRUEBAS
+ 	FParse::Value(FCommandLine::Get(), TEXT("RCSaveSlot="), Slot); // para probar el guardado sin tocar la partida real
+ #endif
+-	return Slot;
++	return RCDemo::IsOn() ? RCDemo::Slot(Slot) : Slot;
+ }
+ 
+ void ARCGameMode::SaveNow()
+ {
+ #if RC_PRUEBAS
+-	if (bUnattended && SaveSlot() == TEXT("CheesyDoesIt")) return;
++	if (bUnattended && !FCString::Strifind(FCommandLine::Get(), TEXT("RCSaveSlot="))) return;
+ #endif
+ 	if (Save && !UGameplayStatics::SaveGameToSlot(Save, SaveSlot(), 0)) UE_LOG(LogCheesyDoesIt, Warning, TEXT("No se pudo guardar la partida."));
+ }
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.h b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+index 8648e13..b02b846 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.h
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+@@ -83,6 +83,7 @@ public:
+ 	void Rematch() { StartRun(); }
+ 	// CARRERA: 2 a 4 en el mismo recorrido, con la pantalla dividida
+ 	bool CanRace(int32 LevelIndex) const;
++	bool CanPlay(int32 LevelIndex) const; // DEMO: falso en los lugares que solo trae el juego completo
+ 	bool HasRaceBots() const { return true; }
+ 	void StartRace(const std::vector<rcui::Seat>& Line, int32 LevelIndex);
+ 	void FillRace(rcui::RaceView& Out) const;
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+index ee21380..9bb173a 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+@@ -9,7 +9,7 @@ namespace rcui
+ 	namespace
+ 	{
+ 		constexpr uint32_t Wine = 0x3b0f16, Wax = 0xa3201c, Wax2 = 0x7d1512, Cheese = 0xffc637, CheeseShade = 0xa8660c, Cream = 0xfff3d6,
+-			Sea = 0x1f8a8c, SeaText = 0x14696d, Danger = 0xff4d36, Brown = 0x6d3a26, Sand = 0xf1dcae, Rail = 0xdcc08a, White = 0xffffff;
++			Sea = 0x1f8a8c, SeaText = 0x14696d, Danger = 0xff4d36, Brown = 0x6d3a26, Sand = 0xf1dcae, Shade = 0x8d7f86, Rail = 0xdcc08a, White = 0xffffff;
+ 		constexpr uint32_t PlayerColor[4] = {0x24b3b8, 0xef5340, 0xffc637, 0xa978f0};
+ 		constexpr float Side = 112;             // margen lateral
+ 		constexpr float Pi = 3.14159265f;
+@@ -565,6 +565,17 @@ namespace rcui
+ 	{
+ 		Image("Velo", 0, 0, W * 0.56f, Hh);
+ 		Image("Logo", 104, 80, 740, 292);
++		if (M.bDemo)
++		{
++			const std::string Tag = T(EText::DemoTag);
++			const float Wide = H->Measure(EFont::Title, 32, Tag).X + 48;
++			Angle = -5;
++			PivotX = 760;
++			PivotY = 372;
++			Box(760 - Wide / 2, 343, Wide, 58, 16, Cheese);
++			Str(Tag, 760, 372, EFont::Title, 32, Wine, 1);
++			Angle = 0;
++		}
+ 		float Y = 432;
+ 		const Level* L = M.Levels.empty() ? nullptr : &M.Levels[static_cast<size_t>(M.LevelIndex)];
+ 		MenuItem(Y, T(EText::Play), !L ? "" : L->Best >= 0 ? T(EText::PlayHint, {L->Name, Time(L->Best)}) : T(EText::PlayFirst, {L->Name}), true, [this]()
+@@ -586,9 +597,15 @@ namespace rcui
+ 		PivotX = X + 260;
+ 		PivotY = Y + 214;
+ 		Box(X, Y, 520, 428, 20, Cream);
+-		Image(std::string("FotoS_") + Art(L.Id), X + 20, Y + 20, 480, 280);
++		Image(std::string("FotoS_") + Art(L.Id), X + 20, Y + 20, 480, 280, 1, L.bLocked ? Shade : White);
+ 		const float TextX = bRight ? X + 100 : X + 420;
+ 		Str(L.Name, TextX, Y + 336, EFont::Title, 28, Wax2, bRight ? 0 : 2, 300);
++		if (L.bLocked)
++		{
++			Str(T(EText::FullGame), TextX, Y + 386, EFont::Text, 26, Wine, bRight ? 0 : 2, 300);
++			Angle = 0;
++			return;
++		}
+ 		const std::string Grade = T(EText::DifficultyShort, {std::to_string(L.Grade), T(GradeName(L.Grade))});
+ 		const float Wide = Str(Grade, TextX + (bRight ? 62.f : 0.f), Y + 386, EFont::Text, 26, Wine, bRight ? 0 : 2, 300);
+ 		Wedges(bRight ? TextX + 25 : TextX - Wide - 38, Y + 386, 50, L.Grade);
+@@ -605,7 +622,12 @@ namespace rcui
+ 			// la fila de etiquetas manda: su foco es el lugar que se ve en la postal
+ 			const float Pitch = std::min(182.f, (W - 2 * Side) / static_cast<float>(Count)), CenterY = Hh - 222;
+ 			const float First = W / 2 - Pitch * static_cast<float>(Count - 1) / 2;
+-			const auto Go = [this]() { H->PlayLevel(M.Levels[static_cast<size_t>(Place)].GameIndex); };
++			const auto Go = [this]()
++			{
++				const Level& Is = M.Levels[static_cast<size_t>(Place)];
++				if (!Is.bLocked) H->PlayLevel(Is.GameIndex);
++				else if (M.bStore) H->OpenStore();
++			};
+ 			for (int Index = 0; Index < Count; ++Index) Add(First + Pitch * static_cast<float>(Index) - Pitch / 2, CenterY - 98, Pitch, 196, 0, Go, nullptr, true, M.Levels[static_cast<size_t>(Index)].Name);
+ 			Place = std::min(Count - 1, std::max(0, Focused));
+ 			const Level& L = M.Levels[static_cast<size_t>(Place)];
+@@ -613,6 +635,7 @@ namespace rcui
+ 			int Got = 0, All = 0;
+ 			for (const Level& Each : M.Levels)
+ 			{
++				if (Each.bLocked) continue;
+ 				Got += Each.Bits;
+ 				All += Each.BitsTotal;
+ 			}
+@@ -632,7 +655,8 @@ namespace rcui
+ 
+ 			Box(X - 9, Y - 9, 1218, 574, 29, Cheese);
+ 			Box(X, Y, 1200, 556, 20, Cream);
+-			Image(std::string("Foto_") + Art(L.Id), X + 20, Y + 20, 690, 516);
++			Image(std::string("Foto_") + Art(L.Id), X + 20, Y + 20, 690, 516, 1, L.bLocked ? Shade : White);
++			if (L.bLocked) Lock(X + 365, Y + 278, 150);
+ 			const float TX = X + 744, TW = 420;
+ 			float TY = Y + 124;
+ 			const float Long = H->Measure(EFont::Title, 44, L.Name).X;
+@@ -654,10 +678,17 @@ namespace rcui
+ 				if (bTime) Digits(Value, At, TY + 46, 34, Wine);
+ 				else Str(Value, At, TY + 46, EFont::Bold, 34, Wine, 0, 110);
+ 			};
+-			if (L.Best >= 0) Mark(TX, T(EText::YourBest), Time(L.Best), true);
++			if (L.bLocked)
++			{
++				const std::string Where = T(EText::FullGame);
++				const float Wide = std::min(TW, H->Measure(EFont::Bold, 27, Where).X + 44);
++				Box(TX, TY + 2, Wide, 56, 28, Wax);
++				Str(Where, TX + 22, TY + 30, EFont::Bold, 27, Cream, 0, TW - 44);
++			}
++			else if (L.Best >= 0) Mark(TX, T(EText::YourBest), Time(L.Best), true);
+ 			else Str(T(EText::NoBest), TX, TY + 28, EFont::Text, 26, Brown, 0, 150);
+-			if (L.BitsTotal > 0) Mark(TX + 162, T(EText::Bits), std::to_string(L.Bits) + "/" + std::to_string(L.BitsTotal), false);
+-			if (L.Gold > 0) Mark(TX + 278, T(EText::Gold), Time(L.Gold), true);
++			if (L.BitsTotal > 0 && !L.bLocked) Mark(TX + 162, T(EText::Bits), std::to_string(L.Bits) + "/" + std::to_string(L.BitsTotal), false);
++			if (L.Gold > 0 && !L.bLocked) Mark(TX + 278, T(EText::Gold), Time(L.Gold), true);
+ 			if (const int Won = Medal(L, L.Best)) Image(MedalArt[Won], X + 596, Y + 440, 138, 138);
+ 			Angle = 9;
+ 			PivotX = X + 1151;
+@@ -671,13 +702,15 @@ namespace rcui
+ 				const Level& Each = M.Levels[static_cast<size_t>(Index)];
+ 				const float CX = First + Pitch * static_cast<float>(Index), Size = Index == Place ? std::min(186.f, Pitch + 10) : std::min(146.f, Pitch - 24);
+ 				if (Index == Place) Box(CX - Size / 2 - 9, CenterY - Size / 2 - 9, Size + 18, Size + 18, Size, Cheese);
+-				Image(M.Folder + "Etiqueta_" + Art(Each.Id), CX - Size / 2, CenterY - Size / 2, Size, Size);
++				Image(M.Folder + "Etiqueta_" + Art(Each.Id), CX - Size / 2, CenterY - Size / 2, Size, Size, 1, Each.bLocked ? Shade : White);
++				if (Each.bLocked) Lock(CX, CenterY, Size * 0.36f);
+ 				if (const int Won = Medal(Each, Each.Best)) Image(MedalArt[Won], CX + Size / 2 - 48, CenterY + Size / 2 - 54, 54, 54);
+ 			}
+ 		}
+ 		std::vector<Hint> Hints;
+ 		if (Count > 1) Hints.push_back({"LR", "DPAD", T(EText::ChangePlace), nullptr});
+-		Hints.push_back({T(EText::KeyEnter), "A", T(EText::Play), [this]() { Fire(Focused); }});
++		const bool bLocked = Count > 0 && M.Levels[static_cast<size_t>(Place)].bLocked;
++		if (!bLocked || M.bStore) Hints.push_back({T(EText::KeyEnter), "A", T(bLocked ? EText::Wishlist : EText::Play), [this]() { Fire(Focused); }});
+ 		Hints.push_back({T(EText::KeyTab), "Y", T(M.bEasy ? EText::BalanceEasy : EText::BalanceReal), [this]() { H->SetEasy(!M.bEasy); }});
+ 		Hints.push_back({T(EText::KeyEsc), "B", T(EText::Back), [this]() { GoBack(); }});
+ 		Footer(Hints);
+@@ -755,7 +788,7 @@ namespace rcui
+ 		// en la carrera, las personas delante: solo ellas tienen vista
+ 		std::stable_partition(Line.begin(), Line.end(), [](const Seat& S) { return S.State != Seat::EState::Free; });
+ 		if (Game > 0 && Game <= static_cast<int>(Where.size())) H->StartRace(Line, M.Levels[static_cast<size_t>(Where[static_cast<size_t>(Game) - 1])].GameIndex);
+-		else H->StartFriends(Room.Line());
++		else if (M.bPlaza) H->StartFriends(Room.Line());
+ 	}
+ 
+ 	// Las dos formas de jugar juntos, arriba a la derecha de la sala
+@@ -770,13 +803,15 @@ namespace rcui
+ 			const float X = Right - 948 + 484 * static_cast<float>(Card), Y = 42;
+ 			const bool bOn = (Game > 0) == (Card > 0);
+ 			const std::string Label = T(Card ? EText::RaceName : EText::PlazaName);
+-			Add(X, Y, 464, 116, -1, [this, Card]() { if ((Game > 0) != (Card > 0)) { Game = Card; H->Sound(); } }, nullptr, false, Label);
++			const bool bShut = !Card && !M.bPlaza;
++			if (!bShut) Add(X, Y, 464, 116, -1, [this, Card]() { if ((Game > 0) != (Card > 0)) { Game = Card; H->Sound(); } }, nullptr, false, Label);
+ 			if (bOn) Box(X - 6, Y - 6, 476, 128, 28, Cheese);
+ 			Box(X, Y, 464, 116, 22, bOn ? Cream : Wine, bOn ? 1 : 0.85f);
+-			Image(M.Folder + "Etiqueta_" + (Card ? Art(Race.Id) : "madrid"), X + 14, Y + 8, 100, 100, bOn ? 1 : 0.6f);
++			Image(M.Folder + "Etiqueta_" + (Card ? Art(Race.Id) : "madrid"), X + 14, Y + 8, 100, 100, bOn ? 1 : 0.6f, bShut ? Shade : White);
++			if (bShut) Lock(X + 64, Y + 58, 44);
+ 			Str(Label, X + 130, Y + 38, EFont::Title, 32, bOn ? Wax2 : Cream, 0, 316);
+ 			const bool bTurn = Card && bOn && Count > 1;
+-			Str(Card ? Race.Name : T(EText::PlazaHint), X + (bTurn ? 168.f : 130.f), Y + 82, EFont::Bold, 26, bOn ? Wine : Cream, 0, bTurn ? 240.f : 316.f);
++			Str(Card ? Race.Name : T(bShut ? EText::FullGame : EText::PlazaHint), X + (bTurn ? 168.f : 130.f), Y + 82, EFont::Bold, 26, bOn ? Wine : Cream, 0, bTurn ? 240.f : 316.f);
+ 			if (!bTurn) continue;
+ 			Str("<", X + 142, Y + 82, EFont::Bold, 34, Wine, 1);
+ 			Str(">", X + 436, Y + 82, EFont::Bold, 34, Wine, 1);
+@@ -790,7 +825,7 @@ namespace rcui
+ 		Box(0, 0, W, Hh, 0, Wine, 0.8f);
+ 		const float Left = W / 2 - 848;
+ 		const int Tracks = static_cast<int>(Races().size());
+-		Game = std::min(Game, Tracks);
++		Game = std::min(M.bPlaza ? Game : std::max(1, Game), Tracks);
+ 		const bool bRace = Game > 0, bBots = bRace ? M.bRaceBots : M.bBots;
+ 		Room.bBots = bBots;
+ 		Str(T(EText::Friends), Left, 108, EFont::Title, 76, Cream, 0, Tracks > 0 ? 720.f : 1696.f);
+@@ -831,7 +866,7 @@ namespace rcui
+ 		}
+ 		else if (Room.Humans() < 2 && !bBots) Str(T(EText::NeedTwo), W / 2, 902, EFont::Bold, 32, Cream, 1, 1696);
+ 		std::vector<Hint> Hints = {{T(EText::KeySpace), "A", T(bGo ? EText::Start : EText::Ready), nullptr}, {"LR", "DPAD", T(EText::ChangeMouse), nullptr}};
+-		if (Tracks > 0) Hints.push_back({"UD", "DPAD", T(EText::ChangeGame), [this, Tracks]() { Game = (Game + 1) % (Tracks + 1); }});
++		if (Tracks > (M.bPlaza ? 0 : 1)) Hints.push_back({"UD", "DPAD", T(EText::ChangeGame), [this, Tracks]() { Game = Game < Tracks ? Game + 1 : M.bPlaza ? 0 : 1; }});
+ 		Hints.push_back({T(EText::KeyEsc), "B", T(EText::Back), [this]() { Open(EScreen::Menu); }});
+ 		Footer(Hints);
+ 	}
+@@ -982,6 +1017,7 @@ namespace rcui
+ 
+ 	void UI::DrawTip()
+ 	{
++		if (M.bDone) return; // tras la meta no hay nada que enseñar
+ 		const auto Show = [this](const std::string& Key, const std::string& Pad, const std::string& Text)
+ 		{
+ 			const std::string& S = M.bPad ? Pad : Key;
+@@ -1096,12 +1132,17 @@ namespace rcui
+ 		Str(M.Falls == 0 ? T(EText::Falls0) : M.Falls == 1 ? T(EText::Falls1) : T(EText::FallsN, {std::to_string(M.Falls)}), FX, At + 32, EFont::Bold, 32, Wine);
+ 		At += 88;
+ 		const int Next = M.LevelIndex + 1;
+-		if (Next < static_cast<int>(M.Levels.size()))
++		if (Next < static_cast<int>(M.Levels.size()) && !M.Levels[static_cast<size_t>(Next)].bLocked)
+ 		{
+ 			Button(TX, At, 390, 84, T(EText::NextPlace), true, 0, [this, Next]() { H->PlayLevel(M.Levels[static_cast<size_t>(Next)].GameIndex); });
+ 			Button(TX + 404, At, 216, 84, T(EText::Again), false, 0, [this]() { H->StartOver(); });
+ 			Button(TX + 634, At, 216, 84, T(EText::Places), false, 0, [this]() { Return = EScreen::Places; H->ToMenu(); });
+ 		}
++		else if (M.bDemo)
++		{
++			Button(TX, At, 390, 84, T(EText::Resume), true, 0, [this]() { Leave(EScreen::Menu); });
++			Button(TX + 404, At, 446, 84, T(EText::Again), false, 0, [this]() { H->StartOver(); });
++		}
+ 		else
+ 		{
+ 			Button(TX, At, 390, 84, T(EText::Again), true, 0, [this]() { H->StartOver(); });
+@@ -1115,6 +1156,76 @@ namespace rcui
+ 		if (Won) Image(MedalArt[Won], X + 24, PivotY - 98, 196, 196);
+ 	}
+ 
++	// ---------- demo ----------
++	// Candado dibujado, sobre un círculo para que se lea encima de cualquier imagen
++	void UI::Lock(float CX, float CY, float Size)
++	{
++		Box(CX - Size / 2, CY - Size / 2, Size, Size, Size / 2, Wine, 0.92f);
++		const float Wide = Size * 0.42f, Tall = Size * 0.31f, Top = CY - Size * 0.04f, R = Wide * 0.31f, Thick = std::max(2.5f, Size * 0.065f);
++		Arc(CX, Top - R * 0.6f, R, 180, 360, Thick, Cheese, 1, false);
++		for (const float Dir : {-1.f, 1.f}) Box(CX + Dir * R - Thick / 2, Top - R * 0.6f, Thick, R * 0.6f + 3, 0, Cheese);
++		Box(CX - Wide / 2, Top, Wide, Tall, Size * 0.05f, Cheese);
++		Box(CX - Size * 0.035f, Top + Tall * 0.28f, Size * 0.07f, Tall * 0.44f, Size * 0.035f, Wine);
++	}
++
++	void UI::Leave(EScreen To)
++	{
++		const bool bRace = M.Race.bActive;
++		bool bLast = false; // detrás de este lugar ya no queda ninguno abierto
++		if (const size_t Next = static_cast<size_t>(M.LevelIndex) + 1; !Together()) bLast = Next >= M.Levels.size() || M.Levels[Next].bLocked;
++		if (M.bDemo && !bThanks && (bLast || (bRace && !bThanked)))
++		{
++			bThanks = bThanked = true;
++			LastPage = -1;
++			return;
++		}
++		Return = To;
++		H->ToMenu();
++	}
++
++	void UI::DrawThanks()
++	{
++		Box(0, 0, W, Hh, 0, Wine, 0.6f);
++		const float X = W / 2 - 720, Y = 150, Wide = 1440, TX = X + 80, TW = Wide - 160;
++		std::vector<std::string> Closed; // lo que queda por conocer
++		for (const Level& Each : M.Levels)
++		{
++			if (Each.bLocked) Closed.push_back(Art(Each.Id));
++		}
++		if (!M.bPlaza) Closed.push_back("madrid");
++		Paper(X, Y, Wide, 740);
++		Str(T(EText::ThanksTitle), W / 2, Y + 102, EFont::Title, 68, Wax, 1, TW);
++		Str(T(EText::ThanksText), W / 2, Y + 196, EFont::Text, 32, Wine, 1, TW);
++		if (!Closed.empty())
++		{
++			const float Count = static_cast<float>(Closed.size()), Pitch = std::min(190.f, TW / Count), Size = std::min(172.f, Pitch + 12), First = W / 2 - Pitch * (Count - 1) / 2;
++			for (size_t Index = 0; Index < Closed.size(); ++Index)
++			{
++				const float CX = First + Pitch * static_cast<float>(Index), CY = Y + 342 + (Index % 2 ? 22.f : -22.f);
++				Angle = Index % 2 ? 7.f : -7.f;
++				PivotX = CX;
++				PivotY = CY;
++				Image(M.Folder + "Etiqueta_" + Closed[Index], CX - Size / 2, CY - Size / 2, Size, Size);
++			}
++			Angle = 0;
++		}
++		Str(T(EText::ThanksWish), W / 2, Y + 510, EFont::Bold, 34, Wax2, 1, TW);
++		const float BY = Y + 592;
++		const auto Places = [this]() { Leave(EScreen::Places); };
++		const auto Menu = [this]() { Leave(EScreen::Menu); };
++		if (M.bStore)
++		{
++			Button(TX + 60, BY, 500, 88, T(EText::Wishlist), true, 0, [this]() { H->OpenStore(); });
++			Button(TX + 580, BY, 260, 88, T(EText::Places), false, 0, Places);
++			Button(TX + 860, BY, 360, 88, T(EText::MainMenu), false, 0, Menu);
++		}
++		else
++		{
++			Button(TX + 260, BY, 370, 88, T(EText::Places), true, 0, Places);
++			Button(TX + 650, BY, 370, 88, T(EText::MainMenu), false, 0, Menu);
++		}
++	}
++
+ 	// ---------- duelo ----------
+ 	void UI::DrawDuel()
+ 	{
+@@ -1181,7 +1292,7 @@ namespace rcui
+ 		const float BY = Y + Tall - 136;
+ 		Button(X + 60, BY, 340, 84, T(EText::Rematch), true, 0, [this]() { H->Rematch(); });
+ 		Button(X + 414, BY, 306, 84, T(EText::ChangeMice), false, 0, [this]() { Return = EScreen::Friends; H->ToMenu(); });
+-		Button(X + 734, BY, 206, 84, T(EText::MainMenu), false, 0, [this]() { H->ToMenu(); });
++		Button(X + 734, BY, 206, 84, T(EText::MainMenu), false, 0, [this]() { Leave(EScreen::Menu); });
+ 	}
+ 
+ 	void UI::DrawDuelEnd()
+@@ -1409,7 +1520,7 @@ namespace rcui
+ 	int UI::Page() const
+ 	{
+ 		if (M.Mode == EMode::Play) return 100;
+-		if (M.Mode == EMode::End) return 101;
++		if (M.Mode == EMode::End) return bThanks ? 103 : 101;
+ 		if (Now == EScreen::Settings) return 10 + Tab;
+ 		return M.Mode == EMode::Pause ? 102 : static_cast<int>(Now);
+ 	}
+@@ -1450,7 +1561,8 @@ namespace rcui
+ 		}
+ 		// en el final no se apaga: caer al vacío después de la meta dejaba el fondo liso
+ 		if (M.Fade > 0 && M.Mode != EMode::End) Box(0, 0, W, Hh, 0, Wine, Clamp01(M.Fade));
+-		if (M.Mode == EMode::End) M.Race.bActive ? DrawRaceEnd() : M.Duel.bActive ? DrawDuelEnd() : DrawEnd();
++		if (M.Mode == EMode::End && bThanks) DrawThanks();
++		else if (M.Mode == EMode::End) M.Race.bActive ? DrawRaceEnd() : M.Duel.bActive ? DrawDuelEnd() : DrawEnd();
+ 		else if (M.Mode != EMode::Play && Now == EScreen::Settings) DrawSettings();
+ 		else if (M.Mode == EMode::Pause) DrawPause();
+ 		else if (M.Mode == EMode::Menu)
+@@ -1478,6 +1590,7 @@ namespace rcui
+ 	{
+ 		M.Mode = Mode;
+ 		Now = EScreen::Menu;
++		bThanks = false;
+ 		if (Mode == EMode::Menu)
+ 		{
+ 			Place = M.LevelIndex;
+@@ -1493,7 +1606,7 @@ namespace rcui
+ 		if (To == EScreen::Friends)
+ 		{
+ 			if (Return == EScreen::Friends && Room.Humans() > 0) Room.Unready();
+-			else Room.Reset(static_cast<int>(M.Mice.size()), Game > 0 ? M.bRaceBots : M.bBots);
++			else Room.Reset(static_cast<int>(M.Mice.size()), Game > 0 || !M.bPlaza ? M.bRaceBots : M.bBots);
+ 		}
+ 		if (To == EScreen::Settings)
+ 		{
+@@ -1511,8 +1624,7 @@ namespace rcui
+ 		if (M.Mode == EMode::Pause && Now == EScreen::Menu) H->Resume();
+ 		else if (M.Mode == EMode::End)
+ 		{
+-			Return = Together() ? EScreen::Menu : EScreen::Places;
+-			H->ToMenu();
++			Leave(Together() ? EScreen::Menu : EScreen::Places);
+ 		}
+ 		else
+ 		{
+@@ -1642,10 +1754,10 @@ namespace rcui
+ 		if (Device == KeysA && Key == EKey::Back && Room.Find(KeysA) < 0 && Room.Find(KeysB) >= 0) Device = KeysB;
+ 		if (Key == EKey::Up || Key == EKey::Down) // qué se juega lo cambia cualquiera
+ 		{
+-			const int Games = static_cast<int>(Races().size()) + 1;
++			const int First = M.bPlaza ? 0 : 1, Games = static_cast<int>(Races().size()) + 1 - First; // sin Plaza, solo entre carreras
+ 			if (Games > 1)
+ 			{
+-				Game = (Game + (Key == EKey::Up ? Games - 1 : 1)) % Games;
++				Game = First + (std::max(First, Game) - First + (Key == EKey::Up ? Games - 1 : 1)) % Games;
+ 				H->Sound();
+ 			}
+ 			return true;
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.h b/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
+index c02bbcb..ac1a46d 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
+@@ -52,6 +52,7 @@ namespace rcui
+ 		double Gold = 0, Silver = 0, Bronze = 0; // 0 = sin medallas
+ 		int Bits = 0, BitsTotal = 0;            // el mejor resultado guardado
+ 		bool bRace = false;                     // se puede correr entre amigos
++		bool bLocked = false;                   // demo: solo en el juego completo
+ 	};
+ 	struct Wheel { std::string Name, Hint; double Speed = 0, Jump = 0, Balance = 0; };
+ 
+@@ -114,6 +115,7 @@ namespace rcui
+ 		double Time = 0, Progress = 0, PreviousBest = -1;
+ 		std::vector<double> Checks;             // lugar de cada control en la barra, 0 a 1
+ 		int Falls = 0, Bits = 0, BitsTotal = 0;
++		bool bDone = false;                     // ya cruzó la meta: falta la pantalla del final
+ 		bool bRecord = false, bRolling = false, bTurning = false, bJumped = false;
+ 		double Lean = 0;                        // Phi / LeanLimit(): positivo cae a la derecha
+ 		bool bMeter = false;                    // el ratón está sobre la rueda y se puede proyectar
+@@ -139,6 +141,9 @@ namespace rcui
+ 		// con amigos
+ 		bool bFriends = false, bBots = false;   // existe el modo; hay máquina para los puestos vacíos
+ 		int FriendsTarget = 5;
++		// demo
++		bool bDemo = false, bPlaza = true;      // es la demo; se puede jugar en la Plaza Mayor
++		bool bStore = false;                    // hay página de Steam que abrir; sin ella no sale el botón
+ 		DuelView Duel;
+ 		bool bRaceBots = false;                 // la máquina sabe correr; sin ella hacen falta dos personas
+ 		RaceView Race;
+@@ -201,6 +206,7 @@ namespace rcui
+ 		virtual void StartFriends(const std::vector<Seat>& Line) {}
+ 		virtual void StartRace(const std::vector<Seat>& Line, int GameIndex) {}
+ 		virtual void Rematch() {}               // otra vez lo mismo, partida o carrera
++		virtual void OpenStore() {}
+ 		virtual void TurnCamera(double Pixels) {}
+ 	};
+ 
+@@ -300,6 +306,9 @@ namespace rcui
+ 		std::vector<int> Races() const;         // posiciones en Levels donde se puede correr
+ 		void DrawPause();
+ 		void DrawEnd();
++		void DrawThanks();                      // demo: la despedida, después de París
++		void Leave(EScreen To);                 // sale del final; en la demo, pasando por la despedida
++		void Lock(float CX, float CY, float Size);
+ 
+ 		int Page() const;
+ 		void Fire(int Index);
+@@ -322,6 +331,7 @@ namespace rcui
+ 		bool bPointerPress = false, bDragging = false;
+ 		float DragX = 0, PX = -1, PY = -1;
+ 		float Angle = 0, PivotX = 0, PivotY = 0;
++		bool bThanks = false, bThanked = false; // la despedida está a la vista; ya se vio en esta sesión
+ 		int Game = 0;                           // «Con amigos»: 0 la Plaza; desde 1, la carrera en Races()[Game - 1]
+ 		double RaceMeter[4] = {};
+ 		double MeterShow = 0, RollTime = 0;
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl b/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
+index a072e14..35f9a34 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
+@@ -174,6 +174,12 @@ RCT(Keyboard2, "Flechas (con amigos)")
+ RCT(KeyRoll2, "Arriba y abajo")
+ RCT(KeyTurn2, "Izquierda y derecha")
+ RCT(KeyLean2, "N y M")
++RCT(DemoTag, "DEMO")
++RCT(FullGame, "En el juego completo")
++RCT(Wishlist, "Añadir a deseados")
++RCT(ThanksTitle, "¡Gracias por jugar!")
++RCT(ThanksText, "Aquí termina la demo. En el juego completo, el viaje de Miga sigue por estos lugares.")
++RCT(ThanksWish, "¿Te gustó? Añade Cheesy Does It a tu lista de deseados en Steam.")
+ RCT(CuevaName, "La cueva")
+ RCT(CuevaText, "La casa de Miga. Aprende a rodar, girar y saltar.")
+ RCT(ParisName, "París")
+diff --git a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
+index 334f471..e64a919 100644
+--- a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
++++ b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
+@@ -10,6 +10,7 @@
+ #include "InputCoreTypes.h"
+ #include "Kismet/KismetSystemLibrary.h"
+ #include "RCGame/RCAssets.h"
++#include "RCGame/RCDemo.h"
+ #include "RCGame/RCGameMode.h"
+ #include "RCGame/RCSaveGame.h"
+ #include "RCUI/RCLang.h"
+@@ -292,6 +293,7 @@ void SRCRoot::FillModel()
+ 		if (Index == Save.LevelIndex) Level.BitsTotal = Game->BitsTotal();
+ 		RCMedals(Level);
+ 		Level.bRace = RCNames::LevelShown(Index) && Game->CanRace(Index);
++		Level.bLocked = !Game->CanPlay(Index);
+ 		int32 At = 0;
+ 		while (At < Orders.Num() && Orders[At] <= Order) ++At;
+ 		Orders.Insert(Order, At);
+@@ -340,6 +342,9 @@ void SRCRoot::FillModel()
+ 	Model.Decimal = RCLang::Find("Decimal", ",");
+ 	Model.Folder = RCLang::Code() == TEXT("es") ? std::string() : std::string(TCHAR_TO_UTF8(*RCLang::Code())) + "/";
+ 
++	Model.bDemo = RCDemo::IsOn();
++	Model.bStore = RCDemo::StoreApp() > 0;
++	Model.bPlaza = RCDemo::HasPlaza();
+ 	Model.bFriends = Game->HasFriends();
+ 	Model.bBots = Game->HasBots();
+ 	Model.bRaceBots = Game->HasRaceBots();
+@@ -361,6 +366,7 @@ void SRCRoot::FillRun()
+ 	const rc::Sim* Sim = Game->GetSim();
+ 	if (!Sim || !Sim->W) return;
+ 	Model.Time = Sim->Time;
++	Model.bDone = Sim->bDone;
+ 	Model.Falls = Sim->Falls;
+ 	Model.Bits = Game->BitsTaken();
+ 	Model.BitsTotal = Game->BitsTotal();
+@@ -418,6 +424,7 @@ void SRCRoot::ChangeVolume(int Which, int Step) { if (Game.IsValid()) Game->Chan
+ void SRCRoot::StartRace(const std::vector<rcui::Seat>& Line, int GameIndex) { if (Game.IsValid()) Game->StartRace(Line, GameIndex); }
+ void SRCRoot::StartFriends(const std::vector<rcui::Seat>& Line) { if (Game.IsValid()) Game->StartFriends(Line); }
+ void SRCRoot::Rematch() { if (Game.IsValid()) Game->Rematch(); }
++void SRCRoot::OpenStore() { RCDemo::OpenStore(); }
+ void SRCRoot::TurnCamera(double Pixels) { if (Game.IsValid()) Game->TurnMenuCamera(Pixels * 0.006); }
+ 
+ void SRCRoot::PlayLevel(int GameIndex)
+diff --git a/Source/CheesyDoesIt/RCUI/SRCRoot.h b/Source/CheesyDoesIt/RCUI/SRCRoot.h
+index cdb9aaa..ba99ed9 100644
+--- a/Source/CheesyDoesIt/RCUI/SRCRoot.h
++++ b/Source/CheesyDoesIt/RCUI/SRCRoot.h
+@@ -66,6 +66,7 @@ private:
+ 	virtual void StartFriends(const std::vector<rcui::Seat>& Line) override;
+ 	virtual void StartRace(const std::vector<rcui::Seat>& Line, int GameIndex) override;
+ 	virtual void Rematch() override;
++	virtual void OpenStore() override;
+ 	virtual void TurnCamera(double Pixels) override;
+ 
+ 	struct FGraphics { int32 Resolution = 0, Window = 0, Quality = 3; bool bVSync = true; };
+diff --git a/Tests/empaquetar.ps1 b/Tests/empaquetar.ps1
+index a668c16..27978a0 100644
+--- a/Tests/empaquetar.ps1
++++ b/Tests/empaquetar.ps1
+@@ -1,7 +1,9 @@
+ ﻿# Paquete Shipping en F:\CheesyDoesIt\PaqueteFinal (unos minutos). Registro en Saved\Logs\paquete.log
+ # -Pruebas: mismo Shipping pero con el piloto de guiones, en Saved\PaquetePruebas. No es para entregar.
+-param([switch]$Pruebas)
+-$j=Split-Path $PSScriptRoot; $d=if($Pruebas){"$j\Saved\PaquetePruebas"}else{'F:\CheesyDoesIt\PaqueteFinal'}; [string[]]$mas=if($Pruebas){@('-ubtargs=-ProjectDefine:RC_PAQUETE_PRUEBAS=1')}else{@()}; & "$PSScriptRoot\un_unreal.ps1"; if($LASTEXITCODE){exit 1}
++# -Demo: la demo de Steam (la cueva y París), en F:\CheesyDoesIt\PaqueteDemo. Se puede unir a -Pruebas.
++param([switch]$Pruebas,[switch]$Demo)
++$j=Split-Path $PSScriptRoot; $d=if($Pruebas){"$j\Saved\PaquetePruebas"}elseif($Demo){'F:\CheesyDoesIt\PaqueteDemo'}else{'F:\CheesyDoesIt\PaqueteFinal'}; if($Demo -and $Pruebas){$d+='Demo'}
++$def=@(); if($Pruebas){$def+='-ProjectDefine:RC_PAQUETE_PRUEBAS=1'}; if($Demo){$def+='-ProjectDefine:RC_DEMO=1'}; [string[]]$mas=if($def){@("-ubtargs=$($def -join ' ')")}else{@()}; & "$PSScriptRoot\un_unreal.ps1"; if($LASTEXITCODE){exit 1}
+ $env:TEMP='F:\DevTools\tmp'; $env:TMP=$env:TEMP; Set-Item 'env:UE-LocalDataCachePath' 'F:\DevTools\UE_DDC'; Set-Item 'env:UE-ZenDataPath' 'F:\DevTools\UE_Zen'
+ $w=[Diagnostics.Stopwatch]::StartNew()
+ & F:\UE_5.9\Engine\Build\BatchFiles\RunUAT.bat BuildCookRun "-project=$j\CheesyDoesIt.uproject" -noP4 -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak -archive "-archivedirectory=$d" @mas -nodebuginfo -utf8output -unattended > "$j\Saved\Logs\paquete.log"
+diff --git a/Tests/probar_paquete.ps1 b/Tests/probar_paquete.ps1
+index a1b76de..c56c675 100644
+--- a/Tests/probar_paquete.ps1
++++ b/Tests/probar_paquete.ps1
+@@ -14,7 +14,7 @@ public static class W {
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e); [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint c, uint t); }
+ "@
+ [W]::SetProcessDPIAware()|Out-Null; $o="$(Split-Path $PSScriptRoot)\Saved\Pruebas\$Salida"; New-Item -ItemType Directory -Force $o|Out-Null
+-$sav="$env:LOCALAPPDATA\CheesyDoesIt\Saved\SaveGames\CheesyDoesIt.sav"; $habia=Test-Path $sav; if($habia){Copy-Item $sav "$o\partida_antes.sav" -Force}
++$sav="$env:LOCALAPPDATA\CheesyDoesIt\Saved\SaveGames\CheesyDoesIt$(if($Exe -like '*Demo*'){'Demo'}).sav"; $habia=Test-Path $sav; if($habia){Copy-Item $sav "$o\partida_antes.sav" -Force}
+ $antes=@(Get-Process CheesyDoesIt* -ErrorAction SilentlyContinue).Id; $l=Start-Process $Exe -PassThru -ArgumentList '-windowed','-ResX=1280','-ResY=720'; $g=$null
+ function Save-Window($n){ $r=New-Object W+R; $p=New-Object W+P; [W]::GetClientRect($h,[ref]$r)|Out-Null; [W]::ClientToScreen($h,[ref]$p)|Out-Null; $im=New-Object Drawing.Bitmap $r.Rr,$r.B; $x=[Drawing.Graphics]::FromImage($im); $x.CopyFromScreen($p.X,$p.Y,0,0,$im.Size); $im.Save("$o\$n.png"); $x.Dispose(); $im.Dispose(); "$n $($r.Rr)x$($r.B) memoria $([int]((Get-Process -Id $g.Id).WorkingSet64/1MB)) MB" }
+ try{

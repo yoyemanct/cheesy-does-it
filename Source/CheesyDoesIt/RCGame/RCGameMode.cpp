@@ -840,6 +840,16 @@ static void TellTest(const FString& Dir, const FString& Text)
 	FFileHelper::SaveStringToFile(Text + LINE_TERMINATOR, *(Dir / TEXT("resumen.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
 }
 
+// Cuadros de más de 30 ms: dónde y qué hacía el motor
+static void TellHitch(const FString& Dir, const FString& Where, double RealDt)
+{
+	static int32 Swept = 0;
+	static const FDelegateHandle Watch = FCoreUObjectDelegates::GetPostGarbageCollect().AddLambda([] { ++Swept; });
+	static int32 Seen = 0;
+	if (RealDt > 0.03) TellTest(Dir, FString::Printf(TEXT("tiron %s %.0f ms, desde el arranque=%.1f s, limpieza=%d, cargando=%d"), *Where, RealDt * 1000, FPlatformTime::Seconds() - GStartTime, Swept - Seen, GetNumAsyncPackages()));
+	Seen = Swept;
+}
+
 void ARCGameMode::CaptureShot(const FString& Name)
 {
 	double Total = 0, Worst = 0;
@@ -1054,6 +1064,7 @@ void ARCGameMode::DuelTest(double RealDt)
 	if (!Duel) { StartDuel(DuelPlayers); return; }
 	DuelTime += RealDt;
 	if (DuelTime > 1) CaptureFrames.Add(RealDt);
+	if (DuelTime > 1) TellHitch(CaptureDir, FString::Printf(TEXT("partida t=%.2f reloj=%.2f ronda=%d final=%d"), DuelTime, Duel->Rules()->T, Duel->Rules()->Round, Mode == ERCMode::End ? 1 : 0), RealDt);
 	if (DuelShots.Num() > 0 && Duel->Rules()->T >= DuelShots[0])
 	{
 		static const bool bNoUi = FParse::Param(FCommandLine::Get(), TEXT("RCNoUi"));
@@ -1306,6 +1317,7 @@ void ARCGameMode::ScriptFrame(double RealDt)
 	if (!Script->Finished(*Sim))
 	{
 		if (Script->Clock > 1) CaptureFrames.Add(RealDt);
+		if (Script->Clock > 1) TellHitch(ScriptOut, FString::Printf(TEXT("%s t=%.2f z=%.1f"), *Name, Script->Clock, Sim->Z), RealDt);
 		if (!Script->Photos.empty() && Script->Clock >= Script->Photos.front().At)
 		{
 			static const bool bNoUi = FParse::Param(FCommandLine::Get(), TEXT("RCNoUi")); // capturas limpias para la tienda

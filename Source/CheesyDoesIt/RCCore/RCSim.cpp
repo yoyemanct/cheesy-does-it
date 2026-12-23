@@ -78,6 +78,34 @@ namespace rc
 		bNeedRelease = true;
 	}
 
+	/* Piezas que siguen el vals. El reloj es el de la simulación (Sim::T), no el del audio. */
+	static double Smooth(double U) { return U <= 0 ? 0.0 : U >= 1 ? 1.0 : U * U * (3 - 2 * U); }
+	static double Phase(double Time, double Beat, double Ph, double Cycle)
+	{
+		return std::fmod(std::fmod(Time / Beat + Ph, Cycle) + Cycle, Cycle);
+	}
+
+	double Sunk(const Mover& M, double Time)
+	{
+		const double B = Phase(Time, M.Beat, M.Ph, M.Cycle);
+		return Smooth(B / M.Ramp) - Smooth((B - M.Down) / M.Ramp);
+	}
+
+	bool Warned(const Mover& M, double Time, double Lead)
+	{
+		const double B = Phase(Time, M.Beat, M.Ph, M.Cycle);
+		return B > M.Cycle - Lead || B < M.Down;
+	}
+
+	double Opened(const Mover& M, double Time)
+	{
+		const double B = Phase(Time, M.Beat, M.Ph, 2 * M.Open + M.Hold + M.Shut);
+		if (B < M.Open) return Smooth(B / M.Open);
+		if (B < M.Open + M.Hold) return 1;
+		if (B < 2 * M.Open + M.Hold) return 1 - Smooth((B - M.Open - M.Hold) / M.Open);
+		return 0;
+	}
+
 	void Sim::MoveWorld(double Dt)
 	{
 		for (size_t I = 0; I < W->Movers.size(); ++I)
@@ -97,7 +125,7 @@ namespace rc
 				}
 				continue;
 			}
-			const double Off = M.Amp * (1 - std::cos(T * M.W));
+			const double Off = M.Kind == EMover::Sink ? -M.Amp * Sunk(M, T) : M.Kind == EMover::Bellows ? -M.Amp * Opened(M, T) : M.Amp * (1 - std::cos(T * M.W));
 			const double A = M.Axis == 0 ? Off : 0, B = M.Axis == 1 ? Off : 0, D = M.Axis == 2 ? Off : 0;
 			const double DX = A - M.OX, DY = B - M.OY, DZ = D - M.OZ;
 			M.OX = A; M.OY = B; M.OZ = D;
@@ -586,8 +614,12 @@ namespace rc
 	void Sim::Walls()
 	{
 		const double FX = std::sin(Yaw), FZ = -std::cos(Yaw), Foot = Y;
+		// los discos que se hunden empujan primero: así lo fijo tiene la última palabra y no meten al ratón en un tejado
+		const auto Sinks = [this](const Collider& C) { return C.Mover >= 0 && W->Movers[static_cast<size_t>(C.Mover)].Kind == EMover::Sink; };
+		for (int Pass = 0; Pass < 2; ++Pass)
 		for (const Collider& C : W->Cols)
 		{
+			if (Sinks(C) != (Pass == 0)) continue;
 			for (int I = -1; I < 2; ++I)
 			{
 				const double R = 0.2, PX = X + FX * 0.35 * I, PZ = Z + FZ * 0.35 * I;

@@ -32,6 +32,8 @@ public:
 	static double ScreenAspect();
 	FVector DrawnAt() const; // dónde está dibujada la rueda
 
+	FVector EyeLocation() const;
+
 	rc::PlayerRig Rig;
 	rc::FollowCamera Follow;
 

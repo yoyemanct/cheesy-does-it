@@ -198,6 +198,8 @@ void ARCPawn::UpdateRig(rc::Sim& Sim, double Dt, double Time)
 	}
 }
 
+FVector ARCPawn::EyeLocation() const { return Camera->GetComponentLocation(); }
+
 void ARCPawn::UpdateCamera(const rc::Sim& Sim, bool bMenu, double Dt, double Time, double ConfettiTime, double MenuPanel)
 {
 	if (bMenu) Follow.UpdateMenu(Sim, Time);

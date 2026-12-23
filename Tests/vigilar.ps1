@@ -5,4 +5,4 @@ Get-Content "$o\madrid.txt" | Where-Object {$_ -match '^(floor|box|cyl)'} | ForE
 $vc=(Get-Item 'F:\DevTools\BuildTools\VC\Tools\MSVC\14.50*'|Select-Object -Last 1).FullName
 & "$vc\bin\Hostx64\x64\cl.exe" /nologo /utf-8 /std:c++20 /O2 /fp:precise /EHsc /W3 "/I$src" "/I$PSScriptRoot" "/Fo$o\" "/Fe$o\vigilar.exe" "$PSScriptRoot\vigilar.cpp" "$src\RCCore\RCSim.cpp" "$src\RCCore\RCScript.cpp" "$src\RCCore\RCWatch.cpp" "$src\RCCore\RCDuel.cpp" "$src\RCCore\RCDuelBot.cpp" | Where-Object {$_ -match 'error|warning'}
 if($LASTEXITCODE){exit 1}
-& "$o\vigilar.exe" $o "$PSScriptRoot\guiones_vistas\paris_compartido.txt" "$PSScriptRoot\guiones_vistas\paris_atajo_compartido.txt" (Get-ChildItem "$PSScriptRoot\guiones\*.txt").FullName
+& "$o\vigilar.exe" $o $PSScriptRoot (Get-ChildItem "$PSScriptRoot\guiones\*.txt").FullName

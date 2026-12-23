@@ -12,6 +12,7 @@
 class ARCBurst;
 class ARCDuelActor;
 class ARCEnvironment;
+class ARCVals;
 class ARCLevelActor;
 class ARCMenuScene;
 class ARCPawn;
@@ -24,7 +25,7 @@ enum class ERCMode : uint8 { Menu, Play, Pause, End };
 // Identificadores internos (archivos y mallas) y textos visibles, por índice
 namespace RCNames
 {
-	constexpr int32 LevelCount = 3, WheelCount = 4, MouseCount = 4;
+	constexpr int32 LevelCount = 6, WheelCount = 4, MouseCount = 4;
 	const TCHAR* LevelId(int32 Index);
 	const TCHAR* WheelId(int32 Index);
 	const TCHAR* MouseId(int32 Index);
@@ -127,6 +128,7 @@ private:
 
 	UPROPERTY() TObjectPtr<ARCLevelActor> LevelActor;
 	UPROPERTY() TObjectPtr<ARCEnvironment> Environment;
+	UPROPERTY() TObjectPtr<ARCVals> Vals;
 	UPROPERTY() TObjectPtr<ARCBurst> Burst;
 	UPROPERTY() TObjectPtr<ARCPawn> Pawn;
 	UPROPERTY() TObjectPtr<URCSaveGame> Save;

@@ -36,6 +36,8 @@ class ARCEnvironment : public AActor
 public:
 	ARCEnvironment();
 	void Apply(ERCAmbience Ambience);
+	// Después de Apply. Kind: "noche", "aurora" o "alba"; vacío deja lo que puso Apply
+	void ApplySky(const FString& Kind);
 
 private:
 	UPROPERTY() TObjectPtr<USceneComponent> Root;

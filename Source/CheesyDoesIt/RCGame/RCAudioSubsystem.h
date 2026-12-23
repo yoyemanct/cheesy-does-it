@@ -9,7 +9,7 @@ class UAudioComponent;
 class USoundBase;
 
 UENUM(BlueprintType)
-enum class ERCSound : uint8 { Charge, Jump, Land, Bump, Fall, Thud, Void, Bit, Check, Goal, Ready, Mouse, Button, Strum, Tambourine };
+enum class ERCSound : uint8 { Charge, Jump, Land, Bump, Fall, Thud, Void, Bit, Check, Goal, Ready, Mouse, Button, Strum, Tambourine, Fold, Unfold, Key, Bellows };
 
 // Lo que el sonido continuo necesita saber en cada cuadro
 struct FRCAudioFrame
@@ -36,7 +36,7 @@ public:
 	// Carga los sonidos y arranca la música y la rueda; las llamadas siguientes no hacen nada
 	void Start();
 	void SetVolumes(float InMaster, float InMusic, float InSfx);
-	// Strength: velocidad del golpe en m/s, carga del salto de 0 a 1, o número de jugador en Strum
+	// Strength: velocidad del golpe en m/s, carga del salto de 0 a 1, número de jugador en Strum, o cercanía de 0 a 1 en las piezas del vals (Fold a Bellows)
 	void Play(ERCSound Sound, float Strength = 1.f);
 	void Update(const FRCAudioFrame& Frame, float RealDt);
 #if RC_PRUEBAS

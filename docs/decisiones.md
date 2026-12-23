@@ -49,3 +49,10 @@ Problema: Unreal bajaba los sonidos mono 6 dB más que la música. Opciones: mul
 - Error real en La cocina: saltar debajo de una repisa sacaba al ratón de lado 0,6 m. `Sim::Rise` topa con la cabeza. El prototipo tiene el mismo fallo.
 - `RCWatch` vigila flotar, atravesar, subir sin motivo, hundirse y dibujo distinto de la física (5 cm). Fuera del motor: `Tests/vigilar.ps1`, todos los niveles en unos 40 s. En el motor sale solo en guiones y partidas.
 - Dos ratones no chocan entre sí en la medición de vistas; en la partida de amigos sí.
+
+## 23-12-2026: París 2 y el vals del cielo
+- El azar del ruido de nubes, aurora y bruma se calcula en centésimas exactas. Con decimales, dos celdas vecinas redondeaban distinto en la tarjeta y la ola se cortaba en franjas azules.
+- Halos del cielo al doble de brillo que en la entrega, para acercarlos al prototipo. Niebla del cielo: 0,077.
+- Sombrillas, teclas, botones y fuelles suenan al moverse: llenos a 4 m, nada a 25 m, y solo el más cercano de cada clase.
+- París en el paquete, dos pasadas seguidas: 1 % peor de 68,5 y luego 82,5 fps. La bajada es de la primera vuelta, no de la interfaz.
+- Tirones de 0,03 a 0,17 s la primera vez que se pasa por un sitio: la traza de un paquete de desarrollo muestra el juego esperando a un shader que Unreal no había preparado («PSOPrecache: Missed»). El de t = 27,52 s del atajo solo sale en Shipping, no siempre, y no se ha podido trazar: se supone de la misma clase. Apagar `r.ShaderPipelineCache` no lo quita. Pendiente al empaquetar: grabar la lista de shaders jugando todos los niveles y meterla en el paquete.

@@ -114,7 +114,7 @@ void ARCLevelActor::Load(const FString& LevelId)
 		SimWorld.Finish.R = 1.5;
 	}
 
-	const FString StaticMesh = LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : TEXT("SM_Nubes_Static");
+	const FString StaticMesh = LevelId.StartsWith(TEXT("cielo")) ? *(TEXT("SM_Cielo") + LevelId.RightChop(5) + TEXT("_Static")) : LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : TEXT("SM_Nubes_Static");
 	if (SimWorld.Cols.size() > 1 && RCAssets::MeshExists(StaticMesh)) RCAssets::AddPart(this, Root, StaticMesh, FRCFallback());
 	else
 	{
@@ -202,6 +202,26 @@ bool ARCLevelActor::ReadJson(const FString& LevelId)
 			Mover.Acc = Num(Item, TEXT("acc"), bPulley ? 4.5 : 3);
 			Mover.Wait = Num(Item, TEXT("wait"), bPulley ? 2.5 : 1.6);
 			Item->TryGetBoolField(TEXT("sack"), Mover.bSack);
+		}
+		else if (Str(Item, TEXT("kind")) == TEXT("sink"))
+		{
+			Mover.Kind = rc::EMover::Sink;
+			Mover.Axis = 1;
+			Mover.Ph = Num(Item, TEXT("ph"));
+			Mover.Beat = FMath::Max(Num(Item, TEXT("beat"), 1), 0.01);
+			Mover.Cycle = FMath::Max(Num(Item, TEXT("cycle"), 4), 0.01);
+			Mover.Down = Num(Item, TEXT("down"), 1);
+			Mover.Ramp = FMath::Max(Num(Item, TEXT("ramp"), 0.16), 0.01);
+		}
+		else if (Str(Item, TEXT("kind")) == TEXT("bellows"))
+		{
+			Mover.Kind = rc::EMover::Bellows;
+			Mover.Axis = 2;
+			Mover.Ph = Num(Item, TEXT("ph"));
+			Mover.Beat = FMath::Max(Num(Item, TEXT("beat"), 1), 0.01);
+			Mover.Open = FMath::Max(Num(Item, TEXT("open"), 1), 0.01);
+			Mover.Hold = FMath::Max(Num(Item, TEXT("hold"), 1), 0.0);
+			Mover.Shut = FMath::Max(Num(Item, TEXT("shut"), 1), 0.0);
 		}
 		else if (Str(Item, TEXT("kind")) == TEXT("pulleyMate")) Mover.Kind = rc::EMover::PulleyMate;
 		else

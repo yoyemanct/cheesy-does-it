@@ -41,7 +41,8 @@ namespace rc
 	};
 
 	// Pulley y PulleyMate son las dos cestas de una polea: van seguidas en la lista (A y luego B).
-	enum class EMover { Slide, Pendulum, Pulley, PulleyMate, Balloon };
+	// Los que van antes de Pulley solo dependen del reloj; de Pulley en adelante los mueve StepReactive.
+	enum class EMover { Slide, Pendulum, Sink, Bellows, Pulley, PulleyMate, Balloon };
 
 	struct Mover
 	{
@@ -49,6 +50,10 @@ namespace rc
 		int Axis = 0;                            // 0 x, 1 y, 2 z
 		double Amp = 0, W = 0;
 		double X = 0, Y = 0, Z = 0, L = 1, Ph = 0; // pivote, solo péndulo
+		// disco que se hunde a compás (Sink): Amp metros durante Down de cada Cycle compases de Beat segundos, con rampas de Ramp; Ph en compases
+		double Beat = 1, Cycle = 4, Down = 1, Ramp = 0.16;
+		// placa de fuelle (Bellows): se aleja Amp metros hacia delante; abre en Open compases, espera Hold, cierra en Open y espera Shut
+		double Open = 1, Hold = 1, Shut = 1;
 		// estado
 		double OX = 0, OY = 0, OZ = 0;           // desplazamiento actual
 		double Angle = 0;                        // péndulo: giro en Z
@@ -60,6 +65,13 @@ namespace rc
 		bool bSackDown = false;
 		int Dir = 0;
 	};
+
+	// cuánto está hundido un disco Sink: 0 arriba, 1 abajo. También sirve al dibujo
+	double Sunk(const Mover& M, double Time);
+	// cuánto está abierta una placa de fuelle: 0 cerrada, 1 abierta
+	double Opened(const Mover& M, double Time);
+	// el disco avisa (luz azul) desde Lead compases antes de hundirse hasta que vuelve
+	bool Warned(const Mover& M, double Time, double Lead = 0.6);
 
 	struct Bit { double X = 0, Y = 0, Z = 0; bool bGot = false; };
 	struct Respawn { double X = 0, Y = 0, Z = 0, Yaw = 0, R = 3.2; };

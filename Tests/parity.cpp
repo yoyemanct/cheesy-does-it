@@ -24,6 +24,8 @@ static World Load(const std::string& File)
 		else if (K == "slide") { S >> M.Axis >> M.Amp >> M.W; W.Movers.push_back(M); }
 		else if (K == "pend") { M.Kind = EMover::Pendulum; S >> M.X >> M.Y >> M.Z >> M.L >> M.Amp >> M.W >> M.Ph; W.Movers.push_back(M); }
 		else if (K == "pulley") { M.Kind = EMover::Pulley; S >> M.Range >> M.VMax >> M.Acc >> M.Wait >> M.bSack; W.Movers.push_back(M); }
+		else if (K == "sink") { M.Kind = EMover::Sink; M.Axis = 1; S >> M.Amp >> M.Ph >> M.Beat >> M.Cycle >> M.Down >> M.Ramp; W.Movers.push_back(M); }
+		else if (K == "bellows") { M.Kind = EMover::Bellows; M.Axis = 2; S >> M.Amp >> M.Ph >> M.Beat >> M.Open >> M.Hold >> M.Shut; W.Movers.push_back(M); }
 		else if (K == "mate") { M.Kind = EMover::PulleyMate; W.Movers.push_back(M); }
 		else if (K == "balloon") { M.Kind = EMover::Balloon; S >> M.Range >> M.VMax >> M.Acc >> M.Wait; W.Movers.push_back(M); }
 		else if (K == "check") { Respawn R; S >> R.X >> R.Y >> R.Z >> R.Yaw >> R.R; W.Checks.push_back(R); }
@@ -37,7 +39,7 @@ int main(int Argc, char** Argv)
 {
 	if (Argc < 2) return 2;
 	const std::string Dir = std::string(Argv[1]) + "/";
-	std::map<std::string, World> Worlds{{"nubes", Load(Dir + "nubes.txt")}, {"cocina", Load(Dir + "cocina.txt")}, {"paris", Load(Dir + "paris.txt")}};
+	std::map<std::string, World> Worlds;
 	const std::map<std::string, EWheel> Wheels{{"queso", EWheel::Queso}, {"chapa", EWheel::Chapa}, {"ficha", EWheel::Ficha}, {"dona", EWheel::Dona}};
 	constexpr int N = 31;
 	const char* Names[] = {"x", "y", "z", "yaw", "vx", "vy", "vz", "phi", "dphi", "yawR", "charge", "spin", "time", "coyote", "air"};
@@ -47,6 +49,7 @@ int main(int Argc, char** Argv)
 	while (List >> File >> Level >> Wheel >> Easy >> Count >> Name)
 	{
 		std::vector<double> D(static_cast<size_t>(Count * N)); std::ifstream In(Dir + File, std::ios::binary); In.read(reinterpret_cast<char*>(D.data()), static_cast<std::streamsize>(D.size() * 8));
+		if (!Worlds.count(Level)) Worlds[Level] = Load(Dir + Level + ".txt");
 		World W = Worlds.at(Level); Sim S(W, Wheels.at(Wheel), Easy != 0); long First = -1; double Worst = 0;
 		for (long I = 0; I < Count; ++I)
 		{
@@ -69,6 +72,7 @@ int main(int Argc, char** Argv)
 	for (int J = 0; J < 15; ++J) std::printf("  error máx %-7s %.3g\n", Names[J], Max[J]);
 	std::printf("  eventos C++:"); for (auto& [K, V] : Seen) std::printf(" %d:%d", K, V); std::printf("\n");
 
+	if (!std::ifstream(Dir + "pose.txt")) return RunsBad ? 1 : 0; // el cielo no repite la prueba de la pose
 	// pose
 	std::ifstream P(Dir + "pose.txt"); std::string K, Parent; int NP; P >> K >> NP; MouseRig M; std::vector<int> Idx; int Missing = 0; double RestErr = 0;
 	const MouseRig Built;

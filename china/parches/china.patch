@@ -1,0 +1,811 @@
+diff --git a/Content/Python/create_vals_materials.py b/Content/Python/create_vals_materials.py
+index 46cd097..d683004 100644
+--- a/Content/Python/create_vals_materials.py
++++ b/Content/Python/create_vals_materials.py
+@@ -1,4 +1,4 @@
+-"""Cheesy Does It: crea en /Game/Materials los materiales del vals (París 2, los tres recorridos del cielo, la Plaza Mayor, el taller, el puerto y Japón). Unreal 5.9.
++"""Cheesy Does It: crea en /Game/Materials los materiales del vals (París 2, los tres recorridos del cielo, la Plaza Mayor, el taller, el puerto, Japón y China). Unreal 5.9.
+ 
+ Ejecutar en el editor:  Tools > Execute Python Script...   o en el Output Log (Cmd):  py create_vals_materials.py
+ Se puede repetir: vuelve a escribir los nodos de cada material sin borrar el asset.
+@@ -314,6 +314,72 @@ def japan_water():
+     g.done()
+ 
+ 
++def china_sky():
++    g = Graph("M_RC_Cielo_china", two_sided=True, is_sky=True)
++    view = g.custom("return -float3(V.y, V.z, -V.x);", OUT.CMOT_FLOAT3, V=(g.node("MaterialExpressionCameraVectorWS"), ""))
++    g.to(g.custom(shaders.china_sky(), OUT.CMOT_FLOAT3, V=(view, "")), "", MP.MP_EMISSIVE_COLOR)
++    g.done()
++
++
++def china_mist():
++    g = Graph("M_RC_Nubes_china", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, use_translucency_vertex_fog=False)  # lleva su propia bruma
++    place, eye = (g.custom(TO_PROTOTYPE, OUT.CMOT_FLOAT3, W=(g.small(g.node(q)), "")) for q in ("MaterialExpressionWorldPosition", "MaterialExpressionCameraPositionWS"))
++    g.to(g.custom(shaders.china_mist(), OUT.CMOT_FLOAT3, P=(place, ""), O=(eye, ""), T=(g.time(), "")), "", MP.MP_EMISSIVE_COLOR)
++    g.to(g.node("MaterialExpressionConstant", r=0.96), "", MP.MP_OPACITY)
++    g.done()
++
++
++def china_dragon(name, picture, repeat, color, force, roughness):
++    """Cuerpo del dragón: la malla es recta y la dobla el material. Fase la pone ARCVals con el reloj de la física."""
++    data = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()), "Data", "china_extra.json")
++    with open(data, encoding="utf-8") as f:
++        dragon = json.load(f)["dragon"]
++    g = Graph("M_RC_Dragon_" + name, shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT, two_sided=True, tangent_space_normal=False)
++    world = g.node("MaterialExpressionWorldPosition")
++    world.set_editor_property("world_position_shader_offset", unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
++    place, phase = g.custom(TO_PROTOTYPE, OUT.CMOT_FLOAT3, W=(g.small(world), "")), g.scalar("Fase", 0.0)
++    face = g.custom("return float3(N.y, N.z, -N.x);", OUT.CMOT_FLOAT3, N=(g.node("MaterialExpressionVertexNormalWS"), ""))
++    # el dibujo se reparte por metros a lo largo del cuerpo, no por las UV importadas, que ahí pierden precisión
++    where = g.custom("return float2(UV.x, (-P.z - %.4f) / %.4f);" % (dragon["f"], repeat), OUT.CMOT_FLOAT2, UV=(g.node("MaterialExpressionTextureCoordinate"), ""), P=(place, ""))
++    paper = g.node("MaterialExpressionTextureSample", texture=drawing(picture))
++    g.link(where, "", paper, "UVs")
++    g.to(paper, "RGB", MP.MP_BASE_COLOR)
++    g.to(g.scalar("Aspereza", roughness), "", MP.MP_ROUGHNESS)
++    tint = g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(*shaders.linear(color), 1.0))
++    g.to(g.custom("return C * L * F;", OUT.CMOT_FLOAT3, C=(paper, "RGB"), L=(tint, ""), F=(g.scalar("Fuerza", force), "")), "", MP.MP_EMISSIVE_COLOR)
++    move = g.custom(shaders.dragon_wave(dragon), OUT.CMOT_FLOAT3, P=(place, ""), S=(phase, ""))
++    g.to(g.custom("return float3(-W.z, W.x, W.y) * 100.0;", OUT.CMOT_FLOAT3, W=(move, "")), "", MP.MP_WORLD_POSITION_OFFSET)
++    bent = g.custom(shaders.dragon_normal(dragon), OUT.CMOT_FLOAT3, P=(place, ""), N=(face, ""), S=(phase, ""))
++    g.to(g.custom("return float3(-W.z, W.x, W.y);", OUT.CMOT_FLOAT3, W=(bent, "")), "", MP.MP_NORMAL)
++    g.done()
++
++
++def china_fin():
++    """Aletas doradas: muchas copias, por las dos caras."""
++    g = Graph("M_RC_Aleta", shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT, two_sided=True, used_with_instanced_static_meshes=True)
++    g.to(g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(*shaders.linear("#ffc23f"), 1.0)), "", MP.MP_BASE_COLOR)
++    g.to(g.node("MaterialExpressionConstant", r=0.3), "", MP.MP_METALLIC)
++    g.to(g.node("MaterialExpressionConstant", r=0.36), "", MP.MP_ROUGHNESS)
++    g.to(g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(*(0.45 * q for q in shaders.linear("#8a4c06")), 1.0)), "", MP.MP_EMISSIVE_COLOR)
++    g.done()
++
++
++def china_rock():
++    """Peñas: dibujo y relieve importados, por el color de cada punto, que viaja en UV1 (rojo, verde) y UV2 (azul)."""
++    g = Graph("M_RC_Pena", shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT, used_with_nanite=True)
++    picture = g.node("MaterialExpressionTextureSample", texture=drawing("chPena"))
++    first, second = (g.node("MaterialExpressionTextureCoordinate", coordinate_index=q) for q in (1, 2))
++    g.to(g.custom("return C * float3(A.x, A.y, B.x);", OUT.CMOT_FLOAT3, C=(picture, "RGB"), A=(first, ""), B=(second, "")), "", MP.MP_BASE_COLOR)
++    relief = [p for p in EAL.list_assets("/Game/Meshes", recursive=True) if "chPena_N" in p]
++    if relief:
++        bump = g.node("MaterialExpressionTextureSample", texture=EAL.load_asset(relief[0]), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
++        g.to(bump, "RGB", MP.MP_NORMAL)
++    else:
++        unreal.log_warning("[RC] M_RC_Pena: falta T_chPena_N, queda sin relieve")
++    g.to(g.node("MaterialExpressionConstant", r=0.92), "", MP.MP_ROUGHNESS)
++    g.done()
++
++
+ def main():
+     EAL.make_directory(FOLDER)
+     jobs = [("luz", light), ("halo", halo), ("bruma", haze), ("brillo", glossy), ("cuerda", string), ("haz", beam), ("brasa", ember), ("cielo plaza", plaza)]
+@@ -330,6 +396,10 @@ def main():
+         jobs += [("cielo puerto", harbor_sky), ("mar del puerto", harbor_sea), ("haz del faro", harbor_beam), ("bandera", harbor_flag)]
+     if EAL.does_asset_exist("/Game/Meshes/SM_Japon_Static"):
+         jobs += [("cielo japón", japan_sky), ("lago", japan_lake), ("chorro", japan_water)]
++    if EAL.does_asset_exist("/Game/Meshes/SM_China_Static"):
++        jobs += [("cielo china", china_sky), ("nubes de china", china_mist), ("aleta", china_fin), ("peñas", china_rock),
++                 ("dragón, lomo", lambda: china_dragon("Lomo", "chLomo", 3.4, "#ffb060", .28, .65)),
++                 ("dragón, escamas", lambda: china_dragon("Escamas", "chEsc", 3.0, "#ff8a4a", .42, .55))]
+     for name, job in jobs:
+         try:
+             job()
+diff --git a/Content/Python/rc_vals_shaders.py b/Content/Python/rc_vals_shaders.py
+index 3b11029..e8676aa 100644
+--- a/Content/Python/rc_vals_shaders.py
++++ b/Content/Python/rc_vals_shaders.py
+@@ -433,6 +433,87 @@ def japan_lake():
+ """, "return f.lago(P, O, T);")
+ 
+ 
++# ---------- China, el dragón de papel ----------
++CHINA = """float fbm(float2 p)
++{
++    float a = 0.5, s = 0.0;
++    for (int i = 0; i < 5; i++) { s += a * (1.0 - abs(2.0 * n(p) - 1.0)); p = turn(p); a *= 0.48; }
++    return s;
++}
++float3 cielo(float3 v)
++{
++    float3 sol = SOL;
++    float y = max(v.y, 0.0);
++    float3 c = lerp(float3(1.0, 0.70, 0.34), float3(0.80, 0.66, 0.44), smoothstep(0.0, 0.12, y));
++    c = lerp(c, float3(0.12, 0.47, 0.49), smoothstep(0.07, 0.32, y));
++    c = lerp(c, float3(0.03, 0.17, 0.27), smoothstep(0.25, 0.8, y));
++    float a = atan2(v.x, -v.z), k = max(dot(v, sol), 0.0);
++    c += float3(1.0, 0.55, 0.18) * (pow(k, 60.0) * 0.55 + pow(k, 7.0) * 0.30);
++    c = lerp(c, float3(1.0, 0.93, 0.70), 1.0 - smoothstep(0.071, 0.075, acos(clamp(dot(v, sol), -1.0, 1.0))));
++    float w = fbm(float2(a * 4.0 + 2.0, y * 22.0));
++    c = lerp(c, lerp(float3(0.10, 0.34, 0.38), float3(1.0, 0.66, 0.36), pow(k, 3.0)), smoothstep(0.50, 0.8, w) * 0.75 * smoothstep(0.05, 0.16, y) * (1.0 - smoothstep(0.3, 0.7, y)));
++    // tres filas de picos de piedra, más claros cuanto más lejos
++    for (int i = 0; i < 3; i++)
++    {
++        float q = float(i), u = a * (9.0 + q * 3.5) + q * 7.3, id = floor(u), x = frac(u) - 0.5, r = frac(sin(id * 91.7 + q * 13.0) * 4371.3);
++        float alto = (0.10 + 0.15 * r) * (1.0 - 0.22 * q), an = 0.17 + 0.13 * frac(r * 7.7), lado = abs(x + (r - 0.5) * 0.3);
++        float p = alto * pow(clamp(1.0 - pow(lado / an, 3.2), 0.0, 1.0), 0.55) + 0.012 * n(float2(a * 60.0, q)) * step(lado, an);
++        p = max(p, 0.018 + 0.02 * n(float2(a * 14.0 + q * 5.0, 2.0)));
++        float3 g = lerp(float3(0.62, 0.62, 0.46), float3(0.05, 0.24, 0.29), 0.62 + 0.17 * q) + float3(0.55, 0.24, 0.05) * pow(k, 8.0) * (1.0 - 0.3 * q);
++        g = lerp(g, g * 0.82, step(0.5, n(float2(a * 70.0 + q, y * 22.0))) * 0.5);
++        g = lerp(float3(0.86, 0.68, 0.44), g, smoothstep(0.0, 0.09 - 0.02 * q, y));
++        c = lerp(c, g, 1.0 - smoothstep(-0.002, 0.002, y - p));
++    }
++    return c;
++}
++float3 tono(float3 c) { return pow(max(c, 0.0), float3(2.1, 2.1, 2.1)) * 1.1; }
++""".replace("SOL;", vec(unit(.30, .17, -1)) + ";")
++
++
++def china_sky():
++    """Cielo de China (CH_SKY): mañana de jade y oro con tres filas de picos. Entrada: V (dirección, ejes del prototipo)."""
++    return _wrap(NOISE + CHINA, "return f.tono(f.cielo(normalize(V)));")
++
++
++def china_mist():
++    """Mar de nubes del que salen los picos. Entradas: P (punto), O (cámara), en metros y ejes del prototipo; T."""
++    return _wrap(NOISE + CHINA + """float3 nubes(float3 w, float3 o, float t)
++{
++    float3 e = w - o;
++    float d = length(e);
++    float3 v = e / d;
++    float2 p = w.xz * 0.03 + float2(t * 0.02, t * 0.008);
++    float r = fbm(p * 1.7 + 3.0) * 1.4, a = fbm(p + r), b = fbm(p + float2(0.09, -0.07) + r);
++    float3 c = lerp(float3(0.05, 0.27, 0.32), float3(0.52, 0.62, 0.54), smoothstep(0.20, 0.70, a));
++    c += float3(1.0, 0.62, 0.28) * clamp((a - b) * 2.6, -0.10, 0.42);
++    return tono(lerp(c, cielo(normalize(float3(v.x, 0.004, v.z))), smoothstep(90.0, 380.0, d)));
++}
++""", "return f.nubes(P, O, T);")
++
++
++def _dragon(d):
++    """La onda del lomo: la misma cuenta que rc::DragonSpine. d es "dragon" de china_extra.json."""
++    return """
++float2 onda(float u, float s)
++{
++    float q = clamp(min(u, %.4f - u) / %.4f, 0.0, 1.0), k = q * q * (3.0 - 2.0 * q), g = 6.28318530718 * (u / %.4f + s);
++    return float2(%.4f * sin(g), %.4f * sin(g + 1.57)) * k;
++}
++""" % (d["largo"], d["calma"], d["onda"], d["amp"], d["alto"])
++
++
++def dragon_wave(d):
++    """Cuánto se aparta cada punto del cuerpo recto, en metros y ejes del prototipo. Entradas: P (sitio), S (fase, de 0 a 1)."""
++    return _wrap(_dragon(d), "return float3(f.onda(-P.z - %.4f, S), 0.0);" % d["f"])
++
++
++def dragon_normal(d):
++    """Hacia dónde mira el cuerpo ya doblado, en ejes del prototipo. Entradas: P, N (normal del cuerpo recto), S."""
++    return _wrap(_dragon(d), """float u = -P.z - %.4f;
++float2 g = (f.onda(u + 0.05, S) - f.onda(u - 0.05, S)) / 0.1 + float2(0.0, %.6f);
++return normalize(float3(N.x, N.y, N.x * g.x + N.y * g.y));""" % (d["f"], d["sube"] / d["largo"]))
++
++
+ def harbor_beam():
+     """Haz del faro. Entradas: N, V, UV (V = 1 en la punta, a 620 m), F."""
+     return """float e = pow(abs(dot(normalize(N), normalize(V))), 1.6);
+diff --git a/Source/CheesyDoesIt/RCCore/RCVals.cpp b/Source/CheesyDoesIt/RCCore/RCVals.cpp
+index 5e28e9b..117b7d2 100644
+--- a/Source/CheesyDoesIt/RCCore/RCVals.cpp
++++ b/Source/CheesyDoesIt/RCCore/RCVals.cpp
+@@ -352,4 +352,76 @@ namespace rc
+ 		Out.Rot = FromEuler({Time * V + H, Time * 0.7 * V, H});
+ 		return Out;
+ 	}
++
++	// ---------- China, el dragón de papel ----------
++	Vec3 DragonSpine(const Dragon& Item, double U, double Time, double Beat)
++	{
++		const double Q = std::max(0.0, std::min(1.0, std::min(U, Item.Long - U) / Item.Calm)), Calm = Q * Q * (3 - 2 * Q);
++		const double Turn = (U / Item.Wave + Time / Beat / Item.Cycle) * Pi * 2;
++		return {Item.X + Item.Side * Calm * std::sin(Turn), Item.Y + Item.Rise * U / Item.Long + Item.High * Calm * std::sin(Turn + 1.57), -(Item.From + U)};
++	}
++
++	double DragonPhase(const Dragon& Item, double Time, double Beat) { return Frac(Time / Beat / Item.Cycle); }
++
++	std::vector<Pose> DragonFins(const Dragon& Item, int Index, int Count, double Time, double Beat)
++	{
++		const double U = (Index + 0.5) * Item.Long / Count, Flap = -0.25 + 0.125 * std::sin(Time * 3 + U * 0.6);
++		const Vec3 Spine = DragonSpine(Item, U, Time, Beat);
++		std::vector<Pose> Out(4);
++		for (int Side = 0; Side < 2; ++Side)
++		{
++			const double S = Side ? -1 : 1;
++			Out[Side].Pos = {Spine.X + S * (Item.Wide / 2 + 0.1), Spine.Y - 0.5, Spine.Z};
++			Out[Side].Rot = FromEuler({0, 0, S * Flap});
++			Out[Side + 2].Pos = {Spine.X + S * (Item.Wide / 2 + 0.03), Spine.Y - 0.04, Spine.Z};
++			Out[Side + 2].Scale = {0.18, 0.18, 0.18};
++		}
++		return Out;
++	}
++
++	std::vector<Pose> DragonHead(const Vec3& At, double Time, double Beat)
++	{
++		const double Turn = Time / Beat * Pi;
++		Pose Head;
++		Head.Pos = {At.X, At.Y + 0.35 * std::sin(Turn * 0.5), At.Z};
++		Head.Rot = FromEuler({0, 0.3 + 0.16 * std::sin(Turn), 0.09 * std::sin(Turn + 1)});
++		Head.Scale = {1.25, 1.25, 1.25};
++		const double Curl = 0.25 * std::sin(Time * 2.2);
++		return {Head, Attach(Head, {0, -1.2, 0.6}, {0.12 + 0.38 * std::exp(-Frac(Time / Beat) * 3.5), 0, 0}),
++			Attach(Head, {-1.9, 0.5, 4.9}, {0, 0, -Curl}), Attach(Head, {1.9, 0.5, 4.9}, {0, 0, Curl})};
++	}
++
++	Pose DragonPearl(const Vec3& At, double Time, double Beat)
++	{
++		Pose Out;
++		Out.Pos = {At.X, At.Y + 0.5 * std::sin(Time / Beat * Pi), At.Z};
++		Out.Rot = FromEuler({0, 0.5 * std::sin(Time * 0.9), Time * 0.8});
++		return Out;
++	}
++
++	Pose SkyLampAt(const SkyLamp& Item, double Time, double Beat)
++	{
++		Pose Out;
++		Out.Pos = {Item.At.X + std::sin(Time * 0.3 + Item.Turn) * 0.3, Item.At.Y + 0.3 * std::sin(Time / Beat * Pi * 0.5 + Item.Turn), Item.At.Z};
++		Out.Rot = FromEuler({0, 0, 0.12 * std::sin(Time + Item.Turn)});
++		Out.Scale = {Item.Size, Item.Size, Item.Size};
++		return Out;
++	}
++
++	bool Sinking(double Phase, double Cycle, double Time, double Beat)
++	{
++		const auto High = [&](double T) { return std::sin((T / Beat + Phase) * Pi * 2 / Cycle); };
++		return High(Time + 0.2) < High(Time);
++	}
++
++	bool Stepped(StepCue& Cue, int Mover, double Time, double Beat)
++	{
++		const bool bBefore = Cue.bOn, bLoop = Cue.Every > 0;
++		Cue.bOn = Mover >= Cue.First && Mover <= Cue.Last;
++		if (!Cue.bOn) return false;
++		// con repetición manda la espera, para que un salto corto no lo repita. Si el reloj volvió atrás, se empezó de nuevo
++		if (bLoop ? Time < Cue.Next && Cue.Next <= Time + Cue.Every * Beat : bBefore) return false;
++		Cue.Next = Time + Cue.Every * Beat;
++		return true;
++	}
+ }
+diff --git a/Source/CheesyDoesIt/RCCore/RCVals.h b/Source/CheesyDoesIt/RCCore/RCVals.h
+index 64dde6e..08b3305 100644
+--- a/Source/CheesyDoesIt/RCCore/RCVals.h
++++ b/Source/CheesyDoesIt/RCCore/RCVals.h
+@@ -137,4 +137,27 @@ namespace rc
+ 	// pétalo que cae girando dentro de una caja que acompaña a la cámara
+ 	struct Petal { double X = 0, Y = 0, Z = 0, Speed = 1, Turn = 0; };
+ 	Pose PetalAt(const Petal& Item, const Vec3& Eye, double Time, double Beat);
++
++	// ---------- China, el dragón de papel ----------
++	// Lomo que serpentea: una onda va de la cabeza a la cola, y las puntas casi no se mueven. Es la misma cuenta que los choques (EMover::Sway).
++	// X, Y y From: centro, altura y avance donde empieza. Rise: lo que sube de punta a punta. Side y High: vaivén de lado y de alto
++	struct Dragon { double X = 0, Y = 0, From = 0, Rise = 0, Long = 1, Wide = 3, Side = 0, High = 0, Wave = 24, Cycle = 6, Calm = 8; };
++	// centro del lomo a U metros de su comienzo
++	Vec3 DragonSpine(const Dragon& Item, double U, double Time, double Beat);
++	// fase de la onda, de 0 a 1: lo que necesita el material
++	double DragonPhase(const Dragon& Item, double Time, double Beat);
++	// aleta derecha, aleta izquierda, luz derecha y luz izquierda de la fila Index
++	std::vector<Pose> DragonFins(const Dragon& Item, int Index, int Count, double Time, double Beat);
++	// cabeza, boca, bigote izquierdo y bigote derecho; la boca se abre en el UN
++	std::vector<Pose> DragonHead(const Vec3& At, double Time, double Beat);
++	// queso que persigue el dragón
++	Pose DragonPearl(const Vec3& At, double Time, double Beat);
++	// farol suelto en el cielo
++	struct SkyLamp { Vec3 At; double Size = 1, Turn = 0; };
++	Pose SkyLampAt(const SkyLamp& Item, double Time, double Beat);
++	// una pieza que se mece está bajando o a punto de hacerlo
++	bool Sinking(double Phase, double Cycle, double Time, double Beat);
++	// Sonido al pisar unas piezas: al llegar y, con Every > 0, otra vez cada tantos compases mientras se siga encima
++	struct StepCue { int First = 0, Last = -1; double Every = 0, Next = 0; bool bOn = false; };
++	bool Stepped(StepCue& Cue, int Mover, double Time, double Beat);
+ }
+diff --git a/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp b/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp
+index 1417831..6963a18 100644
+--- a/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp
+@@ -421,9 +421,35 @@ void ARCEnvironment::ApplySky(const FString& Kind)
+ 		S.AutoExposureBias = RCLight::Get(TEXT("jexpo"), 0.46f);
+ 		S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
+ 		return;
++	}	if (Kind == TEXT("china"))
++	{
++		// [china] mañana de jade y oro: el sol entra por la derecha y el relleno sale de la cúpula M_RC_Cielo_china
++		Atmosphere->SetVisibility(false);
++		Clouds->SetVisibility(false);
++		Sun->SetWorldRotation((-RCConv::Position(0.70, 0.46, -0.42).GetSafeNormal()).Rotation());
++		Sun->SetLightColor(FLinearColor(FColor::FromHex(TEXT("ffb060"))));
++		Sun->SetIntensity(RCLight::Get(TEXT("nsol"), 7.4f));
++		SkyLight->SetIntensity(RCLight::Get(TEXT("nrelleno"), 3.99f));
++		SkyLight->SetLightColor(FLinearColor(0.604f, 0.888f, 1.f)); // el prototipo suma una luz celeste desde arriba
++		SkyLight->bLowerHemisphereIsBlack = true;
++		SkyLight->SetLowerHemisphereColor(FLinearColor(0.1001f, 0.0565f, 0.0492f));
++		SkyLight->MarkRenderStateDirty();
++		// las nubes llevan su propia bruma. El corte deja limpia la cúpula, a 900 m
++		Fog->SetWorldLocation(FVector::ZeroVector);
++		Fog->SetFogDensity(RCLight::Get(TEXT("nniebla"), 0.0637f));
++		Fog->SetFogHeightFalloff(0.001f);
++		Fog->SetStartDistance(7800.f);
++		Fog->SetFogCutoffDistance(80000.f);
++		Fog->SetFogInscatteringColor(FLinearColor(FColor::FromHex(TEXT("5d8f80"))));
++		S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = true;
++		S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
++		S.AutoExposureBias = RCLight::Get(TEXT("nexpo"), 0.46f);
++		S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
++		return;
+ 	}
+ 
+ 
++
+ 	struct FHour { FVector ToSun; const TCHAR* Sun; float SunPower; const TCHAR* Fog; float FogStart; float Exposure; };
+ 	const FHour Hour = Kind == TEXT("aurora") ? FHour{RCConv::Position(0.45, 0.8, 0.4), TEXT("fff0dc"), 2.8f, TEXT("3f7390"), 7000.f, 1.05f}
+ 		: Kind == TEXT("alba") ? FHour{RCConv::Position(-0.4, 0.75, 0.45), TEXT("ffd9b0"), 3.f, TEXT("c88f98"), 8000.f, 1.f}
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+index a933887..52d383c 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+@@ -43,7 +43,7 @@ namespace RCNames
+ {
+ 	const TCHAR* LevelId(int32 Index)
+ 	{
+-		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3"), TEXT("relojero"), TEXT("cueva"), TEXT("puerto"), TEXT("japon")};
++		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3"), TEXT("relojero"), TEXT("cueva"), TEXT("puerto"), TEXT("japon"), TEXT("china")};
+ 		return Ids[FMath::Clamp(Index, 0, LevelCount - 1)];
+ 	}
+ 
+@@ -81,6 +81,7 @@ namespace RCNames
+ 		if (Index == 7) return RCTEXT("LevelCave", "La cueva"); // [cueva]
+ 		if (Index == 8) return RCTEXT("LevelHarbor", "El puerto de los cerros"); // [puerto]
+ 		if (Index == 9) return RCTEXT("LevelJapan", "Japón al amanecer"); // [japon]
++		if (Index == 10) return RCTEXT("LevelChina", "El dragón de papel"); // [china]
+ 		// [/vals]
+ 		if (Index == 2) return RCTEXT("LevelParis", "París sobre los tejados");
+ 		return Index == 1 ? RCTEXT("LevelKitchen", "La cocina") : RCTEXT("LevelClouds", "Sobre las nubes");
+@@ -96,6 +97,7 @@ namespace RCNames
+ 		if (Index == 7) return RCTEXT("LevelCaveHint", "La casa de Miga: aprende a rodar y a saltar"); // [cueva]
+ 		if (Index == 8) return RCTEXT("LevelHarborHint", "Sigue la luz del faro"); // [puerto]
+ 		if (Index == 9) return RCTEXT("LevelJapanHint", "Cañas que hacen toc y un gato muy grande"); // [japon]
++		if (Index == 10) return RCTEXT("LevelChinaHint", "Su lomo no se queda quieto"); // [china]
+ 		if (Index == 2) return RCTEXT("LevelParisHint", "Un gato, un globo y un gramófono gigante");
+ 		// [/vals]
+ 		return Index == 1 ? RCTEXT("LevelKitchenHint", "Libros, ollas y una torta") : RCTEXT("LevelCloudsHint", "Tablones, saltos y péndulos");
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.h b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+index da8b203..b75a93c 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.h
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+@@ -26,7 +26,7 @@ enum class ERCMode : uint8 { Menu, Play, Pause, End };
+ // Identificadores internos (archivos y mallas) y textos visibles, por índice
+ namespace RCNames
+ {
+-	constexpr int32 LevelCount = 10, WheelCount = 4, MouseCount = 4;
++	constexpr int32 LevelCount = 11, WheelCount = 4, MouseCount = 4;
+ 	const TCHAR* LevelId(int32 Index);
+ 	const TCHAR* WheelId(int32 Index);
+ 	const TCHAR* MouseId(int32 Index);
+diff --git a/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp b/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp
+index 36df1ff..420c467 100644
+--- a/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp
+@@ -114,7 +114,7 @@ void ARCLevelActor::Load(const FString& LevelId)
+ 		SimWorld.Finish.R = 1.5;
+ 	}
+ 
+-	const FString StaticMesh = LevelId.StartsWith(TEXT("cielo")) ? *(TEXT("SM_Cielo") + LevelId.RightChop(5) + TEXT("_Static")) : LevelId == TEXT("japon") ? TEXT("SM_Japon_Static") : LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : LevelId == TEXT("relojero") ? TEXT("SM_Taller_Static") : LevelId == TEXT("cueva") ? TEXT("SM_Cueva_Static") : LevelId == TEXT("puerto") ? TEXT("SM_Puerto_Static") : TEXT("SM_Nubes_Static");
++	const FString StaticMesh = LevelId.StartsWith(TEXT("cielo")) ? *(TEXT("SM_Cielo") + LevelId.RightChop(5) + TEXT("_Static")) : LevelId == TEXT("japon") ? TEXT("SM_Japon_Static") : LevelId == TEXT("china") ? TEXT("SM_China_Static") : LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : LevelId == TEXT("relojero") ? TEXT("SM_Taller_Static") : LevelId == TEXT("cueva") ? TEXT("SM_Cueva_Static") : LevelId == TEXT("puerto") ? TEXT("SM_Puerto_Static") : TEXT("SM_Nubes_Static");
+ 	if (SimWorld.Cols.size() > 1 && RCAssets::MeshExists(StaticMesh)) RCAssets::AddPart(this, Root, StaticMesh, FRCFallback());
+ 	else
+ 	{
+diff --git a/Source/CheesyDoesIt/RCGame/RCValsActor.cpp b/Source/CheesyDoesIt/RCGame/RCValsActor.cpp
+index 365b97c..2f4d48c 100644
+--- a/Source/CheesyDoesIt/RCGame/RCValsActor.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCValsActor.cpp
+@@ -162,6 +162,11 @@ void ARCVals::Clear()
+ 	PetalParts = nullptr;
+ 	CatWaving = CatArm[0] = CatArm[1] = CatArm[2] = nullptr;
+ 	CatMover = -1;
++	LampEdges.Reset();
++	DragonBack = DragonScales = nullptr;
++	DragonFin[0] = DragonFin[1] = DragonLights = SkyLampParts = nullptr;
++	DragonParts[0] = DragonParts[1] = DragonParts[2] = DragonParts[3] = DragonPearl = nullptr;
++	SkyLamps.clear();
+ 	Route.clear();
+ 	Progress = Chime = 0;
+ 	bKeySet = bRunnerDone = false;
+@@ -249,16 +254,18 @@ void ARCVals::LightSlots(UStaticMeshComponent& Part)
+ 		if (Name.Contains(TEXT("M_ciLuz")) && Steady) Part.SetMaterial(Index, Steady);
+ 		else if (Name.Contains(TEXT("M_tjBulb2")) && Bulb2) Part.SetMaterial(Index, Bulb2);
+ 		else if (Name.Contains(TEXT("M_tjBulb")) && Bulb) Part.SetMaterial(Index, Bulb);
+-		else if ((Name.Contains(TEXT("M_tjFac")) && Sky != TEXT("puerto")) || Name.Contains(TEXT("M_puFac")) || Name.Contains(TEXT("M_jpPapel")) || Name.Contains(TEXT("M_mdTapa")))
++		else if ((Name.Contains(TEXT("M_tjFac")) && Sky != TEXT("puerto")) || Name.Contains(TEXT("M_puFac")) || Name.Contains(TEXT("M_jpPapel")) || Name.Contains(TEXT("M_chFarol")) || Name.Contains(TEXT("M_chEsc")) || Name.Contains(TEXT("M_mdTapa")))
+ 		{
+-			// fachadas de París y del puerto, papel de los faroles de Japón y tapa de la guitarra: solo late la fuerza de la ventana, el dibujo sigue siendo el importado
++			// fachadas de París y del puerto, papel de los faroles de Japón, faroles y cuello del dragón de China y tapa de la guitarra: solo late la fuerza de la ventana, el dibujo sigue siendo el importado
+ 			UMaterialInstanceDynamic* Window = Part.CreateDynamicMaterialInstance(Index);
+ 			float Base = 0;
+ 			if (!Window) continue;
+ 			if (Window->GetScalarParameterValue(FHashedMaterialParameterInfo(RCValsFile::WindowName), Base) && Base > 0)
+ 			{
+ 				Windows.Add(Window);
+-				WindowBeat.Add(Name.Contains(TEXT("M_mdTapa")) ? FVector2f(0.867f, 0.467f) * Base : FVector2f(0.85f, Name.Contains(TEXT("M_puFac")) ? 0.25f : Name.Contains(TEXT("M_jpPapel")) ? 0.45f : 0.4f) * Base);
++				if (Name.Contains(TEXT("M_chFarol"))) WindowBeat.Add(FVector2f(1.143f, 0.857f) * Base);
++				else if (Name.Contains(TEXT("M_chEsc"))) WindowBeat.Add(FVector2f(0.764f, 0.545f) * Base);
++				else WindowBeat.Add(Name.Contains(TEXT("M_mdTapa")) ? FVector2f(0.867f, 0.467f) * Base : FVector2f(0.85f, Name.Contains(TEXT("M_puFac")) ? 0.25f : Name.Contains(TEXT("M_jpPapel")) ? 0.45f : 0.4f) * Base);
+ 			}
+ 			else UE_LOG(LogCheesyDoesIt, Warning, TEXT("%s no tiene el parámetro %s: sus ventanas no laten."), *Name, RCValsFile::WindowName);
+ 		}
+@@ -289,7 +296,7 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
+ 	}
+ 	Beat = FMath::Max(Num(Json, TEXT("compas"), 180.0 / 168.0), 0.01);
+ 	Sky = Str(Json, TEXT("cielo"));
+-	const bool bParis = Sky.IsEmpty(), bPlaza = Sky == TEXT("plaza"), bWorkshop = Sky == TEXT("taller"), bCave = Sky == TEXT("cueva"), bHarbor = Sky == TEXT("puerto"), bJapan = Sky == TEXT("japon");
++	const bool bParis = Sky.IsEmpty(), bPlaza = Sky == TEXT("plaza"), bWorkshop = Sky == TEXT("taller"), bCave = Sky == TEXT("cueva"), bHarbor = Sky == TEXT("puerto"), bJapan = Sky == TEXT("japon"), bChina = Sky == TEXT("china");
+ 	ReadCues(Json);
+ 	if (bParis)
+ 	{
+@@ -301,6 +308,7 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
+ 	else if (bCave) PaintCave();
+ 	else if (bHarbor) PaintHarbor();
+ 	else if (bJapan) PaintJapan();
++	else if (bChina) PaintChina();
+ 	else Steady = Light(Hex(TEXT("ffc261")), 1.7f);
+ 
+ 	// luces de las mallas que ya puso el nivel
+@@ -456,12 +464,13 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
+ 		}
+ 	}
+ 	AddPieces(Json);
+-	if (bPlaza || bWorkshop || bCave || bHarbor || bJapan)
++	if (bPlaza || bWorkshop || bCave || bHarbor || bJapan || bChina)
+ 	{
+ 		if (bPlaza) DressPlaza(Json);
+ 		else if (bCave) DressCave(Json);
+ 		else if (bHarbor) DressHarbor(Json, Level);
+ 		else if (bJapan) DressJapan(Json, Level);
++		else if (bChina) DressChina(Json, Level);
+ 		else DressWorkshop(Json);
+ 		return;
+ 	}
+@@ -782,6 +791,16 @@ void ARCVals::Follow(const rc::Sim& Runner, double Dt)
+ 		CandleGlow->SetWorldLocation(RCConv::Position(Where));
+ 		CandleGlow->SetIntensity(static_cast<float>(Power * RCLight::Get(TEXT("cvela"), 1.f)));
+ 	}
++	if (LevelActor)
++	{
++		const std::vector<rc::Collider>& Cols = LevelActor->SimWorld.Cols;
++		const int32 Under = Runner.bGround && Runner.On >= 0 && Runner.On < static_cast<int32>(Cols.size()) ? Cols[Runner.On].Mover : -1;
++		for (FCue& Cue : Cues)
++		{
++			if (Cue.Step.Last < Cue.Step.First || !rc::Stepped(Cue.Step, Under, Runner.T, Beat)) continue;
++			if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->PlayNamed(Cue.Name, Cue.Variants, Cue.Volume);
++		}
++	}
+ 	if (Route.size() < 2) return;
+ 	const double Forward = -Runner.Z, Goal = Runner.bDone ? 1.0 : FMath::Min(0.985, rc::RouteProgress(Route, Runner.X, Forward));
+ 	Progress += (Goal - Progress) * (1 - FMath::Exp(-3 * Dt));
+@@ -950,6 +969,13 @@ void ARCVals::ReadCues(const TSharedPtr<FJsonObject>& Json)
+ 		Cue.Least = Num(Item, TEXT("cada"));   // suelto: al azar, entre "cada" y "hasta" segundos
+ 		Cue.Most = FMath::Max(Cue.Least, Num(Item, TEXT("hasta")));
+ 		Item->TryGetBoolField(TEXT("bucle"), Cue.bLoop);
++		const TArray<TSharedPtr<FJsonValue>>* Range = nullptr; // al pisar esos móviles y, con "repite", otra vez cada tantos compases
++		if (Item->TryGetArrayField(TEXT("pisa"), Range) && Range && Range->Num() == 2)
++		{
++			Cue.Step.First = static_cast<int32>((*Range)[0]->AsNumber());
++			Cue.Step.Last = static_cast<int32>((*Range)[1]->AsNumber());
++			Cue.Step.Every = Num(Item, TEXT("repite"));
++		}
+ 		if (!Cue.Name.IsEmpty()) Cues.Add(Cue);
+ 	}
+ }
+@@ -1268,22 +1294,7 @@ void ARCVals::DressJapan(const TSharedPtr<FJsonObject>& Json, const ARCLevelActo
+ 	{
+ 		UMaterialInstanceDynamic* Paint = Light(Hex(TEXT("ffc261")), 1.6f);
+ 		if (!Paint) return;
+-		for (const ARCLevelActor::FMoverPart& Item : Level.GetMoverParts())
+-		{
+-			if (Item.Mover != Mover) continue;
+-			TArray<USceneComponent*> Children;
+-			Item.Part->GetChildrenComponents(true, Children);
+-			for (USceneComponent* Child : Children)
+-			{
+-				UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Child);
+-				if (!Mesh) continue;
+-				const TArray<FName> Slots = Mesh->GetMaterialSlotNames();
+-				for (int32 Index = 0; Index < Slots.Num(); ++Index)
+-				{
+-					if (Slots[Index].ToString().Contains(TEXT("M_jpAviso"))) Mesh->SetMaterial(Index, Paint);
+-				}
+-			}
+-		}
++		PaintMover(Level, Mover, TEXT("M_jpAviso"), Paint);
+ 		TrayEdges.Add({Mover, Paint, bPaw});
+ 	};
+ 
+@@ -1409,6 +1420,175 @@ void ARCVals::UpdateJapan(double Time, const FVector& Camera)
+ 	}
+ }
+ 
++// ---------- China, el dragón de papel ----------
++void ARCVals::PaintMover(const ARCLevelActor& Level, int32 Mover, const TCHAR* Slot, UMaterialInterface* Paint)
++{
++	for (const ARCLevelActor::FMoverPart& Item : Level.GetMoverParts())
++	{
++		if (Item.Mover != Mover) continue;
++		TArray<USceneComponent*> Children;
++		Item.Part->GetChildrenComponents(true, Children);
++		for (USceneComponent* Child : Children)
++		{
++			UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Child);
++			if (!Mesh) continue;
++			const TArray<FName> Slots = Mesh->GetMaterialSlotNames();
++			for (int32 Index = 0; Index < Slots.Num(); ++Index)
++			{
++				if (Slots[Index].ToString().Contains(Slot)) Mesh->SetMaterial(Index, Paint);
++			}
++		}
++	}
++}
++
++void ARCVals::MoveCopies(UInstancedStaticMeshComponent* Part, const std::vector<rc::Pose>& Poses)
++{
++	if (!Part) return;
++	TArray<FTransform> Copies;
++	Copies.Reserve(static_cast<int32>(Poses.size()));
++	for (const rc::Pose& Pose : Poses)
++	{
++		const rc::Quat Q = rc::ToEngine(Pose.Rot);
++		Copies.Add(FTransform(FQuat(Q.X, Q.Y, Q.Z, Q.W), RCConv::Position(Pose.Pos), RCConv::Scale(Pose.Scale)));
++	}
++	if (Part->GetInstanceCount() != Copies.Num())
++	{
++		Part->ClearInstances();
++		Part->AddInstances(Copies, false);
++	}
++	else Part->BatchUpdateInstancesTransforms(0, Copies, false, true, true);
++}
++
++void ARCVals::PaintChina()
++{
++	using namespace RCValsFile;
++	UMaterialInstanceDynamic* Lights = Light(Hex(TEXT("ffbe52")), 1.15f);
++	Paints.Add(TEXT("M_chLuz"), Lights);
++	if (Lights) Beats.Add(FBeat{Lights, 1.15f, 0.7f});
++}
++
++void ARCVals::DressChina(const TSharedPtr<FJsonObject>& Json, const ARCLevelActor& Level)
++{
++	using namespace RCValsFile;
++	AddMesh(TEXT("SM_China_Verdes"));
++	AddMesh(TEXT("SM_China_Penas_Static"), Material(TEXT("M_RC_Pena")));
++	AddMesh(TEXT("SM_China_Cuello"));
++	UStaticMesh* Ball = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
++	if (UMaterialInterface* Mist = Material(TEXT("M_RC_Nubes_china")))
++	{
++		if (UStaticMeshComponent* Clouds = AddShape(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")), Mist))
++		{
++			// a 380 m ya son del color del horizonte: con este tamaño nunca se ve su borde
++			Clouds->SetCastShadow(false);
++			Clouds->SetRelativeLocation(RCConv::Position(0, Num(Json, TEXT("nubes"), -10), -75));
++			Clouds->SetRelativeScale3D(FVector(1200, 1200, 1));
++			Clouds->SetTranslucentSortPriority(-10); // antes que los halos
++		}
++	}
++
++	const std::vector<rc::Mover>& Movers = Level.SimWorld.Movers;
++	const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
++	if (Json->TryGetArrayField(TEXT("faroles"), Values) && Values)
++	{
++		for (const TSharedPtr<FJsonValue>& Value : *Values)
++		{
++			const int32 Mover = static_cast<int32>(Value->AsNumber());
++			UMaterialInstanceDynamic* Paint = Mover >= 0 && Mover < static_cast<int32>(Movers.size()) ? Light(Hex(TEXT("ffc261")), 1.6f) : nullptr;
++			if (!Paint) continue;
++			PaintMover(Level, Mover, TEXT("M_chAviso"), Paint);
++			LampEdges.Add({Paint, Movers[Mover].Ph, Movers[Mover].Cycle});
++		}
++	}
++
++	const FObj* One = nullptr;
++	if (Json->TryGetObjectField(TEXT("dragon"), One) && One)
++	{
++		const FObj& Item = *One;
++		Dragon.X = Num(Item, TEXT("x"));
++		Dragon.Y = Num(Item, TEXT("y"));
++		Dragon.From = Num(Item, TEXT("f"));
++		Dragon.Rise = Num(Item, TEXT("sube"));
++		Dragon.Long = FMath::Max(Num(Item, TEXT("largo"), 1), 0.01);
++		Dragon.Wide = Num(Item, TEXT("ancho"), 3);
++		Dragon.Side = Num(Item, TEXT("amp"));
++		Dragon.High = Num(Item, TEXT("alto"));
++		Dragon.Wave = FMath::Max(Num(Item, TEXT("onda"), 24), 0.01);
++		Dragon.Cycle = FMath::Max(Num(Item, TEXT("ciclo"), 6), 0.01);
++		Dragon.Calm = FMath::Max(Num(Item, TEXT("calma"), 8), 0.01);
++		DragonRows = static_cast<int32>(Num(Item, TEXT("aletas")));
++		if (Item->TryGetArrayField(TEXT("cabeza"), Values) && Values) Point(*Values, DragonHeadAt);
++		if (Item->TryGetArrayField(TEXT("perla"), Values) && Values) Point(*Values, DragonPearlAt);
++
++		const auto Body = [this](const TCHAR* Part, const TCHAR* Paint) -> UMaterialInstanceDynamic*
++		{
++			UMaterialInterface* Base = Material(Paint);
++			UMaterialInstanceDynamic* Made = Base ? UMaterialInstanceDynamic::Create(Base, this) : nullptr;
++			UStaticMeshComponent* Strip = AddMesh(Part, Made);
++			if (Strip) Strip->SetBoundsScale(1.3f); // el material aparta el cuerpo hasta 2 m
++			return Made;
++		};
++		DragonBack = Body(TEXT("SM_China_Lomo"), TEXT("M_RC_Dragon_Lomo"));
++		DragonScales = Body(TEXT("SM_China_Escamas"), TEXT("M_RC_Dragon_Escamas"));
++		const TCHAR* const Fins[] = {TEXT("SM_China_Aleta_D"), TEXT("SM_China_Aleta_I")};
++		for (int32 Side = 0; Side < 2; ++Side)
++		{
++			DragonFin[Side] = AddInstances(Mesh(Fins[Side]), Material(TEXT("M_RC_Aleta")), 0);
++			if (DragonFin[Side]) DragonFin[Side]->SetCastShadow(true);
++		}
++		if (const TObjectPtr<UMaterialInstanceDynamic>* Lights = Paints.Find(TEXT("M_chLuz"))) DragonLights = AddInstances(Ball, *Lights, 0);
++		const TCHAR* const Names[] = {TEXT("SM_China_Cabeza"), TEXT("SM_China_Boca"), TEXT("SM_China_Bigote_I"), TEXT("SM_China_Bigote_D")};
++		for (int32 Index = 0; Index < 4; ++Index) DragonParts[Index] = AddMesh(Names[Index]);
++		DragonPearl = AddMesh(TEXT("SM_China_Perla"));
++	}
++
++	if (Json->TryGetArrayField(TEXT("globos"), Values) && Values)
++	{
++		for (const TSharedPtr<FJsonValue>& Value : *Values)
++		{
++			const TArray<TSharedPtr<FJsonValue>>& Row = Value->AsArray();
++			if (Row.Num() == 5) SkyLamps.push_back({{Row[0]->AsNumber(), Row[1]->AsNumber(), Row[2]->AsNumber()}, Row[3]->AsNumber(), Row[4]->AsNumber()});
++		}
++		SkyLampParts = AddInstances(Mesh(TEXT("SM_China_Globo")), Light(Hex(TEXT("ff9440")), 1.5f), 0);
++	}
++}
++
++void ARCVals::UpdateChina(double Time, double Beating)
++{
++	using namespace RCValsFile;
++	for (FLampEdge& Item : LampEdges)
++	{
++		const int32 Shown = rc::Sinking(Item.Phase, Item.Cycle, Time, Beat) ? 1 : 0;
++		if (Shown == Item.Shown) continue;
++		Item.Shown = Shown;
++		Item.Paint->SetVectorParameterValue(ColorName, Hex(Shown ? TEXT("35b8ff") : TEXT("ffc261")));
++		Item.Paint->SetScalarParameterValue(StrengthName, Shown ? 1.7f : 1.6f);
++	}
++	const float Phase = static_cast<float>(rc::DragonPhase(Dragon, Time, Beat));
++	if (DragonBack) DragonBack->SetScalarParameterValue(TEXT("Fase"), Phase);
++	if (DragonScales)
++	{
++		DragonScales->SetScalarParameterValue(TEXT("Fase"), Phase);
++		DragonScales->SetScalarParameterValue(StrengthName, static_cast<float>(0.42 + 0.3 * Beating));
++	}
++	std::vector<rc::Pose> Fins[2], Lights;
++	for (int32 Index = 0; Index < DragonRows; ++Index)
++	{
++		const std::vector<rc::Pose> Row = rc::DragonFins(Dragon, Index, DragonRows, Time, Beat);
++		Fins[0].push_back(Row[0]);
++		Fins[1].push_back(Row[1]);
++		Lights.push_back(Row[2]);
++		Lights.push_back(Row[3]);
++	}
++	for (int32 Side = 0; Side < 2; ++Side) MoveCopies(DragonFin[Side], Fins[Side]);
++	MoveCopies(DragonLights, Lights);
++	const std::vector<rc::Pose> Head = rc::DragonHead(DragonHeadAt, Time, Beat);
++	for (int32 Index = 0; Index < 4; ++Index) Put(DragonParts[Index], Head[Index]);
++	Put(DragonPearl, rc::DragonPearl(DragonPearlAt, Time, Beat));
++	std::vector<rc::Pose> Lamps;
++	for (const rc::SkyLamp& Item : SkyLamps) Lamps.push_back(rc::SkyLampAt(Item, Time, Beat));
++	MoveCopies(SkyLampParts, Lamps);
++}
++
+ // ---------- cada cuadro ----------
+ void ARCVals::Sounds(double Time, const FVector& Camera)
+ {
+@@ -1491,6 +1671,7 @@ void ARCVals::Update(double Time, const FVector& Camera, bool bSounds)
+ 	if (Route.size() > 1) UpdateWorkshop(Time, Beating);
+ 	if (Sky == TEXT("puerto")) UpdateHarbor(Time, Camera);
+ 	if (Sky == TEXT("japon")) UpdateJapan(Time, Camera);
++	if (Sky == TEXT("china")) UpdateChina(Time, Beating);
+ 	if (Boat)
+ 	{
+ 		const rc::Pose Pose = rc::Boat(Time);
+diff --git a/Source/CheesyDoesIt/RCGame/RCValsActor.h b/Source/CheesyDoesIt/RCGame/RCValsActor.h
+index 231e7f9..1881c87 100644
+--- a/Source/CheesyDoesIt/RCGame/RCValsActor.h
++++ b/Source/CheesyDoesIt/RCGame/RCValsActor.h
+@@ -46,7 +46,7 @@ public:
+ 	void Update(double Time, const FVector& Camera, bool bSounds);
+ 	// Lo que mira al jugador: luz principal y agujas del taller. Se llama antes de Update
+ 	void Follow(const rc::Sim& Runner, double Dt);
+-	// "noche", "aurora", "alba", "plaza", "taller", "cueva", "puerto" o "japon" si el nivel trae cielo propio; vacío si no
++	// "noche", "aurora", "alba", "plaza", "taller", "cueva", "puerto", "japon" o "china" si el nivel trae cielo propio; vacío si no
+ 	const FString& SkyName() const { return Sky; }
+ 	// Lección que toca a este avance ("rodar", "saltar"...), o vacío. Solo la cueva las trae
+ 	FString LessonAt(double Forward) const;
+@@ -109,7 +109,7 @@ private:
+ 	UStaticMeshComponent* BoatFlame = nullptr;
+ 
+ 	// ---------- sonidos propios del lugar ("sonidos" en <nivel>_extra.json) ----------
+-	struct FCue { FString Name; int32 Variants = 0; float Volume = 0; rc::Vec3 Where; double Cycle = 0, Phase = 0, At = 0; double Least = 0, Most = 0, Next = -1; bool bLoop = false, bEverywhere = false; };
++	struct FCue { FString Name; int32 Variants = 0; float Volume = 0; rc::Vec3 Where; double Cycle = 0, Phase = 0, At = 0; double Least = 0, Most = 0, Next = -1; bool bLoop = false, bEverywhere = false; rc::StepCue Step; };
+ 	void ReadCues(const TSharedPtr<FJsonObject>& Json);
+ 	void PlayCues(double Before, double Time, const FVector& Camera);
+ 	TArray<FCue> Cues;
+@@ -164,6 +164,28 @@ private:
+ 	rc::CatArm CatReach;
+ 	int32 CatMover = -1;
+ 
++	// ---------- China, el dragón de papel ----------
++	// borde de un farol volador: ámbar si sube y azul si baja
++	struct FLampEdge { UMaterialInstanceDynamic* Paint = nullptr; double Phase = 0, Cycle = 6; int32 Shown = -1; };
++	void PaintChina();
++	void DressChina(const TSharedPtr<FJsonObject>& Json, const ARCLevelActor& Level);
++	void UpdateChina(double Time, double Beating);
++	// pone Paint en los huecos Slot de la pieza que mueve Mover
++	static void PaintMover(const ARCLevelActor& Level, int32 Mover, const TCHAR* Slot, UMaterialInterface* Paint);
++	static void MoveCopies(UInstancedStaticMeshComponent* Part, const std::vector<rc::Pose>& Poses);
++	TArray<FLampEdge> LampEdges;
++	rc::Dragon Dragon;
++	int32 DragonRows = 0;
++	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> DragonBack;
++	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> DragonScales;
++	UInstancedStaticMeshComponent* DragonFin[2] = {};
++	UInstancedStaticMeshComponent* DragonLights = nullptr;
++	UStaticMeshComponent* DragonParts[4] = {}; // cabeza, boca y bigotes
++	UStaticMeshComponent* DragonPearl = nullptr;
++	rc::Vec3 DragonHeadAt, DragonPearlAt;
++	std::vector<rc::SkyLamp> SkyLamps;
++	UInstancedStaticMeshComponent* SkyLampParts = nullptr;
++
+ 	// ---------- Plaza Mayor ----------
+ 	struct FStringPart { UStaticMeshComponent* Part = nullptr; UMaterialInstanceDynamic* Paint = nullptr; };
+ 	struct FArchGlow { UStaticMeshComponent* Parts[3] = {}; };
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+index a8e2386..9bbc4b8 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+@@ -26,7 +26,7 @@ namespace rcui
+ 			{"japon", EText::JaponName, EText::JaponText, 2},
+ 			{"puerto", EText::PuertoName, EText::PuertoText, 2},
+ 			{"cielo1", EText::Cielo1Name, EText::Cielo1Text, 3},
+-			{"china", EText::ChinaName, EText::ChinaText, 4},
++			{"china", EText::ChinaName, EText::ChinaText, 3},
+ 			{"cielo2", EText::Cielo2Name, EText::Cielo2Text, 4},
+ 			{"cielo3", EText::Cielo3Name, EText::Cielo3Text, 5},
+ 			{"noche", EText::NocheName, EText::NocheText, 5},
+diff --git a/Tests/lugar_js.cjs b/Tests/lugar_js.cjs
+index a92c170..1c49175 100644
+--- a/Tests/lugar_js.cjs
++++ b/Tests/lugar_js.cjs
+@@ -7,7 +7,7 @@ const src=['p2.js','p3.js','level_gadgets.js','level_tejados.js','nivel_'+ID+'.j
+ const G=new Function('T','document','window','calm','sim',src+'\nmakeMaterials();return {LEVELS,World,Sim,WHEELS,NOI}')(T,document,win,false,null);
+ const J=JSON.parse(fs.readFileSync(path.join(__dirname,'../Content/Data/'+ID+'.json'),'utf8')),L=G.LEVELS.find(l=>l.id===ID),W=G.World(new T.Scene());L.build(W);W.floor=L.floor;W.snap=W.cols.map(c=>({...c}));
+ const bad=[],eq=(a,b,k)=>{if(Math.abs((a??0)-(b??0))>1e-9)bad.push(`${k}: ${a} / ${b}`)};
+-eq(J.cols.length,W.cols.length,'cols');eq(J.movers.length,W.movers.length,'movers');J.cols.forEach((c,k)=>{for(const f of c.t==='b'?['x0','x1','z0','z1','y0','y1','bot']:c.t==='c'?['cx','cz','r','y0','y1','bot']:['cx','cy','cz','r'])eq(c[f],W.cols[k][f],k+f)});
++eq(J.cols.length,W.cols.length,'cols');eq(J.movers.length,W.movers.length,'movers');J.cols.forEach((c,k)=>{for(const f of c.t==='b'?['x0','x1','z0','z1','y0','y1','bot']:c.t==='c'?['cx','cz','r','y0','y1','bot']:['cx','cy','cz','r'])eq(c[f]-(/^(y0|y1|bot)$/.test(f)&&c.mover>=0?J.movers[c.mover].base||0:0),W.cols[k][f],k+f)}); // en el dragón, base es la subida que ya va en el choque
+ W.checks.forEach((c,k)=>{for(const f of ['x','y','z','yaw','r'])eq(J.checks[k][f],c[f],'control'+k+f)});W.bits.forEach((c,k)=>{for(const f of 'xyz')eq(J.bits[k][f],c[f],'quesito'+k+f)});for(const f of ['x','y','z','r'])eq(J.goal[f],W.goal[f],'meta'+f);eq(J.floor,L.floor,'suelo');eq(J.drop,W.drop,'caída');
+ console.log(`${ID}: ${W.cols.length} colisiones, ${W.movers.length} móviles; diferencias con el prototipo: ${bad.length}`,bad.slice(0,5).join('; '));if(bad.length)process.exitCode=1;
+ const o=[`floor ${J.floor} ${J.drop||0}`,`start ${J.start.x} ${J.start.y} ${J.start.z} ${J.start.yaw}`,`goal ${J.goal.x} ${J.goal.y} ${J.goal.z} ${J.goal.r}`];
+diff --git a/Tests/simular.ps1 b/Tests/simular.ps1
+index 7a23ec3..01be9bf 100644
+--- a/Tests/simular.ps1
++++ b/Tests/simular.ps1
+@@ -2,7 +2,7 @@
+ param([string]$Filtro='*')
+ $raiz=Split-Path $PSScriptRoot; $o="$raiz\Saved\Guiones"; New-Item -ItemType Directory -Force "$o\fuera","$o\obj" | Out-Null
+ $inv=[Globalization.CultureInfo]::InvariantCulture; function N($x){ ([double]$x).ToString('R',$inv) }
+-foreach($id in 'nubes','cocina','paris','cielo1','cielo2','cielo3','relojero','cueva','puerto','japon'){ $J=Get-Content "$raiz\Content\Data\$id.json" -Raw | ConvertFrom-Json; $s=$J.start; $g=$J.goal
++foreach($id in 'nubes','cocina','paris','cielo1','cielo2','cielo3','relojero','cueva','puerto','japon','china'){ $J=Get-Content "$raiz\Content\Data\$id.json" -Raw | ConvertFrom-Json; $s=$J.start; $g=$J.goal
+  $l=@("floor $(N $J.floor) $(N $J.drop)","start $(N $s.x) $(N $s.y) $(N $s.z) $(N $s.yaw)","goal $(N $g.x) $(N $g.y) $(N $g.z) $(N $g.r)")
+  $l+=foreach($c in $J.cols){ switch($c.t){ 'b'{"box $(N $c.x0) $(N $c.x1) $(N $c.z0) $(N $c.z1) $(N $c.y0) $(N $c.y1) $(N $c.bot) $([int]$c.lost) $($c.mover)"} 'c'{"cyl $(N $c.cx) $(N $c.cz) $(N $c.r) $(N $c.y0) $(N $c.y1) $(N $c.bot) $([int]$c.lost) $($c.mover)"} 's'{"sph $(N $c.cx) $(N $c.cy) $(N $c.cz) $(N $c.r) $($c.mover)"} } }
+  $l+=foreach($m in $J.movers){ switch($m.kind){ 'slide'{"slide $('xyz'.IndexOf($m.axis)) $(N $m.amp) $(N $m.w)"} 'pendulum'{"pend $(N $m.x) $(N $m.y) $(N $m.z) $(N $m.L) $(N $m.amp) $(N $m.w) $(N $m.ph)"} 'pulley'{"pulley $(N $m.range) $(N $m.vmax) $(N $m.acc) $(N $m.wait) $([int]$m.sack)"} 'sink'{"sink $(N $m.amp) $(N $m.ph) $(N $m.beat) $(N $m.cycle) $(N $m.down) $(N $m.ramp)"} 'bellows'{"bellows $(N $m.amp) $(N $m.ph) $(N $m.beat) $(N $m.open) $(N $m.hold) $(N $m.shut)"} 'glide'{"glide $(N $m.x) $(N $m.y) $(N $m.z) $(N $m.ph) $(N $m.beat) $(N $m.cycle) $(N $m.start) $(N $m.open) $(N $m.hold) $(N $m.shut) $([int]$m.back)"} 'sway'{"sway $(N $m.x) $(N $m.y) $(N $m.z) $(N $m.ph) $(N $m.beat) $(N $m.cycle) $(N $m.lag)"} 'pulleyMate'{'mate'} 'balloon'{"balloon $(N $m.range) $(N $m.vmax) $(N $m.acc) $(N $m.wait)"} default{throw "pieza desconocida: $($m.kind)"} } }
+diff --git a/Tests/vigilar.cpp b/Tests/vigilar.cpp
+index d568f76..7604362 100644
+--- a/Tests/vigilar.cpp
++++ b/Tests/vigilar.cpp
+@@ -151,11 +151,11 @@ int main(int Argc, char** Argv)
+ 	const std::string Tests = Argv[2];
+ 	for (int I = 3; I < Argc; ++I) Route(Argv[I]);
+ 	std::printf(" %d rutas\n", Argc - 3);
+-	for (const char* Level : {"nubes", "cocina", "paris", "cielo1", "cielo2", "cielo3", "relojero", "cueva", "puerto", "japon"}) Monkey(Level);
++	for (const char* Level : {"nubes", "cocina", "paris", "cielo1", "cielo2", "cielo3", "relojero", "cueva", "puerto", "japon", "china"}) Monkey(Level);
+ 	for (int Count = 1; Count <= 4; ++Count)
+ 	{
+ 		Shared(Tests + "/guiones_vistas/paris_compartido.txt", Tests + "/guiones_vistas/paris_atajo_compartido.txt", Count, 4);
+-		for (const char* Level : {"cielo1", "cielo2", "cielo3", "relojero", "cueva", "puerto", "japon"}) Mixed(Tests + "/guiones/" + Level + ".txt", Count);
++		for (const char* Level : {"cielo1", "cielo2", "cielo3", "relojero", "cueva", "puerto", "japon", "china"}) Mixed(Tests + "/guiones/" + Level + ".txt", Count);
+ 	}
+ 	for (int Count = 2; Count <= 4; ++Count) Games(Count, 60);
+ 	std::printf("%s\n", Failed ? "HAY FALLOS" : "TODO BIEN");

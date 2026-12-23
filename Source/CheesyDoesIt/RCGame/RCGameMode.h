@@ -71,6 +71,7 @@ public:
 	void TurnMenuCamera(double Amount);
 	void ButtonSound();
 	// INTERFAZ: ayudas
+	void ChooseLanguage(const FString& Code);
 	void ChooseMeter(int32 Value);
 	void ChooseShake(bool bOn);
 	void ChooseHints(bool bOn);

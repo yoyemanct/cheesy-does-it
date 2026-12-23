@@ -24,8 +24,10 @@ namespace rcui
 			{"cocina", EText::CocinaName, EText::CocinaText, 2},
 			{"relojero", EText::RelojeroName, EText::RelojeroText, 3},
 			{"japon", EText::JaponName, EText::JaponText, 3},
+			{"cielo1", EText::Cielo1Name, EText::Cielo1Text, 3},
 			{"china", EText::ChinaName, EText::ChinaText, 4},
-			{"cielo", EText::CieloName, EText::CieloText, 5},
+			{"cielo2", EText::Cielo2Name, EText::Cielo2Text, 4},
+			{"cielo3", EText::Cielo3Name, EText::Cielo3Text, 5},
 			{"noche", EText::NocheName, EText::NocheText, 5},
 		};
 		const char* const MedalArt[] = {"", "Medalla_bronce", "Medalla_plata", "Medalla_oro"};
@@ -42,12 +44,12 @@ namespace rcui
 		return Text;
 	}
 
-	std::string Seconds(double Value)
+	std::string Seconds(double Value, const std::string& Decimal)
 	{
 		char Text[32];
 		std::snprintf(Text, sizeof(Text), "%.2f", Value);
 		std::string S = Text;
-		std::replace(S.begin(), S.end(), '.', ',');
+		if (const size_t Dot = S.find('.'); Dot != std::string::npos) S.replace(Dot, 1, Decimal);
 		return S;
 	}
 
@@ -73,9 +75,43 @@ namespace rcui
 		return L.Gold > 0 && Value <= L.Gold ? 3 : L.Silver > 0 && Value <= L.Silver ? 2 : L.Bronze > 0 && Value <= L.Bronze ? 1 : 0;
 	}
 
+	// Trozos que no se parten al cambiar de línea, cada uno con su espacio final. En japonés y chino, letra por letra:
+	// la puntuación de cierre nunca empieza una línea y la de apertura nunca la termina.
+	std::vector<std::string> Pieces(const std::string& S)
+	{
+		static const std::string Closing = "、。，．：；！？）」』】〉》…ー々ぁぃぅぇぉっゃゅょァィゥェォッャュョ％", Opening = "（「『【〈《";
+		std::vector<std::string> Out;
+		std::string Word;
+		bool bWideBefore = false, bOpenBefore = false;
+		for (size_t At = 0; At < S.size();)
+		{
+			const unsigned char First = static_cast<unsigned char>(S[At]);
+			const size_t Bytes = First >= 0xF0 ? 4 : First >= 0xE0 ? 3 : First >= 0xC0 ? 2 : 1;
+			const std::string Letter = S.substr(At, Bytes);
+			At += Bytes;
+			const bool bWide = Bytes == 4 || (Bytes == 3 && First >= 0xE3);
+			const bool bCloses = Bytes == 3 && Closing.find(Letter) != std::string::npos;
+			const bool bCut = !Word.empty() && !bOpenBefore && !bCloses && ((bWide || bWideBefore) || Word.back() == ' ');
+			if (bCut && Letter != " ")
+			{
+				Out.push_back(Word);
+				Word.clear();
+			}
+			Word += Letter;
+			bWideBefore = bWide;
+			bOpenBefore = Bytes == 3 && Opening.find(Letter) != std::string::npos;
+		}
+		if (!Word.empty()) Out.push_back(Word);
+		return Out;
+	}
+
 	static const Place* FindPlace(const std::string& Id)
 	{
-		std::string Base = Id;
+		for (const Place& P : Catalog)
+		{
+			if (Id == P.Id) return &P;
+		}
+		std::string Base = Id; // «paris2» se presenta como «paris»
 		while (!Base.empty() && Base.back() >= '0' && Base.back() <= '9') Base.pop_back();
 		for (const Place& P : Catalog)
 		{
@@ -319,20 +355,20 @@ namespace rcui
 		const float Step = Size * 1.35f;
 		float Y = Top;
 		std::string Current;
-		size_t At = 0;
-		while (At <= S.size())
+		for (const std::string& Word : Pieces(S))
 		{
-			const size_t Space = std::min(S.find(' ', At), S.size());
-			const std::string Word = S.substr(At, Space - At), Longer = Current.empty() ? Word : Current + " " + Word;
-			if (!Current.empty() && H->Measure(Font, Size, Longer).X > InW)
+			std::string Longer = Current + Word, Seen = Longer;
+			while (!Seen.empty() && Seen.back() == ' ') Seen.pop_back();
+			if (!Current.empty() && H->Measure(Font, Size, Seen).X > InW)
 			{
+				while (Current.back() == ' ') Current.pop_back();
 				Str(Current, X, Y + Step / 2, Font, Size, Rgb, 0, InW);
 				Y += Step;
 				Current = Word;
 			}
 			else Current = Longer;
-			At = Space + 1;
 		}
+		while (!Current.empty() && Current.back() == ' ') Current.pop_back();
 		Str(Current, X, Y + Step / 2, Font, Size, Rgb, 0, InW);
 		return Y + Step - Top;
 	}
@@ -615,7 +651,7 @@ namespace rcui
 			Angle = 9;
 			PivotX = X + 1151;
 			PivotY = Y + 51;
-			Image(std::string("Etiqueta_") + Art(L.Id), PivotX - 113, PivotY - 113, 226, 226);
+			Image(M.Folder + "Etiqueta_" + Art(L.Id), PivotX - 113, PivotY - 113, 226, 226);
 			Angle = 0;
 
 			for (float Dot = First - 100; Dot <= W - First + 100; Dot += 14) Box(Dot, CenterY - 3, 6, 6, 3, Cheese, 0.75f);
@@ -624,7 +660,7 @@ namespace rcui
 				const Level& Each = M.Levels[static_cast<size_t>(Index)];
 				const float CX = First + Pitch * static_cast<float>(Index), Size = Index == Place ? std::min(186.f, Pitch + 10) : std::min(146.f, Pitch - 24);
 				if (Index == Place) Box(CX - Size / 2 - 9, CenterY - Size / 2 - 9, Size + 18, Size + 18, Size, Cheese);
-				Image(std::string("Etiqueta_") + Art(Each.Id), CX - Size / 2, CenterY - Size / 2, Size, Size);
+				Image(M.Folder + "Etiqueta_" + Art(Each.Id), CX - Size / 2, CenterY - Size / 2, Size, Size);
 				if (const int Won = Medal(Each, Each.Best)) Image(MedalArt[Won], CX + Size / 2 - 48, CenterY + Size / 2 - 54, 54, 54);
 			}
 		}
@@ -743,11 +779,11 @@ namespace rcui
 	{
 		Box(0, 0, W, Hh, 0, Wine, 0.55f);
 		const float X = W / 2 - 650, IX = X + 44, IW = 1212;
-		const int Rows[4] = {3, 5, 8, M.Mode == EMode::Pause ? 3 : 4};
-		Paper(X, 80, 1300, 180 + static_cast<float>(Rows[Tab]) * 72 + (Tab == 3 ? 60.f : Tab == 1 ? 58.f : Tab == 2 ? 24.f : 0.f));
+		const int Rows[4] = {(M.Mode == EMode::Pause ? 3 : 4) + (M.Languages > 1 ? 1 : 0), 3, 5, 8};
+		Paper(X, 80, 1300, 180 + static_cast<float>(Rows[Tab]) * 72 + (Tab == 0 ? 60.f : Tab == 2 ? 58.f : Tab == 3 ? 24.f : 0.f));
 		Str(T(EText::Settings), X + 52, 154, EFont::Title, 54, Wax, 0, 330);
 		float Y = 222;
-		if (Tab == 0)
+		if (Tab == 1)
 		{
 			for (int Which = 0; Which < 3; ++Which)
 			{
@@ -755,13 +791,13 @@ namespace rcui
 				Row(IX, Y, IW, T(static_cast<EText>(static_cast<int>(EText::VolumeAll) + Which)), "", T(EText::Percent, {std::to_string(Percent)}), M.Volume[Which], [this, Which](int Dir) { H->ChangeVolume(Which, Dir); });
 			}
 		}
-		else if (Tab == 1)
+		else if (Tab == 2)
 		{
 			const EText Labels[4] = {EText::Window, EText::Resolution, EText::Quality, EText::VSync};
 			for (int Which = 0; Which < 4; ++Which) Row(IX, Y, IW, T(Labels[Which]), Which == 3 ? T(EText::VSyncHint) : "", M.Graphics[Which], -1, [this, Which](int Dir) { H->ChangeGraphics(Which, Dir); });
 			Row(IX, Y, IW, T(EText::Apply), T(EText::ApplyHint), "", -1, nullptr, [this]() { H->ApplyGraphics(); });
 		}
-		else if (Tab == 2)
+		else if (Tab == 3)
 		{
 			Str(T(EText::Keyboard), IX + 730, Y + 14, EFont::Bold, 24, Brown, 1);
 			Str(T(EText::Pad), IX + 1040, Y + 14, EFont::Bold, 24, Brown, 1);
@@ -784,8 +820,10 @@ namespace rcui
 		}
 		else
 		{
-			// cambiar Asistido o Real reinicia la partida: solo se ofrece fuera de ella
-			if (M.Mode != EMode::Pause) Row(IX, Y, IW, T(EText::Balance), T(EText::BalanceHint), T(M.bEasy ? EText::Easy : EText::Real), -1, [this](int) { H->SetEasy(!M.bEasy); });
+			// el nombre del idioma va escrito en ese idioma, y la ayuda dice «idioma» en otro: así lo encuentra quien no entiende el actual
+			if (M.Languages > 1) Row(IX, Y, IW, T(EText::Language), T(EText::LanguageHint), M.Language, -1, [this](int Dir) { H->ChangeLanguage(Dir); });
+			// cambiar Relajado o Real reinicia la partida: solo se ofrece fuera de ella
+			if (M.Mode != EMode::Pause) Row(IX, Y, IW, T(EText::Mode), T(EText::ModeHint), T(M.bEasy ? EText::Easy : EText::Real), -1, [this](int) { H->SetEasy(!M.bEasy); });
 			Row(IX, Y, IW, T(EText::Meter), T(EText::MeterHint), T(static_cast<EText>(static_cast<int>(EText::MeterAuto) + M.Meter)), -1, [this](int Dir) { H->SetMeter((M.Meter + Dir + 3) % 3); });
 			Row(IX, Y, IW, T(EText::Shake), "", T(M.bShake ? EText::Yes : EText::No), -1, [this](int) { H->SetShake(!M.bShake); });
 			Row(IX, Y, IW, T(EText::Hints), "", T(M.bHints ? EText::Yes : EText::No), -1, [this](int) { H->SetHints(!M.bHints); });
@@ -794,11 +832,11 @@ namespace rcui
 		const int Shown = Tab;
 		float TabX = X + 1300 - 52;
 		float TabSize = 27, Sum = 0;
-		for (int Index = 0; Index < 4; ++Index) Sum += H->Measure(EFont::Title, 27, T(static_cast<EText>(static_cast<int>(EText::TabSound) + Index))).X;
+		for (int Index = 0; Index < 4; ++Index) Sum += H->Measure(EFont::Title, 27, T(static_cast<EText>(static_cast<int>(EText::TabGame) + Index))).X;
 		if (Sum > 610) TabSize = std::floor(27 * 610 / Sum); // las cuatro caben junto al título
 		for (int Index = 3; Index >= 0; --Index)
 		{
-			const std::string Name = T(static_cast<EText>(static_cast<int>(EText::TabSound) + Index));
+			const std::string Name = T(static_cast<EText>(static_cast<int>(EText::TabGame) + Index));
 			const float Wide = H->Measure(EFont::Title, TabSize, Name).X + 52;
 			TabX -= Wide;
 			if (Index == Shown) Box(TabX, 126, Wide, 56, 16, Wax);
@@ -807,7 +845,7 @@ namespace rcui
 			TabX -= 10;
 		}
 		std::vector<Hint> Hints = {{T(EText::KeyTab), "RB", T(EText::OtherTab), [this]() { Tab = (Tab + 1) % 4; }}};
-		if (Tab != 2) Hints.push_back({"LR", "DPAD", T(EText::Change), nullptr});
+		if (Tab != 3) Hints.push_back({"LR", "DPAD", T(EText::Change), nullptr});
 		Hints.push_back({T(EText::KeyEsc), "B", T(EText::Back), [this]() { GoBack(); }});
 		Footer(Hints);
 	}
@@ -936,7 +974,7 @@ namespace rcui
 		if (M.bRecord)
 		{
 			Str(T(EText::NewRecord), TX + Wide + 30, Y + (M.PreviousBest >= 0 ? 162.f : 184.f), EFont::Bold, 32, SeaText, 0, TW - Wide - 30);
-			if (M.PreviousBest >= 0) Str(T(EText::LessTime, {Seconds(M.PreviousBest - M.Time)}), TX + Wide + 30, Y + 204, EFont::Bold, 32, SeaText, 0, TW - Wide - 30);
+			if (M.PreviousBest >= 0) Str(T(EText::LessTime, {Seconds(M.PreviousBest - M.Time, M.Decimal)}), TX + Wide + 30, Y + 204, EFont::Bold, 32, SeaText, 0, TW - Wide - 30);
 		}
 		else if (M.PreviousBest >= 0) Str(T(EText::YourBestIs, {Time(M.PreviousBest)}), TX + Wide + 30, Y + 184, EFont::Bold, 30, Brown, 0, TW - Wide - 30);
 		float At = Y + 272;
@@ -955,7 +993,7 @@ namespace rcui
 				Str(Time(Marks[Index]), Where(Marks[Index]), At + 90, EFont::Bold, 23, Wine, 1);
 			}
 			const double Next = Won == 0 ? L.Bronze : Won == 1 ? L.Silver : L.Gold;
-			Str(Won == 3 ? T(EText::AllMedals) : T(EText::MissingFor, {Seconds(M.Time - Next), T(Won == 0 ? EText::TheBronze : Won == 1 ? EText::TheSilver : EText::TheGold)}), TX, At + 152, EFont::Text, 28, Wine, 0, TW);
+			Str(Won == 3 ? T(EText::AllMedals) : T(EText::MissingFor, {Seconds(M.Time - Next, M.Decimal), T(Won == 0 ? EText::TheBronze : Won == 1 ? EText::TheSilver : EText::TheGold)}), TX, At + 152, EFont::Text, 28, Wine, 0, TW);
 			At += 184;
 		}
 		float FX = TX;
@@ -981,7 +1019,7 @@ namespace rcui
 		Angle = -7;
 		PivotX = X - 170;
 		PivotY = Y + (bMedals ? 352.f : 260.f);
-		Image(std::string("EtiquetaG_") + Art(L.Id), PivotX - 310, PivotY - 310, 620, 620);
+		Image(M.Folder + "EtiquetaG_" + Art(L.Id), PivotX - 310, PivotY - 310, 620, 620);
 		Angle = 0;
 		if (Won) Image(MedalArt[Won], X + 24, PivotY - 98, 196, 196);
 	}

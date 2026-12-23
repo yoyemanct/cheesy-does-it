@@ -93,10 +93,28 @@ def rotated_glb(data, turns):
                 if key == "POSITION":
                     acc["min"] = [min(v[k::3]) for k in range(3)]
                     acc["max"] = [max(v[k::3]) for k in range(3)]
+    whiten(doc, blob)
     js = json.dumps(doc, separators=(",", ":")).encode("utf-8")
     js += b" " * (-len(js) % 4)
     return (struct.pack("<IIIII", magic, 2, 20 + len(js) + 8 + len(blob), len(js), 0x4E4F534A) + js
             + struct.pack("<II", len(blob), 0x004E4942) + bytes(blob))
+
+
+def whiten(doc, blob):
+    """When only some materials of a mesh carry vertex colours, Interchange fills the others with red. Give them white."""
+    prims = [p for m in doc["meshes"] for p in m["primitives"]]
+    if not any("COLOR_0" in p["attributes"] for p in prims):
+        return
+    for p in prims:
+        if "COLOR_0" in p["attributes"]:
+            continue
+        n = doc["accessors"][p["attributes"]["POSITION"]]["count"]
+        blob += b"\0" * (-len(blob) % 4)
+        doc["bufferViews"].append({"buffer": 0, "byteOffset": len(blob), "byteLength": n * 12, "target": 34962})
+        blob += struct.pack("<3f", 1, 1, 1) * n
+        doc["accessors"].append({"bufferView": len(doc["bufferViews"]) - 1, "componentType": 5126, "count": n, "type": "VEC3"})
+        p["attributes"]["COLOR_0"] = len(doc["accessors"]) - 1
+    doc["buffers"][0]["byteLength"] = len(blob)
 
 
 def expected_bounds(info):

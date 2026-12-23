@@ -121,7 +121,9 @@ void ARCEnvironment::ApplyParis()
 	Sun->SetWorldRotation((-ToSun).Rotation());
 	Sun->SetIntensity(RCLight::Get(TEXT("sol"), 5.f));
 	Sun->SetLightColor(FLinearColor(1.f, RCLight::Get(TEXT("solv"), 0.62f), RCLight::Get(TEXT("sola"), 0.34f)));
-	SkyLight->SetIntensity(RCLight::Get(TEXT("relleno"), 2.5f));
+	SkyLight->SetIntensity(RCLight::Get(TEXT("relleno"), 10.f));
+	// el cielo violeta teñía de rosa lo blanco: el relleno se corrige hacia el azul
+	SkyLight->SetLightColor(FLinearColor(RCLight::Get(TEXT("rr"), 0.48f), RCLight::Get(TEXT("rg"), 1.f), RCLight::Get(TEXT("rb"), 0.64f)));
 	const float Below = RCLight::Get(TEXT("abajo"), 0.35f);
 	SkyLight->bLowerHemisphereIsBlack = Below <= 0.f;
 	SkyLight->SetLowerHemisphereColor(FLinearColor(1.f, 0.72f, 0.72f) * Below);
@@ -152,12 +154,13 @@ void ARCEnvironment::ApplyParis()
 	// Exposición fija: el globo rojo y las sombras largas harían bombear a la automática
 	FPostProcessSettings& S = Post->Settings;
 	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
-	S.AutoExposureBias = RCLight::Get(TEXT("expo"), 0.5f);
+	S.AutoExposureBias = RCLight::Get(TEXT("expo"), 0.38f);
 	S.ColorSaturation = FVector4(1.05, 1.05, 1.05, 1.0);
 }
 
 void ARCEnvironment::Apply(ERCAmbience Ambience)
 {
+	SkyLight->SetLightColor(FLinearColor::White);
 	// Lo que solo cambia París se fija siempre aquí, para que al volver a otro nivel no quede nada suyo
 	const bool bParis = Ambience == ERCAmbience::Paris, bKitchen = Ambience == ERCAmbience::Kitchen;
 	Dome->SetVisibility(bParis);

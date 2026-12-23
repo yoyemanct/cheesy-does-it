@@ -11,6 +11,7 @@
 #include "RCGame/RCGameMode.h"
 #include "RCGame/RCLevelActor.h"
 #include "RCGame/RCPawn.h"
+#include "RCUI/RCLang.h"
 
 ARCDuelActor::ARCDuelActor()
 {
@@ -80,8 +81,8 @@ void ARCDuelActor::Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* 
 	}
 	for (ARCPawn* Mouse : Mice) Mouse->Rig.Reset();
 
-	Game->Say(Players == 2 ? NSLOCTEXT("CheesyDoesIt", "DuelTwo", "Un arco, dos ratones")
-		: FText::Format(NSLOCTEXT("CheesyDoesIt", "DuelMore", "{0} arcos, {1} ratones"), Players - 1, Players), 1.6);
+	Game->Say(Players == 2 ? RCTEXT("DuelTwo", "Un arco, dos ratones")
+		: FText::Format(RCTEXT("DuelMore", "{0} arcos, {1} ratones"), Players - 1, Players), 1.6);
 }
 
 bool ARCDuelActor::IsBot(int32 Player) const { return !Input || !Input->Taken(Player); }
@@ -184,14 +185,14 @@ void ARCDuelActor::HandleEvents()
 			break;
 		}
 		case rc::EDuelEvent::Stomp:
-			Game->Say(NSLOCTEXT("CheesyDoesIt", "Stomp", "¡Pisotón!"), 0.7);
+			Game->Say(RCTEXT("Stomp", "¡Pisotón!"), 0.7);
 			Shake = 0.1;
 			break;
 		case rc::EDuelEvent::Tie:
-			Game->Say(NSLOCTEXT("CheesyDoesIt", "DuelTie", "¡Empate! Un punto más"), 1.2);
+			Game->Say(RCTEXT("DuelTie", "¡Empate! Un punto más"), 1.2);
 			break;
 		case rc::EDuelEvent::Win:
-			Game->Say(FText::Format(NSLOCTEXT("CheesyDoesIt", "DuelWin", "¡Gana el {0}!"), Event.A + 1), 4);
+			Game->Say(FText::Format(RCTEXT("DuelWin", "¡Gana el {0}!"), Event.A + 1), 4);
 			Game->Notify(ERCSound::Goal, 1, Here(Event.A));
 			Confetti = 3;
 			break;

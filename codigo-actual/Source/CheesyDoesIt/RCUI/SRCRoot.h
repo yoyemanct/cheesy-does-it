@@ -58,6 +58,7 @@ private:
 	virtual void SetMeter(int Value) override;
 	virtual void SetShake(bool bOn) override;
 	virtual void SetHints(bool bOn) override;
+	virtual void ChangeLanguage(int Dir) override;
 	virtual void ChangeVolume(int Which, int Step) override;
 	virtual void ReadGraphics() override;
 	virtual void ChangeGraphics(int Which, int Step) override;
@@ -83,4 +84,5 @@ private:
 	int32 PendingFrames = 0;
 	TArray<FIntPoint> Resolutions;
 	FGraphics Graphics;
+	bool bPointerSeen = false; // ya llegó un primer aviso del puntero
 };

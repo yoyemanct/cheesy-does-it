@@ -26,4 +26,5 @@ public:
 	UPROPERTY() int32 MeterMode = 0; // medidor de equilibrio: 0 automático, 1 siempre, 2 nunca
 	UPROPERTY() bool bShake = true;
 	UPROPERTY() bool bHints = true;
+	UPROPERTY() FString Language; // código de la tabla de textos; vacío = el del sistema
 };

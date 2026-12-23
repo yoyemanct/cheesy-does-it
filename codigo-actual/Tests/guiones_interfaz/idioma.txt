@@ -1,0 +1,12 @@
+# Cambia el idioma en Ajustes sin salir y vuelve al menú
+tecla Down
+tecla Down
+tecla Down
+tecla Enter
+espera 0.6
+tecla Right
+espera 0.5
+foto cambiado
+tecla Escape
+espera 0.5
+foto menu_cambiado

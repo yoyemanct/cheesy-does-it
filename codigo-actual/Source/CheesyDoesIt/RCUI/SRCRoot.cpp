@@ -12,6 +12,7 @@
 #include "RCGame/RCAssets.h"
 #include "RCGame/RCGameMode.h"
 #include "RCGame/RCSaveGame.h"
+#include "RCUI/RCLang.h"
 #include "RCUI/RCUIAssets.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateRenderer.h"
@@ -131,6 +132,10 @@ FReply SRCRoot::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& Mo
 {
 	if (Playing()) return FReply::Unhandled();
 	if (!MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton)) Core->PointerUp(-1.f, -1.f); // se soltó fuera de la ventana
+	// el puntero solo elige cuando se mueve: quieto sobre la ventana al abrirla marcaba lo que tuviera debajo, incluso Salir
+	const bool bMoved = bPointerSeen && !MouseEvent.GetCursorDelta().IsNearlyZero();
+	bPointerSeen = true;
+	if (!bMoved) return FReply::Handled();
 	const rcui::Vec2 At = ToCanvas(MyGeometry, MouseEvent);
 	Core->PointerMove(At.X, At.Y);
 	return FReply::Handled();
@@ -235,7 +240,7 @@ int32 SRCRoot::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 	return Top;
 }
 
-std::string SRCRoot::Text(rcui::EText Id) const { return RCUtf8(FRCUIAssets::Get().Text(Id)); }
+std::string SRCRoot::Text(rcui::EText Id) const { return FRCUIAssets::Get().Text(Id); }
 
 rcui::Vec2 SRCRoot::Measure(rcui::EFont Font, float Size, const std::string& S) const
 {
@@ -259,7 +264,7 @@ void SRCRoot::FillModel()
 {
 	if (!Game.IsValid() || !Game->GetSave()) return;
 	const URCSaveGame& Save = *Game->GetSave();
-	const FRCUIAssets& Assets = FRCUIAssets::Get();
+	FRCUIAssets& Assets = FRCUIAssets::Get();
 	Model.Mode = RCMode(Game->GetMode());
 	Model.bPad = bPad;
 
@@ -276,8 +281,8 @@ void SRCRoot::FillModel()
 		int Order = 0;
 		if (RCNames::LevelShown(Index) && rcui::Known(Level.Id, Title, Words, Level.Grade, Order))
 		{
-			Level.Name = RCUtf8(Assets.Text(Title));
-			Level.Text = RCUtf8(Assets.Text(Words));
+			Level.Name = Assets.Text(Title);
+			Level.Text = Assets.Text(Words);
 		}
 		else
 		{
@@ -324,6 +329,11 @@ void SRCRoot::FillModel()
 	Model.Graphics[1] = Resolutions.IsValidIndex(Graphics.Resolution) ? std::to_string(Resolutions[Graphics.Resolution].X) + " x " + std::to_string(Resolutions[Graphics.Resolution].Y) : "";
 	Model.Graphics[2] = Text(Graphics.Quality == 0 ? EText::Low : Graphics.Quality == 1 ? EText::Medium : Graphics.Quality == 2 ? EText::High : EText::Epic);
 	Model.Graphics[3] = Text(Graphics.bVSync ? EText::Yes : EText::No);
+
+	Model.Languages = RCLang::Count();
+	Model.Language = RCLang::Find("Idioma", "Español");
+	Model.Decimal = RCLang::Find("Decimal", ",");
+	Model.Folder = RCLang::Code() == TEXT("es") ? std::string() : std::string(TCHAR_TO_UTF8(*RCLang::Code())) + "/";
 
 	Model.bFriends = Game->HasFriends();
 	Model.bBots = Game->HasBots();
@@ -393,6 +403,7 @@ void SRCRoot::SetEasy(bool bEasy) { if (Game.IsValid()) Game->ChooseEasy(bEasy);
 void SRCRoot::SetMeter(int Value) { if (Game.IsValid()) Game->ChooseMeter(Value); }
 void SRCRoot::SetShake(bool bOn) { if (Game.IsValid()) Game->ChooseShake(bOn); }
 void SRCRoot::SetHints(bool bOn) { if (Game.IsValid()) Game->ChooseHints(bOn); }
+void SRCRoot::ChangeLanguage(int Dir) { if (Game.IsValid()) Game->ChooseLanguage(RCLang::Step(Dir)); }
 void SRCRoot::ChangeVolume(int Which, int Step) { if (Game.IsValid()) Game->ChangeVolume(Which, Step); }
 void SRCRoot::StartFriends(const std::vector<rcui::Seat>& Line) { if (Game.IsValid()) Game->StartFriends(Line); }
 void SRCRoot::Rematch() { if (Game.IsValid()) Game->Rematch(); }

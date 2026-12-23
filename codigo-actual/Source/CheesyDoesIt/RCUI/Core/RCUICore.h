@@ -93,6 +93,9 @@ namespace rcui
 		int Meter = 0;                          // 0 automático, 1 siempre, 2 nunca
 		double Volume[3] = {1, 1, 1};           // general, música, efectos
 		std::string Graphics[4];                // pantalla, resolución, calidad, sincronía
+		// idioma
+		int Languages = 1;                      // con uno solo no se ofrece elegir
+		std::string Language, Decimal = ",", Folder; // nombre a la vista, separador, y carpeta de los dibujos con texto («en/»; vacía en español)
 		// con amigos
 		bool bFriends = false, bBots = false;   // existe el modo; hay máquina para los puestos vacíos
 		int FriendsTarget = 5;
@@ -147,6 +150,7 @@ namespace rcui
 		virtual void SetMeter(int Value) {}
 		virtual void SetShake(bool bOn) {}
 		virtual void SetHints(bool bOn) {}
+		virtual void ChangeLanguage(int Dir) {}
 		virtual void ChangeVolume(int Which, int Step) {}
 		virtual void ReadGraphics() {}
 		virtual void ChangeGraphics(int Which, int Step) {}
@@ -158,7 +162,8 @@ namespace rcui
 
 	// ---------- cuentas sueltas ----------
 	std::string Time(double Seconds);                         // 0:58.32
-	std::string Seconds(double Value);                        // 6,32
+	std::string Seconds(double Value, const std::string& Decimal = ","); // 6,32
+	std::vector<std::string> Pieces(const std::string& S);    // dónde se puede cortar un párrafo
 	std::string Fill(std::string Pattern, const std::vector<std::string>& Args); // {0} {1}
 	int Medal(const Level& L, double Time);                   // 0 nada, 1 bronce, 2 plata, 3 oro
 	const char* Art(const std::string& LevelId);              // dibujo de un nivel: "cielo2" usa "cielo"

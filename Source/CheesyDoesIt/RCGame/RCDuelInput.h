@@ -15,6 +15,9 @@ public:
 
 	// Empieza una partida: suelta todo, reparte los mandos conocidos y deja los lugares sin dueño
 	void Begin(int32 InSeats);
+	// Reparto que viene de la sala, después de Begin: un control por lugar. -1 = WASD y Espacio, -2 = flechas y Enter, 0 o más = mando, Machine = nadie
+	static constexpr int32 Machine = -100;
+	void Assign(const TArray<int32>& Devices);
 	void SetState(EState InState);
 	// Palanca relativa a la pantalla: X a la derecha, Z hacia la cámara
 	void Read(int32 Seat, double& OutX, double& OutZ, bool& bOutJump) const;
@@ -34,11 +37,12 @@ private:
 	FPad& Pad(int32 Device);
 	void Join(FPad& Item);
 	void Release();
-	static int32 KeySeat(const FKey& Key);
+	int32 KeySeat(const FKey& Key) const;
 
 	TArray<FPad> Pads;
 	TSet<FKey> Keys;
 	bool bTaken[MaxSeats] = {};
 	int32 Seats = 0;
+	int32 LeftSeat = 0, RightSeat = 1; // lugar de cada mitad del teclado; -1 = ninguno
 	EState State = EState::Off;
 };

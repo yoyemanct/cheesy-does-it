@@ -379,7 +379,7 @@ def fmt(b):
 
 
 def check_normal_maps(assets):
-    for name in sorted({t for a in assets for t in a["textures"] if t.endswith("_N")}):
+    for name in sorted({t for a in assets for t in a.get("textures", []) if t.endswith("_N")}):
         path = DEST + "/" + name
         t = EAL.load_asset(path) if EAL.does_asset_exist(path) else None
         if t is None:

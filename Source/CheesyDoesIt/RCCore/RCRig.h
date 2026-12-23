@@ -93,6 +93,7 @@ namespace rc
 		CameraView View;
 		double Yaw = 0, Drag = 0, Shake = 0;
 		int Distance = 0;
+		double MenuTurn = 0, MenuSway = 0.28; // INTERFAZ: hacia dónde mira la cámara del menú y cuánto se mece
 
 	private:
 		bool bHas = false;

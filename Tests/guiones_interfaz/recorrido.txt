@@ -1,0 +1,124 @@
+# Menú, taller, lugares y ajustes con teclado; París, pausa y meta; «Con amigos» con teclado partido y dos mandos
+estado inicio
+foto menu
+tecla Down
+tecla Down
+tecla Enter
+espera 1
+foto taller
+tecla Escape
+tecla Down
+tecla Enter
+espera 0.5
+foto ajustes
+tecla Tab
+espera 0.3
+foto ajustes2
+tecla Escape
+espera 0.4
+foto menu_vuelta
+tecla Up
+tecla Up
+tecla Up
+tecla Enter
+espera 1
+estado lugares
+foto lugares
+tecla Enter
+espera 2.5
+estado partida
+foto partida
+tecla Escape
+espera 0.6
+estado pausa_escape
+foto pausa
+tecla Escape
+espera 0.4
+estado sigue_escape
+tecla P
+espera 0.4
+mando 1 Gamepad_Special_Right
+espera 0.4
+estado sigue_start
+baja W
+espera 1.2
+baja D
+espera 0.5
+foto equilibrio
+sube D
+sube W
+estado rodando
+meta
+espera 1
+estado meta
+foto meta
+tecla Escape
+espera 1
+estado tras_meta
+tecla Escape
+espera 0.5
+tecla Down
+tecla Enter
+espera 0.6
+foto amigos_vacia
+tecla SpaceBar
+tecla Enter
+mando 1 Gamepad_FaceButton_Bottom
+mando 2 Gamepad_FaceButton_Bottom
+tecla D
+espera 0.3
+foto amigos_eligiendo
+tecla SpaceBar
+tecla Enter
+mando 1 Gamepad_FaceButton_Bottom
+mando 2 Gamepad_FaceButton_Bottom
+espera 0.3
+foto amigos_listos
+mando 2 Gamepad_FaceButton_Bottom
+espera 0.5
+estado duelo_empieza
+baja D
+baja Left
+palanca 1 1 0
+palanca 2 -1 0
+espera 0.8
+estado duelo_mueven
+foto duelo
+sube D
+sube Left
+palanca 1 0 0
+palanca 2 0 0
+mando 2 Gamepad_Special_Right
+espera 0.5
+estado duelo_pausa
+foto duelo_pausa
+mando 1 Gamepad_FaceButton_Right
+espera 0.4
+estado duelo_sigue
+tecla Escape
+espera 0.4
+estado duelo_pausa_escape
+tecla Escape
+espera 0.4
+estado duelo_sigue_escape
+gana 2
+espera 4.5
+estado duelo_final
+foto duelo_final
+mando 2 Gamepad_FaceButton_Bottom
+espera 0.6
+estado revancha
+tecla Escape
+espera 0.4
+tecla Up
+tecla Enter
+espera 1
+estado al_menu
+tecla Down
+tecla Enter
+espera 0.4
+tecla SpaceBar
+tecla SpaceBar
+tecla SpaceBar
+espera 1.5
+estado una_persona_y_tres_maquinas

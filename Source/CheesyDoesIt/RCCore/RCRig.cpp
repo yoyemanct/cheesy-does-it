@@ -218,7 +218,7 @@ namespace rc
 	// ---------- cámara ----------
 	void FollowCamera::UpdateMenu(const Sim& S, double T)
 	{
-		const double A = 0.62 + std::sin(T * 0.25) * 0.28 + Drag, D = 4.5;
+		const double A = 0.62 + std::sin(T * 0.25) * MenuSway + MenuTurn + Drag, D = 4.5;
 		View.Pos = {S.X + std::sin(A) * D, S.Y + 1.55, S.Z - std::cos(A) * D};
 		View.Look = {S.X, S.Y + 1.02, S.Z};
 		View.FovY = 36;

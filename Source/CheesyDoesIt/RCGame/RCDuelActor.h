@@ -28,7 +28,7 @@ public:
 	static FLinearColor PlayerColor(int32 Player);
 
 	// Empieza de cero; sirve también para la revancha
-	void Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* InBurst, const TSharedPtr<FRCDuelInput>& InInput, int32 Players);
+	void Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* InBurst, const TSharedPtr<FRCDuelInput>& InInput, int32 Players, const TArray<int32>& Skins = {}); // Skins: índice de RCNames::MouseId por jugador
 	void Step(double Dt);
 	void UpdateVisuals(double Dt, double Time);
 	// Cámara fija: solo se aleja en pantallas angostas
@@ -45,6 +45,7 @@ public:
 	const rc::Duel* Rules() const { return Duel.Get(); }
 #if RC_PRUEBAS
 	FString WatchReport() const;
+	void TestWin(int32 Player); // deja a ese jugador con la partida ganada, para ver la pantalla final
 #endif
 
 private:

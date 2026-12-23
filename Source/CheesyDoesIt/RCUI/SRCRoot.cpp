@@ -1,648 +1,438 @@
 #include "RCUI/SRCRoot.h"
 
 #include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/GameUserSettings.h"
+#include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "RCGame/RCDuelActor.h"
+#include "RCGame/RCAssets.h"
 #include "RCGame/RCGameMode.h"
 #include "RCGame/RCSaveGame.h"
-#include "RCUI/RCStyle.h"
-#include "RCUI/SRCMeters.h"
-#include "Styling/StyleDefaults.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/Layout/SBox.h"
-#include "Widgets/Layout/SDPIScaler.h"
-#include "Widgets/SBoxPanel.h"
-#include "Widgets/SNullWidget.h"
-#include "Widgets/SOverlay.h"
-#include "Widgets/Text/STextBlock.h"
+#include "RCUI/RCUIAssets.h"
+#include "Rendering/DrawElements.h"
+#include "Rendering/SlateRenderer.h"
 
-static constexpr float RCMenuWidth = 640.f;   // en unidades de una pantalla de 1080 de alto
+static std::string RCUtf8(const FText& Text) { return std::string(TCHAR_TO_UTF8(*Text.ToString())); }
 
-static TSharedRef<STextBlock> RCLabel(const TAttribute<FText>& Text, int32 Size, const FLinearColor& Color, bool bTitle = false)
+// ---------- teclas ----------
+static rcui::EKey RCKey(const FKey& Key)
 {
-	return SNew(STextBlock).Text(Text).Font(FRCStyle::Font(Size, bTitle)).ColorAndOpacity(FSlateColor(Color));
+	using rcui::EKey;
+	if (Key == EKeys::Up || Key == EKeys::W || Key == EKeys::Gamepad_DPad_Up || Key == EKeys::Gamepad_LeftStick_Up) return EKey::Up;
+	if (Key == EKeys::Down || Key == EKeys::S || Key == EKeys::Gamepad_DPad_Down || Key == EKeys::Gamepad_LeftStick_Down) return EKey::Down;
+	if (Key == EKeys::Left || Key == EKeys::A || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_LeftStick_Left) return EKey::Left;
+	if (Key == EKeys::Right || Key == EKeys::D || Key == EKeys::Gamepad_DPad_Right || Key == EKeys::Gamepad_LeftStick_Right) return EKey::Right;
+	if (Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom) return EKey::Accept;
+	if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right) return EKey::Back;
+	if (Key == EKeys::Tab) return EKey::Tab;
+	if (Key == EKeys::Gamepad_FaceButton_Top) return EKey::Alt;
+	if (Key == EKeys::Gamepad_LeftShoulder) return EKey::Prev;
+	if (Key == EKeys::Gamepad_RightShoulder) return EKey::Next;
+	if (Key == EKeys::P || Key == EKeys::Gamepad_Special_Right) return EKey::Start;
+	return EKey::None;
 }
 
-static TAttribute<FText> RCDynamic(TFunction<FText()> Source)
+// Ve las teclas antes que el resto de Slate: sabe si se usa mando, y en la sala separa a cada jugador por su dispositivo
+class FRCInputWatch : public IInputProcessor
 {
-	return TAttribute<FText>::CreateLambda([Source]() { return Source(); });
-}
-
-// ---------- piezas ----------
-bool SRCRoot::InMode(ERCMode Mode) const { return Game.IsValid() && Game->GetMode() == Mode; }
-
-bool SRCRoot::InDuel() const { return Game.IsValid() && Game->GetDuel(); }
-
-float SRCRoot::UiScale() const
-{
-	const FVector2D Size = GetTickSpaceGeometry().GetLocalSize();
-	return Size.X < 1 || Size.Y < 1 ? 1.f : static_cast<float>(FMath::Max(0.4, FMath::Min(Size.X / 1600.0, Size.Y / 1080.0)));
-}
-
-double SRCRoot::MenuFraction() const
-{
-	const FVector2D Size = GetTickSpaceGeometry().GetLocalSize();
-	return Size.X < 1 ? 0.0 : FMath::Min(0.5, RCMenuWidth * UiScale() / Size.X);
-}
-
-TSharedRef<SWidget> SRCRoot::Focusable(const TSharedRef<SButton>& Target)
-{
-	const TWeakPtr<SButton> Weak = Target;
-	return SNew(SBorder)
-		.BorderImage(&FRCStyle::Get().Focus)
-		.BorderBackgroundColor_Lambda([Weak]()
-		{
-			const TSharedPtr<SButton> Pinned = Weak.Pin();
-			return FSlateColor(Pinned.IsValid() && Pinned->HasAnyUserFocus().IsSet() ? FLinearColor::White : FLinearColor::Transparent);
-		})
-		.Padding(FMargin(3))
-		[
-			Target
-		];
-}
-
-TSharedRef<SWidget> SRCRoot::Button(const TAttribute<FText>& Label, TFunction<void()> Action, EKind Kind, TSharedPtr<SButton>* OutButton)
-{
-	const FRCStyle& Style = FRCStyle::Get();
-	const bool bMain = Kind == EKind::Main;
-	const TSharedRef<SButton> Result = SNew(SButton)
-		.ButtonStyle(bMain ? &Style.Main : &Style.Option)
-		.HAlign(HAlign_Center)
-		.VAlign(VAlign_Center)
-		.OnClicked_Lambda([this, Action]()
-		{
-			if (Game.IsValid()) Game->ButtonSound();
-			Action();
-			return FReply::Handled();
-		})
-		[
-			RCLabel(Label, bMain ? 26 : 16, bMain ? Style.Deep : Style.Cream, bMain)
-		];
-	if (OutButton) *OutButton = Result;
-	return Focusable(Result);
-}
-
-TSharedRef<SWidget> SRCRoot::Choice(TFunction<FText()> Label, TFunction<FText()> Hint, TFunction<bool()> Selected, TFunction<void()> Action)
-{
-	const FRCStyle& Style = FRCStyle::Get();
-	const auto TextColor = [Selected]() { return FSlateColor(Selected() ? FRCStyle::Get().Deep : FRCStyle::Get().Cream); };
-	const TSharedRef<SVerticalBox> Lines = SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()
-		[
-			SNew(STextBlock).Text(RCDynamic(Label)).Font(FRCStyle::Font(16)).ColorAndOpacity_Lambda(TextColor)
-		];
-	if (Hint)
+public:
+	explicit FRCInputWatch(const TWeakPtr<SRCRoot>& InRoot) : Root(InRoot) {}
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
+	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
 	{
-		Lines->AddSlot().AutoHeight()
-		[
-			SNew(STextBlock).Text(RCDynamic(Hint)).Font(FRCStyle::Font(12)).ColorAndOpacity_Lambda(TextColor)
-		];
+		const TSharedPtr<SRCRoot> Pinned = Root.Pin();
+		if (!Pinned.IsValid()) return false;
+		Pinned->SawDevice(InKeyEvent.GetKey().IsGamepadKey());
+		return Pinned->LobbyKeyDown(InKeyEvent);
 	}
-	// pincel blanco teñido: así el color cambia al elegir sin rehacer el botón
-	return Focusable(SNew(SButton)
-		.ButtonStyle(&Style.Plain)
-		.ButtonColorAndOpacity_Lambda([Selected]() { return FSlateColor(Selected() ? FRCStyle::Get().Cream : FRCStyle::Get().Wax2); })
-		.OnClicked_Lambda([this, Action]()
-		{
-			if (Game.IsValid()) Game->ButtonSound();
-			Action();
-			return FReply::Handled();
-		})
-		[
-			Lines
-		]);
-}
-
-TSharedRef<SWidget> SRCRoot::Grid(const TArray<TSharedRef<SWidget>>& Items, int32 Columns)
-{
-	const TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
-	for (int32 First = 0; First < Items.Num(); First += Columns)
+	virtual bool HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent) override
 	{
-		const TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
-		for (int32 Column = 0; Column < Columns; ++Column)
-		{
-			const int32 Index = First + Column;
-			Row->AddSlot().FillWidth(1.f).Padding(2)
-			[
-				Items.IsValidIndex(Index) ? Items[Index] : SNullWidget::NullWidget
-			];
-		}
-		Rows->AddSlot().AutoHeight()[Row];
+		if (const TSharedPtr<SRCRoot> Pinned = Root.Pin(); Pinned.IsValid() && InAnalogInputEvent.GetKey().IsGamepadKey() && FMath::Abs(InAnalogInputEvent.GetAnalogValue()) > 0.5f) Pinned->SawDevice(true);
+		return false;
 	}
-	return Rows;
-}
+	virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+	{
+		if (const TSharedPtr<SRCRoot> Pinned = Root.Pin()) Pinned->SawDevice(false);
+		return false;
+	}
 
-TSharedRef<SWidget> SRCRoot::Section(const FText& Title, const TSharedRef<SWidget>& Content)
+private:
+	TWeakPtr<SRCRoot> Root;
+};
+
+bool SRCRoot::LobbyKeyDown(const FKeyEvent& Event)
 {
-	return SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(5, 0, 0, 4)[RCLabel(Title, 15, FRCStyle::Get().Cream)]
-		+ SVerticalBox::Slot().AutoHeight()[Content];
+	if (!Core->InLobby()) return false;
+	const FKey Key = Event.GetKey();
+	const rcui::EKey Is = RCKey(Key);
+	if (Is == rcui::EKey::None) return false;
+	if (Event.IsRepeat()) return true;
+	const bool bArrows = Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Enter;
+	return Core->LobbyKey(Key.IsGamepadKey() ? Event.GetInputDeviceId().GetId() : bArrows ? rcui::KeysB : rcui::KeysA, Is);
 }
 
-TSharedRef<SWidget> SRCRoot::Stepper(const FText& Label, TFunction<FText()> Current, TFunction<void(int32)> Change, TSharedPtr<SButton>* OutButton)
+FReply SRCRoot::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	const FRCStyle& Style = FRCStyle::Get();
-	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[RCLabel(Label, 16, Style.Cream)]
-		+ SHorizontalBox::Slot().AutoWidth()[Button(FText::FromString(TEXT("<")), [Change]() { Change(-1); }, EKind::Option, OutButton)]
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-		[
-			SNew(SBox).WidthOverride(190).HAlign(HAlign_Center)[RCLabel(RCDynamic(Current), 16, Style.Cheese)]
-		]
-		+ SHorizontalBox::Slot().AutoWidth()[Button(FText::FromString(TEXT(">")), [Change]() { Change(1); })];
+	return Core->KeyDown(RCKey(InKeyEvent.GetKey()), InKeyEvent.IsRepeat()) ? FReply::Handled() : FReply::Unhandled();
 }
 
-TSharedRef<SWidget> SRCRoot::StatRow(const FText& Label, TFunction<FText()> Current)
+FReply SRCRoot::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	const FRCStyle& Style = FRCStyle::Get();
-	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1.f)[RCLabel(Label, 18, Style.Cream)]
-		+ SHorizontalBox::Slot().AutoWidth()[RCLabel(RCDynamic(Current), 18, Style.Cheese)];
+	return Core->KeyUp(RCKey(InKeyEvent.GetKey())) ? FReply::Handled() : FReply::Unhandled();
 }
 
-TSharedRef<SWidget> SRCRoot::Dialog(const TSharedRef<SWidget>& Content)
+FReply SRCRoot::OnAnalogValueChanged(const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent)
 {
-	const FRCStyle& Style = FRCStyle::Get();
-	return SNew(SBorder)
-		.BorderImage(&Style.White)
-		.BorderBackgroundColor(FSlateColor(Style.Deep.CopyWithNewOpacity(0.5f)))
-		.HAlign(HAlign_Center)
-		.VAlign(VAlign_Center)
-		[
-			SNew(SBox).WidthOverride(600)
-			[
-				SNew(SBorder).BorderImage(&Style.Card).Padding(FMargin(34))[Content]
-			]
-		];
+	// la palanca ya llega como teclas (Gamepad_LeftStick_*); aquí solo se evita que Slate mueva su propio foco
+	return Playing() ? FReply::Unhandled() : FReply::Handled();
 }
 
-// ---------- pantallas ----------
+// ---------- mouse ----------
+float SRCRoot::ScaleFor(const FGeometry& Geometry)
+{
+	const FVector2D Size(Geometry.GetLocalSize());
+	return Size.X < 1 || Size.Y < 1 ? 1.f : static_cast<float>(FMath::Min(Size.X / 1920.0, Size.Y / 1080.0));
+}
+
+rcui::Vec2 SRCRoot::ToCanvas(const FGeometry& Geometry, const FPointerEvent& Event) const
+{
+	const FVector2D Local(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition()));
+	const float Scale = ScaleFor(Geometry);
+	return {static_cast<float>(Local.X) / Scale, static_cast<float>(Local.Y) / Scale};
+}
+
+FReply SRCRoot::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (Playing()) return FReply::Unhandled();
+	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		const rcui::Vec2 At = ToCanvas(MyGeometry, MouseEvent);
+		Core->PointerDown(At.X, At.Y);
+	}
+	return FReply::Handled().SetUserFocus(AsShared(), EFocusCause::Mouse);
+}
+
+FReply SRCRoot::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (Playing()) return FReply::Unhandled();
+	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		const rcui::Vec2 At = ToCanvas(MyGeometry, MouseEvent);
+		Core->PointerUp(At.X, At.Y);
+	}
+	return FReply::Handled();
+}
+
+FReply SRCRoot::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (Playing()) return FReply::Unhandled();
+	if (!MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton)) Core->PointerUp(-1.f, -1.f); // se soltó fuera de la ventana
+	const rcui::Vec2 At = ToCanvas(MyGeometry, MouseEvent);
+	Core->PointerMove(At.X, At.Y);
+	return FReply::Handled();
+}
+
+// ---------- vida ----------
 void SRCRoot::Construct(const FArguments& InArgs)
 {
 	Game = InArgs._Game;
+	Core = MakeUnique<rcui::UI>(static_cast<rcui::Host&>(*this));
 	SetCanTick(true);
-	SetVisibility(TAttribute<EVisibility>::CreateLambda([this]() { return InMode(ERCMode::Play) ? EVisibility::HitTestInvisible : EVisibility::Visible; }));
-	const auto ShowIf = [](bool bShow) { return bShow ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; };
-
-	ChildSlot
-	[
-		SNew(SDPIScaler).DPIScale_Lambda([this]() { return UiScale(); })
-		[
-			SNew(SOverlay)
-			+ SOverlay::Slot()
-			[
-				SNew(SBox).Visibility_Lambda([this, ShowIf]() { return ShowIf(!InMode(ERCMode::Menu) && !InDuel()); })[BuildHud()]
-			]
-			+ SOverlay::Slot()
-			[
-				SNew(SBox).Visibility_Lambda([this, ShowIf]() { return ShowIf(!InMode(ERCMode::Menu) && InDuel()); })[BuildDuelHud()]
-			]
-			+ SOverlay::Slot()
-			[
-				SNew(SBorder)
-				.BorderImage(&FRCStyle::Get().White)
-				.BorderBackgroundColor_Lambda([this]() { return FSlateColor(FRCStyle::Get().Deep.CopyWithNewOpacity(Game.IsValid() ? Game->FadeOpacity() : 0.f)); })
-				.Visibility_Lambda([this]() { return Game.IsValid() && Game->FadeOpacity() > 0.f ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-			]
-			+ SOverlay::Slot().HAlign(HAlign_Left)
-			[
-				SNew(SBox).WidthOverride(RCMenuWidth).Visibility_Lambda([this, ShowIf]() { return ShowIf(InMode(ERCMode::Menu) && !bSettings); })[BuildMenu()]
-			]
-			+ SOverlay::Slot()
-			[
-				SNew(SBox).Visibility_Lambda([this, ShowIf]() { return ShowIf(InMode(ERCMode::Pause) && !bSettings); })[BuildPause()]
-			]
-			+ SOverlay::Slot()
-			[
-				SNew(SBox).Visibility_Lambda([this, ShowIf]() { return ShowIf(InMode(ERCMode::End) && !InDuel()); })[BuildEnd()]
-			]
-			+ SOverlay::Slot()
-			[
-				SNew(SBox).Visibility_Lambda([this, ShowIf]() { return ShowIf(InMode(ERCMode::End) && InDuel()); })[BuildDuelEnd()]
-			]
-			+ SOverlay::Slot()
-			[
-				SNew(SBox).Visibility_Lambda([this, ShowIf]() { return ShowIf(bSettings); })[BuildSettings()]
-			]
-		]
-	];
+	ForceVolatile(true);
+	SetVisibility(TAttribute<EVisibility>::CreateLambda([this]() { return Playing() ? EVisibility::HitTestInvisible : EVisibility::Visible; }));
+	ReadGraphics();
+	FillModel();
+	Watch = MakeShared<FRCInputWatch>(TWeakPtr<SRCRoot>(SharedThis(this)));
+	FSlateApplication::Get().RegisterInputPreProcessor(Watch);
 }
 
-TSharedRef<SWidget> SRCRoot::BuildHud()
+SRCRoot::~SRCRoot()
 {
-	const FRCStyle& Style = FRCStyle::Get();
-	const auto Hint = [&Style](const FText& Key, const FText& What)
+	if (Watch.IsValid() && FSlateApplication::IsInitialized()) FSlateApplication::Get().UnregisterInputPreProcessor(Watch);
+}
+
+bool SRCRoot::Playing() const { return Game.IsValid() && Game->GetMode() == ERCMode::Play; }
+
+bool SRCRoot::InSettings() const { return Core.IsValid() && Core->Screen() == rcui::EScreen::Settings; }
+double SRCRoot::MenuFraction() const { return Core.IsValid() ? Core->MenuFraction() : 0.0; }
+
+static rcui::EMode RCMode(ERCMode Mode)
+{
+	return Mode == ERCMode::Play ? rcui::EMode::Play : Mode == ERCMode::Pause ? rcui::EMode::Pause : Mode == ERCMode::End ? rcui::EMode::End : rcui::EMode::Menu;
+}
+
+void SRCRoot::FocusFirst(ERCMode Mode)
+{
+	FillModel();
+	Model.Mode = RCMode(Mode);
+	Core->Enter(Model.Mode);
+	PendingFrames = 2; // el foco se pide cuando el cambio de modo ya se aplicó
+}
+
+FVector2D SRCRoot::ComputeDesiredSize(float LayoutScaleMultiplier) const { return FVector2D::ZeroVector; }
+
+void SRCRoot::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SLeafWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	if (!Game.IsValid()) return;
+	const rcui::EMode Before = Model.Mode;
+	FillModel();
+	if (Model.Mode != Before) Core->Enter(Model.Mode); // SetMode no avisa al pasar a Play
+	const FVector2D Size(AllottedGeometry.GetLocalSize());
+	const float Scale = ScaleFor(AllottedGeometry);
+	Commands = &Core->Draw(Model, static_cast<float>(Size.X) / Scale, static_cast<float>(Size.Y) / Scale, InDeltaTime);
+	if (PendingFrames > 0 && --PendingFrames == 0 && !Playing())
 	{
-		return SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth()[RCLabel(Key, 13, Style.Cheese)]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 20, 0)[RCLabel(What, 13, Style.Cream)];
-	};
-	const auto Pill = [&Style](const TSharedRef<SWidget>& Content) { return SNew(SBorder).BorderImage(&Style.Pill).Padding(FMargin(16, 10))[Content]; };
-
-	return SNew(SOverlay)
-		+ SOverlay::Slot()
-		[
-			SNew(SRCChargeRing)
-			.Position_Lambda([this]()
-			{
-				FVector2D At(0.5, 0.5);
-				float Amount = 0.f;
-				if (Game.IsValid()) Game->ChargeRing(At, Amount);
-				return At;
-			})
-			.Charge_Lambda([this]()
-			{
-				FVector2D At;
-				float Amount = -1.f;
-				return Game.IsValid() && Game->ChargeRing(At, Amount) ? Amount : -1.f;
-			})
-		]
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(20)
-		[
-			Pill(SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[RCLabel(FText::FromString(TEXT("Q")), 16, Style.Cream)]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(14, 0)
-				[
-					SNew(SRCBalanceBar).Value_Lambda([this]()
-					{
-						const rc::Sim* Sim = Game.IsValid() ? Game->GetSim() : nullptr;
-						return Sim ? static_cast<float>(Sim->Phi / Sim->LeanLimit()) : 0.f;
-					})
-				]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[RCLabel(FText::FromString(TEXT("E")), 16, Style.Cream)])
-		]
-		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(20)
-		[
-			Pill(SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
-				[
-					RCLabel(RCDynamic([this]()
-					{
-						const rc::Sim* Sim = Game.IsValid() ? Game->GetSim() : nullptr;
-						return RCNames::Time(Sim ? Sim->Time : 0.0);
-					}), 26, Style.Cream)
-				]
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)
-				[
-					RCLabel(RCDynamic([this]()
-					{
-						return FText::Format(NSLOCTEXT("CheesyDoesIt", "BitsHud", "Quesitos {0}/{1}"), Game.IsValid() ? Game->BitsTaken() : 0, Game.IsValid() ? Game->BitsTotal() : 0);
-					}), 15, Style.Cheese)
-				])
-		]
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 230, 0, 0)
-		[
-			BuildMessage()
-		]
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(20)
-		[
-			SNew(SBox)
-			.Visibility_Lambda([this]()
-			{
-				const rc::Sim* Sim = Game.IsValid() ? Game->GetSim() : nullptr;
-				return InMode(ERCMode::Play) && Sim && Sim->Time < 15 ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
-			})
-			[
-				Pill(SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth()[Hint(NSLOCTEXT("CheesyDoesIt", "KeyGo", "W"), NSLOCTEXT("CheesyDoesIt", "HintGo", "Rodar"))]
-					+ SHorizontalBox::Slot().AutoWidth()[Hint(NSLOCTEXT("CheesyDoesIt", "KeyTurn", "A D"), NSLOCTEXT("CheesyDoesIt", "HintTurn", "Girar"))]
-					+ SHorizontalBox::Slot().AutoWidth()[Hint(NSLOCTEXT("CheesyDoesIt", "KeyBrake", "S"), NSLOCTEXT("CheesyDoesIt", "HintBrake", "Frenar y volver"))]
-					+ SHorizontalBox::Slot().AutoWidth()[Hint(NSLOCTEXT("CheesyDoesIt", "KeyJump", "Espacio"), NSLOCTEXT("CheesyDoesIt", "HintJump", "Mantén y suelta para saltar"))]
-					+ SHorizontalBox::Slot().AutoWidth()[Hint(NSLOCTEXT("CheesyDoesIt", "KeyLean", "Q E"), NSLOCTEXT("CheesyDoesIt", "HintLean", "Equilibrio"))]
-					+ SHorizontalBox::Slot().AutoWidth()[Hint(NSLOCTEXT("CheesyDoesIt", "KeyCamera", "C"), NSLOCTEXT("CheesyDoesIt", "HintCamera", "Cámara"))]
-					+ SHorizontalBox::Slot().AutoWidth()[Hint(NSLOCTEXT("CheesyDoesIt", "KeyRetry", "F"), NSLOCTEXT("CheesyDoesIt", "HintRetry", "Reintentar"))])
-			]
-		];
+		// los menús, la pausa y el final los puede manejar cualquier mando
+		FSlateApplication::Get().SetAllUserFocus(AsShared(), EFocusCause::SetDirectly);
+	}
 }
 
-TSharedRef<SWidget> SRCRoot::BuildMessage()
+// ---------- pintar ----------
+int32 SRCRoot::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	// la transparencia va en el borde para que afecte también al contorno de las letras
-	return SNew(SBorder)
-		.BorderImage(FStyleDefaults::GetNoBrush())
-		.ColorAndOpacity_Lambda([this]() { return FLinearColor(1.f, 1.f, 1.f, Game.IsValid() ? Game->MessageOpacity() : 0.f); })
-		[
-			SNew(STextBlock)
-			.Text(RCDynamic([this]() { return Game.IsValid() ? Game->Message() : FText::GetEmpty(); }))
-			.Font(FRCStyle::OutlinedFont(44))
-			.ColorAndOpacity(FSlateColor(FLinearColor::White))
-		];
-}
-
-TSharedRef<SWidget> SRCRoot::BuildDuelHud()
-{
-	const FRCStyle& Style = FRCStyle::Get();
-	TArray<FLinearColor> Colors;
-	const TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
-	for (int32 Player = 0; Player < ARCDuelActor::MaxPlayers; ++Player)
+	if (!Commands) return LayerId;
+	FRCUIAssets& Assets = FRCUIAssets::Get();
+	const float Scale = ScaleFor(AllottedGeometry);
+	int32 Top = LayerId;
+	for (const rcui::Cmd& C : *Commands)
 	{
-		const FLinearColor Color = ARCDuelActor::PlayerColor(Player);
-		Colors.Add(Color);
-		const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-			[
-				SNew(SBox).WidthOverride(38).HeightOverride(38)
-				[
-					SNew(SBorder).BorderImage(&Style.Dot).BorderBackgroundColor(FSlateColor(Color)).Padding(0).HAlign(HAlign_Center).VAlign(VAlign_Center)
-					[
-						RCLabel(FText::AsNumber(Player + 1), 17, Style.Deep, true)
-					]
-				]
-			];
-		for (int32 Point = 0; Point < 5; ++Point)
+		const int32 Layer = LayerId + C.Layer;
+		Top = FMath::Max(Top, Layer);
+		FLinearColor Color(FColor(static_cast<uint8>(C.Rgb >> 16 & 255), static_cast<uint8>(C.Rgb >> 8 & 255), static_cast<uint8>(C.Rgb & 255)));
+		Color.A = C.A;
+		const FVector2f Size(C.W, C.H);
+		const FSlateLayoutTransform Place(Scale, FVector2f(C.X * Scale, C.Y * Scale));
+		const FPaintGeometry At = C.Angle == 0.f || C.W <= 0.f || C.H <= 0.f
+			? AllottedGeometry.ToPaintGeometry(Size, Place)
+			: AllottedGeometry.ToPaintGeometry(Size, Place, FSlateRenderTransform(FQuat2f(FMath::DegreesToRadians(C.Angle))), FVector2f((C.PivotX - C.X) / C.W, (C.PivotY - C.Y) / C.H));
+		switch (C.Kind)
 		{
-			Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(Point ? 7 : 14, 0, 0, 0)
-			[
-				SNew(SBox).WidthOverride(17).HeightOverride(17)
-				[
-					SNew(SBorder).BorderImage(&Style.Dot).BorderBackgroundColor_Lambda([this, Player, Point, Color]()
-					{
-						const bool bWon = InDuel() && Player < Game->GetDuel()->Count() && Game->GetDuel()->Points(Player) > Point;
-						return FSlateColor(bWon ? Color : FLinearColor(1.f, 1.f, 1.f, 0.16f));
-					})
-				]
-			];
+		case rcui::ECmd::Box:
+			FSlateDrawElement::MakeBox(OutDrawElements, Layer, At, Assets.Box(C.Radius), ESlateDrawEffect::None, Color);
+			break;
+		case rcui::ECmd::Image:
+			if (const FSlateBrush* Brush = Assets.Image(C.S)) FSlateDrawElement::MakeBox(OutDrawElements, Layer, At, Brush, ESlateDrawEffect::None, Color);
+			break;
+		case rcui::ECmd::Text:
+			FSlateDrawElement::MakeText(OutDrawElements, Layer, At, FString(UTF8_TO_TCHAR(C.S.c_str())), Assets.Font(C.Font, C.Size, C.Outline), ESlateDrawEffect::None, Color);
+			break;
+		case rcui::ECmd::Line:
+		{
+			TArray<FVector2f> Points;
+			Points.Reserve(static_cast<int32>(C.Points.size()));
+			for (const rcui::Vec2& P : C.Points) Points.Add(FVector2f(P.X - C.X, P.Y - C.Y));
+			// SIN COMPROBAR: Slate toma el grosor en píxeles de pantalla, así que se multiplica por la escala total
+			FSlateDrawElement::MakeLines(OutDrawElements, Layer, At, Points, ESlateDrawEffect::None, Color, true, C.Thick * Scale * AllottedGeometry.Scale);
+			break;
 		}
-		// a la derecha, "x2" si su próximo punto vale doble; si no, si lo lleva la máquina
-		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0, 0, 0)
-		[
-			SNew(SBox).WidthOverride(44).HAlign(HAlign_Center)
-			[
-				SNew(STextBlock).Font(FRCStyle::Font(15, true))
-				.Text_Lambda([this, Player]()
-				{
-					if (!InDuel() || Player >= Game->GetDuel()->Count()) return FText::GetEmpty();
-					return Game->GetDuel()->IsDouble(Player) ? FText::FromString(TEXT("x2")) : Game->GetDuel()->IsBot(Player) ? FText::FromString(TEXT("CPU")) : FText::GetEmpty();
-				})
-				.ColorAndOpacity_Lambda([this, Player]()
-				{
-					const bool bDouble = InDuel() && Player < Game->GetDuel()->Count() && Game->GetDuel()->IsDouble(Player);
-					return FSlateColor(bDouble ? FRCStyle::Get().Cheese : FRCStyle::Get().Cream.CopyWithNewOpacity(0.6f));
-				})
-			]
-		];
-		Row->AddSlot().AutoWidth().Padding(9, 0)
-		[
-			SNew(SBox).Visibility_Lambda([this, Player]() { return InDuel() && Player < Game->GetDuel()->Count() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-			[
-				SNew(SBorder).BorderImage(&Style.Dot).BorderBackgroundColor(FSlateColor(FLinearColor::Transparent)).Padding(0)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()[SNew(SBorder).BorderImage(&Style.Pill).Padding(FMargin(14, 10))[Line]]
-					+ SVerticalBox::Slot().AutoHeight().Padding(10, 0)[SNew(SBox).HeightOverride(5)[SNew(SBorder).BorderImage(&Style.White).BorderBackgroundColor(FSlateColor(Color))]]
-				]
-			]
-		];
+		}
 	}
-	const auto Help = [&Style](const FText& Who, const FText& Keys)
-	{
-		return SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth()[RCLabel(Who, 13, Style.Cheese)]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 22, 0)[RCLabel(Keys, 13, Style.Cream)];
-	};
-	return SNew(SOverlay)
-		+ SOverlay::Slot()
-		[
-			SNew(SRCPlayerTags).Colors(Colors).Position(TFunction<bool(int32, FVector2D&)>([this](int32 Player, FVector2D& At) { return Game.IsValid() && Game->DuelTag(Player, At); }))
-		]
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 20)[Row]
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 190, 0, 0)[BuildMessage()]
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(20)
-		[
-			SNew(SBox).Visibility_Lambda([this]() { return InDuel() && (InMode(ERCMode::Pause) || (Game->GetDuel()->Rules() && Game->GetDuel()->Rules()->T < 9)) ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-			[
-				SNew(SBorder).BorderImage(&Style.Pill).Padding(FMargin(16, 10))
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth()[Help(NSLOCTEXT("CheesyDoesIt", "DuelOne", "Jugador 1"), NSLOCTEXT("CheesyDoesIt", "DuelOneKeys", "WASD y Espacio"))]
-					+ SHorizontalBox::Slot().AutoWidth()[Help(NSLOCTEXT("CheesyDoesIt", "DuelTwoName", "Jugador 2"), NSLOCTEXT("CheesyDoesIt", "DuelTwoKeys", "Flechas y Enter"))]
-					+ SHorizontalBox::Slot().AutoWidth()[Help(NSLOCTEXT("CheesyDoesIt", "DuelPads", "Mandos"), NSLOCTEXT("CheesyDoesIt", "DuelPadKeys", "Palanca y A"))]
-					+ SHorizontalBox::Slot().AutoWidth()[RCLabel(NSLOCTEXT("CheesyDoesIt", "DuelGoal", "Salta por un arco encendido. Gana quien llegue a 5."), 13, Style.Cream)]
-				]
-			]
-		];
+	return Top;
 }
 
-TSharedRef<SWidget> SRCRoot::BuildDuelEnd()
+std::string SRCRoot::Text(rcui::EText Id) const { return RCUtf8(FRCUIAssets::Get().Text(Id)); }
+
+rcui::Vec2 SRCRoot::Measure(rcui::EFont Font, float Size, const std::string& S) const
 {
-	const FRCStyle& Style = FRCStyle::Get();
-	const TSharedRef<SVerticalBox> Lines = SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 14)
-		[
-			RCLabel(RCDynamic([this]()
-			{
-				const rc::Duel* Rules = InDuel() ? Game->GetDuel()->Rules() : nullptr;
-				return FText::Format(NSLOCTEXT("CheesyDoesIt", "DuelWinner", "¡Gana el jugador {0}!"), Rules ? Rules->Winner + 1 : 0);
-			}), 36, Style.Cheese, true)
-		];
-	for (int32 Player = 0; Player < ARCDuelActor::MaxPlayers; ++Player)
-	{
-		Lines->AddSlot().AutoHeight().Padding(0, 4)
-		[
-			SNew(SBox).Visibility_Lambda([this, Player]() { return InDuel() && Player < Game->GetDuel()->Count() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
-			[
-				StatRow(FText::Format(NSLOCTEXT("CheesyDoesIt", "DuelPlayer", "Jugador {0}"), Player + 1),
-					[this, Player]() { return FText::AsNumber(InDuel() && Player < Game->GetDuel()->Count() ? Game->GetDuel()->Points(Player) : 0); })
-			]
-		];
-	}
-	Lines->AddSlot().AutoHeight().Padding(0, 16, 0, 10)[Button(NSLOCTEXT("CheesyDoesIt", "Rematch", "Revancha"), [this]() { if (Game.IsValid()) Game->StartRun(); }, EKind::Main, &RematchButton)];
-	Lines->AddSlot().AutoHeight()[Button(NSLOCTEXT("CheesyDoesIt", "Menu", "Menú"), [this]() { if (Game.IsValid()) Game->ToMenu(); })];
-	return Dialog(Lines);
+	const FVector2D Is(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(FString(UTF8_TO_TCHAR(S.c_str())), FRCUIAssets::Get().Font(Font, Size, 0.f)));
+	return {static_cast<float>(Is.X), static_cast<float>(Is.Y)};
 }
 
-TSharedRef<SWidget> SRCRoot::BuildMenu()
+// ---------- datos ----------
+// Tiempos de oro, plata y bronce. PROVISIONALES: salen de las partidas del robot en París (65-68 s; 57-60 s por el atajo).
+static void RCMedals(rcui::Level& Level)
 {
-	const FRCStyle& Style = FRCStyle::Get();
-	TArray<TSharedRef<SWidget>> Levels, Wheels, Mice, Modes;
+	if (Level.Id == "paris")
+	{
+		Level.Gold = 60;
+		Level.Silver = 72;
+		Level.Bronze = 90;
+	}
+}
+
+void SRCRoot::FillModel()
+{
+	if (!Game.IsValid() || !Game->GetSave()) return;
+	const URCSaveGame& Save = *Game->GetSave();
+	const FRCUIAssets& Assets = FRCUIAssets::Get();
+	Model.Mode = RCMode(Game->GetMode());
+	Model.bPad = bPad;
+
+	Model.Levels.clear();
+	TArray<int32> Orders;
 	for (int32 Index = 0; Index < RCNames::LevelCount; ++Index)
 	{
-		Levels.Add(Choice([Index]() { return RCNames::LevelName(Index); },
-			[this, Index]()
-			{
-				const double Best = Game.IsValid() ? Game->BestTime(Index) : -1.0;
-				return Best < 0 ? RCNames::LevelHint(Index) : FText::Format(NSLOCTEXT("CheesyDoesIt", "BestShort", "Récord {0}"), RCNames::Time(Best));
-			},
-			[this, Index]() { return Game.IsValid() && Game->GetSave() && Game->GetSave()->LevelIndex == Index; },
-			[this, Index]() { if (Game.IsValid()) Game->ChooseLevel(Index); }));
+		if (!RCNames::LevelShown(Index) && Index != Save.LevelIndex) continue;
+		rcui::Level Level;
+		const FString Id = RCNames::LevelId(Index);
+		Level.Id = TCHAR_TO_UTF8(*Id);
+		Level.GameIndex = Index;
+		rcui::EText Title, Words;
+		int Order = 0;
+		if (RCNames::LevelShown(Index) && rcui::Known(Level.Id, Title, Words, Level.Grade, Order))
+		{
+			Level.Name = RCUtf8(Assets.Text(Title));
+			Level.Text = RCUtf8(Assets.Text(Words));
+		}
+		else
+		{
+			Order = 100 + Index;
+			Level.Name = RCUtf8(RCNames::LevelName(Index));
+			Level.Text = RCUtf8(RCNames::LevelHint(Index));
+		}
+		Level.Best = Game->BestTime(Index);
+		if (const int32* Bits = Save.BestBits.Find(Id)) Level.Bits = *Bits;
+		if (const int32* Bits = Save.LevelBits.Find(Id)) Level.BitsTotal = *Bits;
+		if (Index == Save.LevelIndex) Level.BitsTotal = Game->BitsTotal();
+		RCMedals(Level);
+		int32 At = 0;
+		while (At < Orders.Num() && Orders[At] <= Order) ++At;
+		Orders.Insert(Order, At);
+		Model.Levels.insert(Model.Levels.begin() + At, Level);
 	}
+	Model.LevelIndex = 0;
+	for (size_t Index = 0; Index < Model.Levels.size(); ++Index)
+	{
+		if (Model.Levels[Index].GameIndex == Save.LevelIndex) Model.LevelIndex = static_cast<int>(Index);
+	}
+
+	Model.Wheels.clear();
 	for (int32 Index = 0; Index < RCNames::WheelCount; ++Index)
 	{
-		Wheels.Add(Choice([Index]() { return RCNames::WheelName(Index); }, [Index]() { return RCNames::WheelHint(Index); },
-			[this, Index]() { return Game.IsValid() && Game->GetSave() && Game->GetSave()->WheelIndex == Index; },
-			[this, Index]() { if (Game.IsValid()) Game->ChooseWheel(Index); }));
+		const rc::WheelStats& Stats = rc::GetWheel(static_cast<rc::EWheel>(Index));
+		Model.Wheels.push_back({RCUtf8(RCNames::WheelName(Index)), RCUtf8(RCNames::WheelHint(Index)), Stats.V, Stats.Jump, Stats.Stab});
 	}
-	for (int32 Index = 0; Index < RCNames::MouseCount; ++Index)
-	{
-		Mice.Add(Choice([Index]() { return RCNames::MouseName(Index); }, nullptr,
-			[this, Index]() { return Game.IsValid() && Game->GetSave() && Game->GetSave()->MouseIndex == Index; },
-			[this, Index]() { if (Game.IsValid()) Game->ChooseMouse(Index); }));
-	}
-	for (const bool bEasy : {true, false})
-	{
-		Modes.Add(Choice(
-			[bEasy]() { return bEasy ? NSLOCTEXT("CheesyDoesIt", "Assisted", "Asistido") : NSLOCTEXT("CheesyDoesIt", "Real", "Real"); },
-			[bEasy]() { return bEasy ? NSLOCTEXT("CheesyDoesIt", "AssistedHint", "Perdona más") : NSLOCTEXT("CheesyDoesIt", "RealHint", "Usa Q y E o te caes"); },
-			[this, bEasy]() { return Game.IsValid() && Game->GetSave() && Game->GetSave()->bEasy == bEasy; },
-			[this, bEasy]() { if (Game.IsValid()) Game->ChooseEasy(bEasy); }));
-	}
+	Model.Mice.clear();
+	for (int32 Index = 0; Index < RCNames::MouseCount; ++Index) Model.Mice.push_back(RCUtf8(RCNames::MouseName(Index)));
+	Model.WheelIndex = Save.WheelIndex;
+	Model.MouseIndex = Save.MouseIndex;
+	Model.bEasy = Save.bEasy;
+	Model.bShake = Save.bShake;
+	Model.bHints = Save.bHints;
+	Model.Meter = FMath::Clamp(Save.MeterMode, 0, 2);
+	Model.Volume[0] = Save.MasterVolume;
+	Model.Volume[1] = Save.MusicVolume;
+	Model.Volume[2] = Save.SfxVolume;
 
-	TArray<TSharedRef<SWidget>> Friends;
-	for (int32 Players = 2; Players <= ARCDuelActor::MaxPlayers; ++Players)
-	{
-		Friends.Add(Button(FText::Format(NSLOCTEXT("CheesyDoesIt", "PlayersCount", "{0} jugadores"), Players), [this, Players]() { if (Game.IsValid()) Game->StartDuel(Players); }));
-	}
+	using rcui::EText;
+	Model.Graphics[0] = Text(Graphics.Window == 0 ? EText::Fullscreen : Graphics.Window == 1 ? EText::Borderless : EText::Windowed);
+	Model.Graphics[1] = Resolutions.IsValidIndex(Graphics.Resolution) ? std::to_string(Resolutions[Graphics.Resolution].X) + " x " + std::to_string(Resolutions[Graphics.Resolution].Y) : "";
+	Model.Graphics[2] = Text(Graphics.Quality == 0 ? EText::Low : Graphics.Quality == 1 ? EText::Medium : Graphics.Quality == 2 ? EText::High : EText::Epic);
+	Model.Graphics[3] = Text(Graphics.bVSync ? EText::Yes : EText::No);
 
-	const FMargin Gap(0, 7);
-	return SNew(SBorder)
-		.BorderImage(&Style.WaxPanel)
-		.VAlign(VAlign_Center)
-		.Padding(FMargin(44, 20))
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[RCLabel(NSLOCTEXT("CheesyDoesIt", "Title", "Cheesy Does It"), 50, Style.Cheese, true)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(5, 2, 0, 9)[RCLabel(NSLOCTEXT("CheesyDoesIt", "Tagline", "Lleva a Miga hasta la meta sin que se caiga del queso."), 14, Style.Cream)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[Section(NSLOCTEXT("CheesyDoesIt", "Level", "Nivel"), Grid(Levels, 2))]
-			+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[Section(NSLOCTEXT("CheesyDoesIt", "Wheel", "Rueda"), Grid(Wheels, 2))]
-			+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[Section(NSLOCTEXT("CheesyDoesIt", "Mouse", "Ratón"), Grid(Mice, 3))]
-			+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[Section(NSLOCTEXT("CheesyDoesIt", "Balance", "Equilibrio"), Grid(Modes, 2))]
-			+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[Button(NSLOCTEXT("CheesyDoesIt", "Play", "Jugar"), [this]() { if (Game.IsValid()) Game->StartRun(); }, EKind::Main, &PlayButton)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[Section(NSLOCTEXT("CheesyDoesIt", "Friends", "Con amigos, en la misma pantalla"), Grid(Friends, 3))]
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				Grid({Button(NSLOCTEXT("CheesyDoesIt", "Settings", "Ajustes"), [this]() { OpenSettings(); }),
-					Button(NSLOCTEXT("CheesyDoesIt", "Quit", "Salir"), [this]() { if (Game.IsValid()) Game->Quit(); })}, 2)
-			]
-		];
+	Model.bFriends = Game->HasFriends();
+	Model.bBots = Game->HasBots();
+	Model.Duel = rcui::DuelView();
+	Game->FillDuel(Model.Duel);
+	FillRun();
 }
 
-TSharedRef<SWidget> SRCRoot::BuildPause()
+void SRCRoot::FillRun()
 {
-	return Dialog(SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 18)[RCLabel(NSLOCTEXT("CheesyDoesIt", "Paused", "Pausa"), 36, FRCStyle::Get().Cheese, true)]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[Button(NSLOCTEXT("CheesyDoesIt", "Resume", "Seguir"), [this]() { if (Game.IsValid()) Game->Resume(); }, EKind::Main, &ResumeButton)]
-		+ SVerticalBox::Slot().AutoHeight()
-		[
-			Grid({Button(NSLOCTEXT("CheesyDoesIt", "StartOver", "Empezar de nuevo"), [this]() { if (Game.IsValid()) Game->StartRun(); }),
-				Button(NSLOCTEXT("CheesyDoesIt", "Settings", "Ajustes"), [this]() { OpenSettings(); }),
-				Button(NSLOCTEXT("CheesyDoesIt", "Menu", "Menú"), [this]() { if (Game.IsValid()) Game->ToMenu(); }),
-				Button(NSLOCTEXT("CheesyDoesIt", "Quit", "Salir"), [this]() { if (Game.IsValid()) Game->Quit(); })}, 2)
-		]);
-}
+	Model.Message = RCUtf8(Game->Message());
+	Model.MessageOpacity = Game->MessageOpacity();
+	Model.Fade = Game->FadeOpacity();
+	Model.bMeter = false;
+	Model.Charge = -1;
+	Model.Checks.clear();
+	const rc::Sim* Sim = Game->GetSim();
+	if (!Sim || !Sim->W) return;
+	Model.Time = Sim->Time;
+	Model.Falls = Sim->Falls;
+	Model.Bits = Game->BitsTaken();
+	Model.BitsTotal = Game->BitsTotal();
+	Model.bRecord = Game->IsRecord();
+	Model.PreviousBest = Game->PreviousBest();
+	Model.Lean = Sim->Phi / Sim->LeanLimit();
+	Model.bRolling = FMath::Abs(Sim->V) > 2;
+	Model.bTurning = FMath::Abs(Sim->YawR) > 0.4;
+	Model.bJumped = Sim->bJumped;
 
-TSharedRef<SWidget> SRCRoot::BuildEnd()
-{
-	const FMargin Gap(0, 4);
-	return Dialog(SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 14)
-		[
-			RCLabel(RCDynamic([this]()
-			{
-				return Game.IsValid() && Game->IsRecord() && Game->PreviousBest() >= 0 ? NSLOCTEXT("CheesyDoesIt", "NewRecord", "¡Nuevo récord!") : NSLOCTEXT("CheesyDoesIt", "Arrived", "¡Llegaste!");
-			}), 36, FRCStyle::Get().Cheese, true)
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[StatRow(NSLOCTEXT("CheesyDoesIt", "Time", "Tiempo"), [this]() { return RCNames::Time(Game.IsValid() && Game->GetSim() ? Game->GetSim()->Time : 0.0); })]
-		+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[StatRow(NSLOCTEXT("CheesyDoesIt", "BestTime", "Mejor tiempo"), [this]() { return RCNames::Time(Game.IsValid() && Game->GetSave() ? Game->BestTime(Game->GetSave()->LevelIndex) : 0.0); })]
-		+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[StatRow(NSLOCTEXT("CheesyDoesIt", "Bits", "Quesitos"), [this]() { return FText::Format(FText::FromString(TEXT("{0}/{1}")), Game.IsValid() ? Game->BitsTaken() : 0, Game.IsValid() ? Game->BitsTotal() : 0); })]
-		+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[StatRow(NSLOCTEXT("CheesyDoesIt", "Falls", "Caídas"), [this]() { return FText::AsNumber(Game.IsValid() && Game->GetSim() ? Game->GetSim()->Falls : 0); })]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 16, 0, 10)
-		[
-			Button(RCDynamic([this]()
-			{
-				const bool bLast = Game.IsValid() && Game->GetSave() && Game->GetSave()->LevelIndex + 1 >= RCNames::LevelCount;
-				return bLast ? NSLOCTEXT("CheesyDoesIt", "BackToFirst", "Volver al primero") : NSLOCTEXT("CheesyDoesIt", "NextLevel", "Siguiente nivel");
-			}), [this]() { if (Game.IsValid()) Game->NextLevel(); }, EKind::Main, &NextButton)
-		]
-		+ SVerticalBox::Slot().AutoHeight()
-		[
-			Grid({Button(NSLOCTEXT("CheesyDoesIt", "Again", "Repetir nivel"), [this]() { if (Game.IsValid()) Game->StartRun(); }),
-				Button(NSLOCTEXT("CheesyDoesIt", "Menu", "Menú"), [this]() { if (Game.IsValid()) Game->ToMenu(); })}, 2)
-		]);
-}
-
-TSharedRef<SWidget> SRCRoot::BuildSettings()
-{
-	const FMargin Gap(0, 4);
-	const auto Volume = [this](int32 Which)
+	if (Sim->W->Finish.bValid)
 	{
-		return [this, Which]()
-		{
-			const URCSaveGame* Save = Game.IsValid() ? Game->GetSave() : nullptr;
-			const float Amount = !Save ? 0.f : Which == 0 ? Save->MasterVolume : Which == 1 ? Save->MusicVolume : Save->SfxVolume;
-			return FText::AsPercent(Amount);
-		};
-	};
-	const auto Change = [this](int32 Which) { return [this, Which](int32 Step) { if (Game.IsValid()) Game->ChangeVolume(Which, Step); }; };
+		std::vector<rcui::Vec3> Route = {{Sim->W->Start.X, Sim->W->Start.Y, Sim->W->Start.Z}};
+		for (const rc::Respawn& Check : Sim->W->Checks) Route.push_back({Check.X, Check.Y, Check.Z});
+		Route.push_back({Sim->W->Finish.X, Sim->W->Finish.Y, Sim->W->Finish.Z});
+		Model.Progress = Sim->bDone ? 1.0 : rcui::Progress(Route, Sim->CheckIndex, {Sim->X, Sim->Y, Sim->Z});
+		Model.Checks = rcui::CheckMarks(Route);
+	}
+	else Model.Progress = 0;
 
-	return Dialog(SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 14)[RCLabel(NSLOCTEXT("CheesyDoesIt", "Settings", "Ajustes"), 36, FRCStyle::Get().Cheese, true)]
-		+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[Stepper(NSLOCTEXT("CheesyDoesIt", "MasterVolume", "Volumen"), Volume(0), Change(0), &SettingsButton)]
-		+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[Stepper(NSLOCTEXT("CheesyDoesIt", "MusicVolume", "Música"), Volume(1), Change(1))]
-		+ SVerticalBox::Slot().AutoHeight().Padding(Gap)[Stepper(NSLOCTEXT("CheesyDoesIt", "SfxVolume", "Efectos"), Volume(2), Change(2))]
-		+ SVerticalBox::Slot().AutoHeight().Padding(Gap)
-		[
-			Stepper(NSLOCTEXT("CheesyDoesIt", "Resolution", "Resolución"),
-				[this]()
-				{
-					return Resolutions.IsValidIndex(Graphics.Resolution) ? FText::FromString(FString::Printf(TEXT("%d x %d"), Resolutions[Graphics.Resolution].X, Resolutions[Graphics.Resolution].Y)) : FText::GetEmpty();
-				},
-				[this](int32 Step) { Graphics.Resolution = FMath::Clamp(Graphics.Resolution + Step, 0, FMath::Max(0, Resolutions.Num() - 1)); })
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(Gap)
-		[
-			Stepper(NSLOCTEXT("CheesyDoesIt", "WindowMode", "Pantalla"),
-				[this]()
-				{
-					return Graphics.Window == 0 ? NSLOCTEXT("CheesyDoesIt", "Fullscreen", "Completa") : Graphics.Window == 1 ? NSLOCTEXT("CheesyDoesIt", "Borderless", "Sin bordes") : NSLOCTEXT("CheesyDoesIt", "Windowed", "Ventana");
-				},
-				[this](int32 Step) { Graphics.Window = (Graphics.Window + Step + 3) % 3; })
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(Gap)
-		[
-			Stepper(NSLOCTEXT("CheesyDoesIt", "Quality", "Calidad"),
-				[this]()
-				{
-					switch (Graphics.Quality)
-					{
-					case 0: return NSLOCTEXT("CheesyDoesIt", "QualityLow", "Baja");
-					case 1: return NSLOCTEXT("CheesyDoesIt", "QualityMedium", "Media");
-					case 2: return NSLOCTEXT("CheesyDoesIt", "QualityHigh", "Alta");
-					default: return NSLOCTEXT("CheesyDoesIt", "QualityEpic", "Épica");
-					}
-				},
-				[this](int32 Step) { Graphics.Quality = FMath::Clamp(Graphics.Quality + Step, 0, 3); })
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(Gap)
-		[
-			Stepper(NSLOCTEXT("CheesyDoesIt", "VSync", "Sincronía vertical"),
-				[this]() { return Graphics.bVSync ? NSLOCTEXT("CheesyDoesIt", "Yes", "Sí") : NSLOCTEXT("CheesyDoesIt", "No", "No"); },
-				[this](int32) { Graphics.bVSync = !Graphics.bVSync; })
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 0)
-		[
-			Grid({Button(NSLOCTEXT("CheesyDoesIt", "Apply", "Aplicar imagen"), [this]() { ApplyGraphics(); }),
-				Button(NSLOCTEXT("CheesyDoesIt", "Back", "Volver"), [this]() { CloseSettings(); })}, 2)
-		]);
+	if (Model.Mode != rcui::EMode::Play) return;
+	FVector2D At;
+	float Amount = 0.f;
+	if (Game->ChargeRing(At, Amount))
+	{
+		Model.Ring = {static_cast<float>(At.X), static_cast<float>(At.Y)};
+		Model.Charge = Amount;
+	}
+	const APlayerController* PC = Game->GetWorld() ? Game->GetWorld()->GetFirstPlayerController() : nullptr;
+	int32 Width = 0, Height = 0;
+	if (PC) PC->GetViewportSize(Width, Height);
+	if (Width > 0 && Height > 0 && Sim->State == rc::EState::Play && !Sim->bDone && PC->ProjectWorldLocationToScreen(RCConv::Position(Sim->X, Sim->Y + 1.3, Sim->Z), At))
+	{
+		Model.bMeter = true;
+		Model.Mouse = {static_cast<float>(At.X / Width), static_cast<float>(At.Y / Height)};
+	}
+}
+
+// ---------- órdenes ----------
+void SRCRoot::Sound() { if (Game.IsValid()) Game->ButtonSound(); }
+void SRCRoot::Resume() { if (Game.IsValid()) Game->Resume(); }
+void SRCRoot::StartOver() { if (Game.IsValid()) Game->StartRun(); }
+void SRCRoot::ToMenu() { if (Game.IsValid()) Game->ToMenu(); }
+void SRCRoot::Quit() { if (Game.IsValid()) Game->Quit(); }
+void SRCRoot::SetWheel(int Index) { if (Game.IsValid()) Game->ChooseWheel(Index); }
+void SRCRoot::SetMouse(int Index) { if (Game.IsValid()) Game->ChooseMouse(Index); }
+void SRCRoot::SetEasy(bool bEasy) { if (Game.IsValid()) Game->ChooseEasy(bEasy); }
+void SRCRoot::SetMeter(int Value) { if (Game.IsValid()) Game->ChooseMeter(Value); }
+void SRCRoot::SetShake(bool bOn) { if (Game.IsValid()) Game->ChooseShake(bOn); }
+void SRCRoot::SetHints(bool bOn) { if (Game.IsValid()) Game->ChooseHints(bOn); }
+void SRCRoot::ChangeVolume(int Which, int Step) { if (Game.IsValid()) Game->ChangeVolume(Which, Step); }
+void SRCRoot::StartFriends(const std::vector<rcui::Seat>& Line) { if (Game.IsValid()) Game->StartFriends(Line); }
+void SRCRoot::Rematch() { if (Game.IsValid()) Game->Rematch(); }
+void SRCRoot::TurnCamera(double Pixels) { if (Game.IsValid()) Game->TurnMenuCamera(Pixels * 0.006); }
+
+void SRCRoot::PlayLevel(int GameIndex)
+{
+	if (!Game.IsValid()) return;
+	Game->ChooseLevel(GameIndex);
+	Game->StartRun();
+}
+
+void SRCRoot::LastCheck()
+{
+	if (!Game.IsValid()) return;
+	Game->Resume(); // Retry solo actúa en plena partida
+	Game->Retry();
 }
 
 // ---------- ajustes de imagen ----------
 void SRCRoot::ReadGraphics()
 {
-	UGameUserSettings* User = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	const UGameUserSettings* User = GEngine ? GEngine->GetGameUserSettings() : nullptr;
 	if (!User) return;
 	Resolutions.Reset();
 	UKismetSystemLibrary::GetSupportedFullscreenResolutions(Resolutions);
-	const FIntPoint Current = User->GetScreenResolution();
-	Graphics.Resolution = Resolutions.AddUnique(Current);
+	Graphics.Resolution = Resolutions.AddUnique(User->GetScreenResolution());
 	const EWindowMode::Type Window = User->GetFullscreenMode();
 	Graphics.Window = Window == EWindowMode::Fullscreen ? 0 : Window == EWindowMode::WindowedFullscreen ? 1 : 2;
 	const int32 Quality = User->GetOverallScalabilityLevel();
 	Graphics.Quality = Quality < 0 ? 3 : FMath::Min(Quality, 3); // -1 = mezcla a medida
 	Graphics.bVSync = User->IsVSyncEnabled();
+}
+
+void SRCRoot::ChangeGraphics(int Which, int Step)
+{
+	if (Which == 0) Graphics.Window = (Graphics.Window + Step + 3) % 3;
+	else if (Which == 1) Graphics.Resolution = FMath::Clamp(Graphics.Resolution + Step, 0, FMath::Max(0, Resolutions.Num() - 1));
+	else if (Which == 2) Graphics.Quality = FMath::Clamp(Graphics.Quality + Step, 0, 3);
+	else Graphics.bVSync = !Graphics.bVSync;
 }
 
 void SRCRoot::ApplyGraphics()
@@ -654,72 +444,4 @@ void SRCRoot::ApplyGraphics()
 	User->SetOverallScalabilityLevel(Graphics.Quality);
 	User->SetVSyncEnabled(Graphics.bVSync);
 	User->ApplySettings(false);
-}
-
-void SRCRoot::OpenSettings()
-{
-	ReadGraphics();
-	bSettings = true;
-	PendingFocus = SettingsButton;
-	PendingFrames = 2;
-}
-
-void SRCRoot::CloseSettings()
-{
-	bSettings = false;
-	if (Game.IsValid()) FocusFirst(Game->GetMode());
-}
-
-// ---------- foco y teclas ----------
-void SRCRoot::FocusFirst(ERCMode Mode)
-{
-	bSettings = false;
-	PendingFocus = Mode == ERCMode::Menu ? PlayButton : Mode == ERCMode::Pause ? ResumeButton : InDuel() ? RematchButton : NextButton;
-	PendingFrames = 2; // la pantalla nueva tiene que haberse dibujado antes de poder recibir el foco
-}
-
-void SRCRoot::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
-{
-	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
-	if (PendingFrames > 0 && --PendingFrames == 0 && !InMode(ERCMode::Play))
-	{
-		if (const TSharedPtr<SButton> Target = PendingFocus.Pin()) 
-		{
-			// en la partida, los menús los puede manejar cualquier mando
-			if (InDuel()) FSlateApplication::Get().SetAllUserFocus(Target, EFocusCause::SetDirectly);
-			else FSlateApplication::Get().SetKeyboardFocus(Target, EFocusCause::SetDirectly);
-		}
-	}
-}
-
-FReply SRCRoot::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
-{
-	const FKey Key = InKeyEvent.GetKey();
-	const bool bBack = Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right;
-	if (bSettings && bBack)
-	{
-		CloseSettings();
-		return FReply::Handled();
-	}
-	if (InMode(ERCMode::Pause) && !bSettings && !InKeyEvent.IsRepeat() && (bBack || Key == EKeys::P || Key == EKeys::Gamepad_Special_Right))
-	{
-		Game->Resume();
-		return FReply::Handled();
-	}
-	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
-}
-
-FReply SRCRoot::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	return InMode(ERCMode::Play) ? FReply::Unhandled() : FReply::Handled();
-}
-
-FReply SRCRoot::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	if (InMode(ERCMode::Menu) && !bSettings && MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
-	{
-		Game->TurnMenuCamera(MouseEvent.GetCursorDelta().X * 0.006);
-		return FReply::Handled();
-	}
-	return FReply::Unhandled();
 }

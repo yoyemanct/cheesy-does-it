@@ -37,7 +37,7 @@ void ARCDuelActor::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
-void ARCDuelActor::Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* InBurst, const TSharedPtr<FRCDuelInput>& InInput, int32 Players)
+void ARCDuelActor::Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* InBurst, const TSharedPtr<FRCDuelInput>& InInput, int32 Players, const TArray<int32>& Skins)
 {
 	Game = InGame;
 	Level = InLevel;
@@ -55,7 +55,6 @@ void ARCDuelActor::Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* 
 	for (int32 Index = 0; Index < static_cast<int32>(Level->Arches.size()); ++Index) Level->LightArch(Index, false);
 	Input->Begin(Players);
 
-	static const TCHAR* const Skins[MaxPlayers] = {TEXT("blanco"), TEXT("canela"), TEXT("gris"), TEXT("cacao")};
 	UMaterialInterface* RingBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RCRing.M_RCRing"));
 	if (!RingBase) UE_LOG(LogCheesyDoesIt, Error, TEXT("Falta M_RCRing: ejecuta Content/Python/make_madrid_materials.py."));
 	while (Mice.Num() < Players)
@@ -64,7 +63,7 @@ void ARCDuelActor::Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* 
 		FActorSpawnParameters Spawn;
 		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		ARCPawn* Mouse = GetWorld()->SpawnActor<ARCPawn>(ARCPawn::StaticClass(), FTransform::Identity, Spawn);
-		Mouse->BuildRig(rc::EWheel::Queso, TEXT("queso"), Skins[Player]);
+		Mouse->BuildRig(rc::EWheel::Queso, TEXT("queso"), RCNames::MouseId(Skins.IsValidIndex(Player) ? Skins[Player] : Player));
 		Mice.Add(Mouse);
 
 		FRCFallback Shape;
@@ -141,6 +140,15 @@ void ARCDuelActor::Step(double Dt)
 }
 
 #if RC_PRUEBAS
+void ARCDuelActor::TestWin(int32 Player)
+{
+	if (!Duel || Player < 0 || Player >= Duel->Count()) return;
+	Duel->Points[Player] = Duel->Rules.Target;
+	Duel->Winner = Player;
+	Duel->bDone = true;
+	Duel->Events.push_back({rc::EDuelEvent::Win, Player});
+}
+
 FString ARCDuelActor::WatchReport() const
 {
 	FString Text;

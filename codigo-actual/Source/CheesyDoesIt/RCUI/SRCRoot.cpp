@@ -260,6 +260,9 @@ static void RCMedals(rcui::Level& Level)
 		{"cielo3", 47, 56, 75},
 		{"relojero", 43, 52, 70},
 		{"puerto", 46, 55, 74},
+		{"japon", 45, 54, 75},
+		{"china", 45, 54, 75},
+		{"abuela", 58, 70, 97},
 	};
 	for (const FMedals& One : All)
 	{

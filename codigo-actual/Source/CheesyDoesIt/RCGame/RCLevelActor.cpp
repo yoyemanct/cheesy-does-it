@@ -114,7 +114,7 @@ void ARCLevelActor::Load(const FString& LevelId)
 		SimWorld.Finish.R = 1.5;
 	}
 
-	const FString StaticMesh = LevelId.StartsWith(TEXT("cielo")) ? *(TEXT("SM_Cielo") + LevelId.RightChop(5) + TEXT("_Static")) : LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : LevelId == TEXT("relojero") ? TEXT("SM_Taller_Static") : LevelId == TEXT("cueva") ? TEXT("SM_Cueva_Static") : LevelId == TEXT("puerto") ? TEXT("SM_Puerto_Static") : TEXT("SM_Nubes_Static");
+	const FString StaticMesh = LevelId.StartsWith(TEXT("cielo")) ? *(TEXT("SM_Cielo") + LevelId.RightChop(5) + TEXT("_Static")) : LevelId == TEXT("japon") ? TEXT("SM_Japon_Static") : LevelId == TEXT("china") ? TEXT("SM_China_Static") : LevelId == TEXT("abuela") ? TEXT("SM_Abuela_Static") : LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : LevelId == TEXT("relojero") ? TEXT("SM_Taller_Static") : LevelId == TEXT("cueva") ? TEXT("SM_Cueva_Static") : LevelId == TEXT("puerto") ? TEXT("SM_Puerto_Static") : TEXT("SM_Nubes_Static");
 	if (SimWorld.Cols.size() > 1 && RCAssets::MeshExists(StaticMesh)) RCAssets::AddPart(this, Root, StaticMesh, FRCFallback());
 	else
 	{
@@ -242,6 +242,17 @@ bool ARCLevelActor::ReadJson(const FString& LevelId)
 			Mover.Hold = FMath::Max(Num(Item, TEXT("hold"), 1), 0.0);
 			Mover.Shut = FMath::Max(Num(Item, TEXT("shut"), 1), 0.01);
 			Item->TryGetBoolField(TEXT("back"), Mover.bBack);
+		}
+		else if (Str(Item, TEXT("kind")) == TEXT("sway"))
+		{
+			Mover.Kind = rc::EMover::Sway;
+			Mover.X = Num(Item, TEXT("x"));
+			Mover.Y = Num(Item, TEXT("y"));
+			Mover.Z = Num(Item, TEXT("z"));
+			Mover.Ph = Num(Item, TEXT("ph"));
+			Mover.Beat = FMath::Max(Num(Item, TEXT("beat"), 1), 0.01);
+			Mover.Cycle = FMath::Max(Num(Item, TEXT("cycle"), 8), 0.01);
+			Mover.Lag = Num(Item, TEXT("lag"));
 		}
 		else if (Str(Item, TEXT("kind")) == TEXT("pulleyMate")) Mover.Kind = rc::EMover::PulleyMate;
 		else

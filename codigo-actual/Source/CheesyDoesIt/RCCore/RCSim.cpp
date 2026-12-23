@@ -114,6 +114,13 @@ namespace rc
 		return Smooth((B - M.Start) / M.Open) - Smooth((B - M.Start - M.Open - M.Hold) / M.Shut);
 	}
 
+	bool EdgeWarns(const Mover& M, double Time, bool bKey)
+	{
+		const double B = CycleBeat(M, Time), Go = M.Start + M.Open + M.Hold;
+		if (bKey) return B > M.Start - 0.6 && B < Go;
+		return (B > M.Start - 0.8 && B < M.Start + 0.1) || (B > Go - 0.6 && B < Go);
+	}
+
 	bool Leaving(const Mover& M, double Time, double Lead)
 	{
 		const double B = CycleBeat(M, Time), Go = M.Start + M.Open + M.Hold;
@@ -145,6 +152,11 @@ namespace rc
 			{
 				const double Along = M.bBack ? 1 - Glided(M, T) : Glided(M, T);
 				A = M.X * Along; B = M.Y * Along; D = M.Z * Along;
+			}
+			else if (M.Kind == EMover::Sway)
+			{
+				const double Turn = (T / M.Beat + M.Ph) * 3.14159265358979323846 * 2 / M.Cycle;
+				A = M.X * std::sin(Turn); B = M.Y * std::sin(Turn + M.Lag); D = M.Z * std::sin(Turn);
 			}
 			const double DX = A - M.OX, DY = B - M.OY, DZ = D - M.OZ;
 			M.OX = A; M.OY = B; M.OZ = D;
@@ -561,6 +573,7 @@ namespace rc
 		Assist(Dt);
 		if (!bGround) Duck();
 		Walls();
+		if (!bGround) Duck(); // lo fijo pudo meterlo de vuelta bajo la pieza
 
 		// apoyo
 		const double PS = Support(X, Z, Y + StepHeight);
@@ -598,9 +611,11 @@ namespace rc
 		else
 		{
 			Rise(Dt);
-			if (VY <= 0 && PS > -1e8 && Y <= PS)
+			// una pieza que sube más deprisa que el ratón lo recoge. El prototipo no lo hace y la bandeja de Japón lo atraviesa
+			const double Lift = NewOn >= 0 && W->Cols[NewOn].Mover >= 0 ? std::max(0.0, W->Cols[NewOn].VY) : 0;
+			if ((VY <= 0 || VY < Lift) && PS > -1e8 && Y <= PS)
 			{
-				const double Imp = -VY;
+				const double Imp = VY <= 0 ? -VY : Lift - VY;
 				Y = PS;
 				bGround = true;
 				On = NewOn;
@@ -671,15 +686,15 @@ namespace rc
 		Y = Next;
 	}
 
-	// Un techo que baja sobre un ratón en el aire lo empuja hacia abajo, no hacia un lado
+	// Un techo que baja sobre un ratón en el aire, o que se le cruza por la cabeza, lo empuja hacia abajo, no hacia un lado
 	void Sim::Duck()
 	{
 		constexpr double Head = 1.5;
 		for (const Collider& C : W->Cols)
 		{
-			if (C.Shape == EShape::Sphere || C.Mover < 0 || C.VY >= 0 || C.Bot > Y + Head || C.Bot < Y + Head - 0.25 || !Inside(C, X, Z)) continue;
+			if (C.Shape == EShape::Sphere || C.Mover < 0 || (C.VY >= 0 && C.VX == 0 && C.VZ == 0) || C.Bot > Y + Head || C.Bot < Y + Head - 0.3 || !Inside(C, X, Z)) continue;
 			Y = C.Bot - Head - 0.001;
-			VY = std::min(VY, C.VY);
+			VY = std::min({VY, C.VY, 0.0});
 		}
 	}
 

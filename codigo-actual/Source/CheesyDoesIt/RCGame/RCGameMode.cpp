@@ -43,7 +43,7 @@ namespace RCNames
 {
 	const TCHAR* LevelId(int32 Index)
 	{
-		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3"), TEXT("relojero"), TEXT("cueva"), TEXT("puerto")};
+		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3"), TEXT("relojero"), TEXT("cueva"), TEXT("puerto"), TEXT("japon"), TEXT("china"), TEXT("abuela")};
 		return Ids[FMath::Clamp(Index, 0, LevelCount - 1)];
 	}
 
@@ -80,6 +80,9 @@ namespace RCNames
 		if (Index == 6) return RCTEXT("LevelClock", "El relojero"); // [taller]
 		if (Index == 7) return RCTEXT("LevelCave", "La cueva"); // [cueva]
 		if (Index == 8) return RCTEXT("LevelHarbor", "El puerto de los cerros"); // [puerto]
+		if (Index == 9) return RCTEXT("LevelJapan", "Japón al amanecer"); // [japon]
+		if (Index == 10) return RCTEXT("LevelChina", "El dragón de papel"); // [china]
+		if (Index == 11) return RCTEXT("LevelGrandma", "La cocina de la abuela"); // [abuela]
 		// [/vals]
 		if (Index == 2) return RCTEXT("LevelParis", "París sobre los tejados");
 		return Index == 1 ? RCTEXT("LevelKitchen", "La cocina") : RCTEXT("LevelClouds", "Sobre las nubes");
@@ -94,6 +97,9 @@ namespace RCNames
 		if (Index == 6) return RCTEXT("LevelClockHint", "Péndulos, engranajes y un vals a medianoche"); // [taller]
 		if (Index == 7) return RCTEXT("LevelCaveHint", "La casa de Miga: aprende a rodar y a saltar"); // [cueva]
 		if (Index == 8) return RCTEXT("LevelHarborHint", "Sigue la luz del faro"); // [puerto]
+		if (Index == 9) return RCTEXT("LevelJapanHint", "Cañas que hacen toc y un gato muy grande"); // [japon]
+		if (Index == 10) return RCTEXT("LevelChinaHint", "Su lomo no se queda quieto"); // [china]
+		if (Index == 11) return RCTEXT("LevelGrandmaHint", "Lluvia, pan tostado y un vals en la radio"); // [abuela]
 		if (Index == 2) return RCTEXT("LevelParisHint", "Un gato, un globo y un gramófono gigante");
 		// [/vals]
 		return Index == 1 ? RCTEXT("LevelKitchenHint", "Libros, ollas y una torta") : RCTEXT("LevelCloudsHint", "Tablones, saltos y péndulos");

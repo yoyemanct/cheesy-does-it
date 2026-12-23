@@ -234,11 +234,15 @@ SRGB = "float3 lin(float3 c) { return lerp(c / 12.92, pow((c + 0.055) / 1.055, f
 
 def workshop():
     """Cúpula del taller: no se ve desde dentro, da el relleno y los reflejos. Entradas: V (dirección, ejes del prototipo)."""
-    sky_half, ground_half = linear("#7f9ff0", .3), linear("#3a2a3c", .3)
+    return _room(WORKSHOP_BOXES, .72, linear("#7f9ff0", .3), linear("#3a2a3c", .3))
+
+
+def _room(rooms, strength, sky_half, ground_half):
+    """Cuarto hecho de cajas con luz propia más un relleno de arriba y otro de abajo (la mitad de cada uno)."""
     even = tuple((s + g) / math.pi for s, g in zip(sky_half, ground_half))
     up = tuple(1.5 * (s - g) / math.pi for s, g in zip(sky_half, ground_half))
-    boxes = "".join("    caja(v, %s, %s, %s, cerca, c);\n" % (vec((x, y, z)), vec((w / 2, h / 2, d / 2)), vec(linear(color, power * .72)))
-                    for color, w, h, d, x, y, z, power in WORKSHOP_BOXES)
+    boxes = "".join("    caja(v, %s, %s, %s, cerca, c);\n" % (vec((x, y, z)), vec((w / 2, h / 2, d / 2)), vec(linear(color, power * strength)))
+                    for color, w, h, d, x, y, z, power in rooms)
     return _wrap("""
 void caja(float3 v, float3 centro, float3 medio, float3 color, inout float cerca, inout float3 c)
 {
@@ -369,6 +373,210 @@ LUCES
     return lerp(c, ocaso(normalize(float3(v.x, 0.03, v.z))) * 0.75, (1.0 - exp(-max(d - 500.0, 0.0) / 1500.0)) * 0.85);
 }
 """.replace("LUCES\n", each).replace("SOL;", vec(SUNSET) + ";"), "return f.mar(P, O, T);")
+
+
+# ---------- jardín de Japón ----------
+JAPAN_FOG = ("#b5707c", 90, .0617)  # color, metros donde empieza y densidad: los mismos que ARCEnvironment::ApplySky
+JAPAN = """float fb(float2 p)
+{
+    float a = 0.5, s = 0.0;
+    for (int i = 0; i < 5; i++) { s += a * (1.0 - abs(2.0 * n(p) - 1.0)); p = turn(p); a *= 0.48; }
+    return s;
+}
+float3 cielo(float3 v)
+{
+    float3 sol = SOL;
+    float y = max(v.y, 0.0);
+    float3 c = lerp(float3(1.0, 0.68, 0.46), float3(0.96, 0.45, 0.44), smoothstep(0.0, 0.13, y));
+    c = lerp(c, float3(0.52, 0.36, 0.62), smoothstep(0.10, 0.36, y));
+    c = lerp(c, float3(0.12, 0.20, 0.46), smoothstep(0.28, 0.85, y));
+    float a = atan2(v.x, -v.z), k = max(dot(v, sol), 0.0);
+    c += float3(1.0, 0.40, 0.16) * (pow(k, 40.0) * 0.42 + pow(k, 7.0) * 0.22);
+    c = lerp(c, float3(1.0, 0.30, 0.17), 1.0 - smoothstep(0.111, 0.1135, acos(clamp(dot(v, sol), -1.0, 1.0))));
+    float w = fb(float2(a * 5.0, y * 26.0) + 4.0);
+    c = lerp(c, lerp(float3(0.60, 0.34, 0.56), float3(1.0, 0.68, 0.52), pow(k, 2.5)), smoothstep(0.52, 0.8, w) * 0.8 * smoothstep(0.02, 0.1, y) * (1.0 - smoothstep(0.2, 0.55, y)));
+    // volcán: perfil cóncavo, nieve con lenguas y falda azul
+    float d = abs(a + 0.03), alto = 0.30 * exp(-d * 3.1) + 0.012 * n(float2(a * 30.0, 2.0));
+    alto = min(alto, 0.262 + 0.006 * n(float2(a * 60.0, 1.0)));
+    float r = n(float2(a * 46.0, y * 9.0)) * 0.6 + n(float2(a * 120.0, y * 20.0)) * 0.4;
+    float3 f = lerp(float3(0.90, 0.50, 0.48), float3(0.25, 0.24, 0.50), smoothstep(0.0, 0.12, y));
+    f = lerp(f, lerp(float3(1.0, 0.86, 0.80), float3(0.60, 0.54, 0.82), smoothstep(-0.10, 0.16, a + 0.03)), smoothstep(0.150, 0.185, y - (r - 0.5) * 0.09));
+    c = lerp(c, f, 1.0 - smoothstep(-0.003, 0.003, y - alto));
+    // sierras de papel, una más clara que la otra
+    float s2 = 0.055 + 0.045 * n(float2(a * 5.0 + 8.0, 3.0)) + 0.012 * n(float2(a * 24.0, 5.0));
+    c = lerp(c, lerp(float3(0.92, 0.54, 0.48), float3(0.36, 0.31, 0.56), smoothstep(0.0, 0.07, y)), 1.0 - smoothstep(-0.002, 0.002, y - s2));
+    float s3 = 0.018 + 0.04 * n(float2(a * 8.0 + 2.0, 9.0)) + 0.01 * n(float2(a * 40.0, 7.0));
+    return lerp(c, lerp(float3(0.80, 0.46, 0.46), float3(0.16, 0.24, 0.42), smoothstep(0.0, 0.045, y)), 1.0 - smoothstep(-0.002, 0.002, y - s3));
+}
+float3 tono(float3 c) { return pow(max(c, 0.0), float3(2.1, 2.1, 2.1)) * 1.12; }
+""".replace("SOL;", vec(unit(-.30, .26, -1)) + ";")
+
+
+def japan_sky():
+    """Cielo del jardín (JP_SKY): amanecer, sol rojo, volcán nevado y sierras. Entrada: V (dirección, ejes del prototipo)."""
+    return _wrap(NOISE + JAPAN, "return f.tono(f.cielo(normalize(V)));")
+
+
+def japan_lake():
+    """Lago del jardín: refleja el cielo, con brillos y bruma rosada a ras del agua.
+    Entradas: P (punto del agua), O (cámara), en metros y ejes del prototipo; T."""
+    return _wrap(NOISE + JAPAN + """float3 lago(float3 w, float3 o, float t)
+{
+    float3 e = w - o;
+    float d = length(e), q = 1.0 / (1.0 + d * 0.012);
+    float3 v = e / d;
+    float2 p = w.xz;
+    float2 g = float2(n(p * float2(0.18, 0.5) + t * 0.25) - 0.5, n(p * float2(0.24, 0.7) + 9.0 - t * 0.3) - 0.5) + 0.5 * float2(n(p * 0.9 + t * 0.5) - 0.5, n(p * 1.1 - t * 0.5) - 0.5);
+    float3 N = normalize(float3(g.x * 0.22 * q, 1.0, g.y * 0.34 * q)), r = reflect(v, N);
+    r.y = abs(r.y) + 0.01;
+    float fr = 0.10 + 0.80 * pow(1.0 - max(dot(-v, N), 0.0), 3.0);
+    float3 c = lerp(float3(0.02, 0.21, 0.30), cielo(normalize(r)), clamp(fr, 0.0, 1.0));
+    c += float3(1.0, 0.8, 0.6) * smoothstep(0.74, 0.80, n(p * float2(0.35, 1.6) + t * 0.35)) * 0.10 * q;
+    c = lerp(c, float3(0.92, 0.58, 0.56), smoothstep(0.46, 0.82, fb(p * 0.022 + float2(t * 0.012, 0.0))) * 0.34);
+    return tono(lerp(c, cielo(normalize(float3(v.x, 0.004, v.z))), smoothstep(110.0, 390.0, d)));
+}
+""", "return f.lago(P, O, T);")
+
+
+# ---------- cocina de la abuela ----------
+KITCHEN_BOXES = (("#6a5a52", 60, 40, 80, 0, 4, 0, .7), ("#3a1c12", 58, 1, 78, 0, -14, 0, .8), ("#6f9fd8", .5, 18, 16, -29, 6, -6, 2.4), ("#6f9fd8", .5, 18, 16, -29, 6, 20, 2.4),
+                 ("#ffb45a", 8, .6, 8, 4, 20, -6, 8), ("#ffb45a", 6, .6, 6, -6, 20, 20, 5), ("#ff9a3a", 14, 8, .5, 0, 2, -38, 2.5))
+KITCHEN_FOG = ("#234654", 90.0, 0.055)  # los mismos que ARCEnvironment::ApplySky
+
+
+def kitchen():
+    """Cúpula de la cocina: la tapa una caja del color del fondo y solo da el relleno y los reflejos. Entradas: V (dirección, ejes del prototipo)."""
+    return _room(KITCHEN_BOXES, .95, linear("#b9b6c4", .475), linear("#7a4a3a", .475))
+
+
+def kitchen_rain():
+    """Ventana con lluvia (KO_VENT): la calle de noche, borrosa, detrás de gotas que bajan. Entradas: UV (V = 1 arriba), T, D (cm a la cámara)."""
+    return _wrap("""float h(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float3 calle(float2 p)
+{
+    float3 c = lerp(float3(0.20, 0.30, 0.46), float3(0.05, 0.11, 0.27), smoothstep(0.1, 1.0, p.y));
+    c = lerp(c, float3(0.62, 0.36, 0.40), 0.65 * exp(-abs(p.y - 0.30) * 7.0));
+    float casas = 0.24 + 0.12 * h(float2(floor(p.x * 7.0), 2.0)) + 0.05 * h(float2(floor(p.x * 19.0), 5.0));
+    c = lerp(c, float3(0.045, 0.07, 0.16), 1.0 - smoothstep(-0.012, 0.012, p.y - casas));
+    for (int i = 0; i < 34; i++)
+    {
+        float k = float(i);
+        float2 q = float2(h(float2(k, 1.0)), 0.03 + 0.30 * h(float2(k, 7.0)));
+        float d = length((p - q) * float2(1.25, 1.0)), r = 0.012 + 0.024 * h(float2(k, 3.0));
+        float3 l = lerp(float3(1.0, 0.62, 0.22), float3(1.0, 0.86, 0.55), h(float2(k, 9.0)));
+        c += l * ((1.0 - smoothstep(r * 0.72, r, d)) * 0.42 + 0.10 * exp(-d * 26.0));
+    }
+    return c;
+}
+float3 ventana(float2 p, float t)
+{
+    float2 aparta = float2(0.0, 0.0);
+    float brillo = 0.0;
+    for (int i = 0; i < 3; i++)
+    {
+        float capa = float(i), s = 9.0 + capa * 7.0;
+        float2 g = float2(p.x * s * 1.25, p.y * s * 0.55);
+        float col = floor(g.x), v = 0.10 + 0.16 * h(float2(col, capa));
+        g.y += t * v + h(float2(col, 4.0 + capa)) * 9.0;
+        float2 id = floor(g), f = frac(g) - 0.5;
+        float a = h(id + capa * 13.0);
+        if (a > 0.45)
+        {
+            float2 o = float2((a - 0.72) * 1.1, 0.18 * sin(a * 40.0)), d = (f - o) * float2(1.0, 1.9);
+            float r = 0.10 + 0.09 * h(id + 3.0), m = 1.0 - smoothstep(r * 0.55, r, length(d));
+            aparta += d * m * 0.55;
+            brillo += m * (0.10 + 0.5 * smoothstep(0.0, 0.12, d.y)) * 0.35;
+            brillo += (1.0 - smoothstep(0.0, 0.035, abs(f.x - o.x))) * smoothstep(o.y, o.y + 0.5, f.y) * 0.064;
+        }
+    }
+    return (calle(clamp(p - aparta, 0.0, 1.0)) + float3(0.75, 0.85, 1.0) * brillo * 0.5) * 1.15;
+}
+float3 limpia(float3 C, float F, float D)
+{
+    %s
+}
+""" % clear(KITCHEN_FOG).replace("\n", "\n    "), "return f.limpia(f.ventana(UV, T), 1.0, D);")
+
+
+# ---------- China, el dragón de papel ----------
+CHINA = """float fbm(float2 p)
+{
+    float a = 0.5, s = 0.0;
+    for (int i = 0; i < 5; i++) { s += a * (1.0 - abs(2.0 * n(p) - 1.0)); p = turn(p); a *= 0.48; }
+    return s;
+}
+float3 cielo(float3 v)
+{
+    float3 sol = SOL;
+    float y = max(v.y, 0.0);
+    float3 c = lerp(float3(1.0, 0.70, 0.34), float3(0.80, 0.66, 0.44), smoothstep(0.0, 0.12, y));
+    c = lerp(c, float3(0.12, 0.47, 0.49), smoothstep(0.07, 0.32, y));
+    c = lerp(c, float3(0.03, 0.17, 0.27), smoothstep(0.25, 0.8, y));
+    float a = atan2(v.x, -v.z), k = max(dot(v, sol), 0.0);
+    c += float3(1.0, 0.55, 0.18) * (pow(k, 60.0) * 0.55 + pow(k, 7.0) * 0.30);
+    c = lerp(c, float3(1.0, 0.93, 0.70), 1.0 - smoothstep(0.071, 0.075, acos(clamp(dot(v, sol), -1.0, 1.0))));
+    float w = fbm(float2(a * 4.0 + 2.0, y * 22.0));
+    c = lerp(c, lerp(float3(0.10, 0.34, 0.38), float3(1.0, 0.66, 0.36), pow(k, 3.0)), smoothstep(0.50, 0.8, w) * 0.75 * smoothstep(0.05, 0.16, y) * (1.0 - smoothstep(0.3, 0.7, y)));
+    // tres filas de picos de piedra, más claros cuanto más lejos
+    for (int i = 0; i < 3; i++)
+    {
+        float q = float(i), u = a * (9.0 + q * 3.5) + q * 7.3, id = floor(u), x = frac(u) - 0.5, r = frac(sin(id * 91.7 + q * 13.0) * 4371.3);
+        float alto = (0.10 + 0.15 * r) * (1.0 - 0.22 * q), an = 0.17 + 0.13 * frac(r * 7.7), lado = abs(x + (r - 0.5) * 0.3);
+        float p = alto * pow(clamp(1.0 - pow(lado / an, 3.2), 0.0, 1.0), 0.55) + 0.012 * n(float2(a * 60.0, q)) * step(lado, an);
+        p = max(p, 0.018 + 0.02 * n(float2(a * 14.0 + q * 5.0, 2.0)));
+        float3 g = lerp(float3(0.62, 0.62, 0.46), float3(0.05, 0.24, 0.29), 0.62 + 0.17 * q) + float3(0.55, 0.24, 0.05) * pow(k, 8.0) * (1.0 - 0.3 * q);
+        g = lerp(g, g * 0.82, step(0.5, n(float2(a * 70.0 + q, y * 22.0))) * 0.5);
+        g = lerp(float3(0.86, 0.68, 0.44), g, smoothstep(0.0, 0.09 - 0.02 * q, y));
+        c = lerp(c, g, 1.0 - smoothstep(-0.002, 0.002, y - p));
+    }
+    return c;
+}
+float3 tono(float3 c) { return pow(max(c, 0.0), float3(2.1, 2.1, 2.1)) * 1.1; }
+""".replace("SOL;", vec(unit(.30, .17, -1)) + ";")
+
+
+def china_sky():
+    """Cielo de China (CH_SKY): mañana de jade y oro con tres filas de picos. Entrada: V (dirección, ejes del prototipo)."""
+    return _wrap(NOISE + CHINA, "return f.tono(f.cielo(normalize(V)));")
+
+
+def china_mist():
+    """Mar de nubes del que salen los picos. Entradas: P (punto), O (cámara), en metros y ejes del prototipo; T."""
+    return _wrap(NOISE + CHINA + """float3 nubes(float3 w, float3 o, float t)
+{
+    float3 e = w - o;
+    float d = length(e);
+    float3 v = e / d;
+    float2 p = w.xz * 0.03 + float2(t * 0.02, t * 0.008);
+    float r = fbm(p * 1.7 + 3.0) * 1.4, a = fbm(p + r), b = fbm(p + float2(0.09, -0.07) + r);
+    float3 c = lerp(float3(0.05, 0.27, 0.32), float3(0.52, 0.62, 0.54), smoothstep(0.20, 0.70, a));
+    c += float3(1.0, 0.62, 0.28) * clamp((a - b) * 2.6, -0.10, 0.42);
+    return tono(lerp(c, cielo(normalize(float3(v.x, 0.004, v.z))), smoothstep(90.0, 380.0, d)));
+}
+""", "return f.nubes(P, O, T);")
+
+
+def _dragon(d):
+    """La onda del lomo: la misma cuenta que rc::DragonSpine. d es "dragon" de china_extra.json."""
+    return """
+float2 onda(float u, float s)
+{
+    float q = clamp(min(u, %.4f - u) / %.4f, 0.0, 1.0), k = q * q * (3.0 - 2.0 * q), g = 6.28318530718 * (u / %.4f + s);
+    return float2(%.4f * sin(g), %.4f * sin(g + 1.57)) * k;
+}
+""" % (d["largo"], d["calma"], d["onda"], d["amp"], d["alto"])
+
+
+def dragon_wave(d):
+    """Cuánto se aparta cada punto del cuerpo recto, en metros y ejes del prototipo. Entradas: P (sitio), S (fase, de 0 a 1)."""
+    return _wrap(_dragon(d), "return float3(f.onda(-P.z - %.4f, S), 0.0);" % d["f"])
+
+
+def dragon_normal(d):
+    """Hacia dónde mira el cuerpo ya doblado, en ejes del prototipo. Entradas: P, N (normal del cuerpo recto), S."""
+    return _wrap(_dragon(d), """float u = -P.z - %.4f;
+float2 g = (f.onda(u + 0.05, S) - f.onda(u - 0.05, S)) / 0.1 + float2(0.0, %.6f);
+return normalize(float3(N.x, N.y, N.x * g.x + N.y * g.y));""" % (d["f"], d["sube"] / d["largo"]))
 
 
 def harbor_beam():

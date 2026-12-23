@@ -1,4 +1,4 @@
-"""Cheesy Does It: crea en /Game/Materials los materiales del vals (París 2, los tres recorridos del cielo, la Plaza Mayor, el taller y el puerto). Unreal 5.9.
+"""Cheesy Does It: crea en /Game/Materials los materiales del vals (París 2, los tres recorridos del cielo, la Plaza Mayor, el taller, el puerto, Japón, China y la cocina). Unreal 5.9.
 
 Ejecutar en el editor:  Tools > Execute Python Script...   o en el Output Log (Cmd):  py create_vals_materials.py
 Se puede repetir: vuelve a escribir los nodos de cada material sin borrar el asset.
@@ -218,8 +218,8 @@ def workshop_shadow():
     g.done()
 
 
-def workshop_glass(name, color, opacity):
-    g = Graph("M_RC_Taller_" + name, shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT, blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True)
+def clear_glass(name, color, opacity, two_sided=True):
+    g = Graph("M_RC_" + name, shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT, blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=two_sided)
     attempt("luz del vidrio", lambda: g.mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING))
     g.to(g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(*shaders.linear(color), 1.0)), "", MP.MP_BASE_COLOR)
     g.to(g.scalar("Aspereza", 0.04), "", MP.MP_ROUGHNESS)
@@ -291,6 +291,110 @@ def harbor_flag():
     g.done()
 
 
+def japan_sky():
+    g = Graph("M_RC_Cielo_japon", two_sided=True, is_sky=True)
+    view = g.custom("return -float3(V.y, V.z, -V.x);", OUT.CMOT_FLOAT3, V=(g.node("MaterialExpressionCameraVectorWS"), ""))
+    g.to(g.custom(shaders.japan_sky(), OUT.CMOT_FLOAT3, V=(view, "")), "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+def japan_lake():
+    g = Graph("M_RC_Lago_japon", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, use_translucency_vertex_fog=False)  # translúcido solo para que la niebla no lo tiña
+    place, eye = (g.custom(TO_PROTOTYPE, OUT.CMOT_FLOAT3, W=(g.small(g.node(q)), "")) for q in ("MaterialExpressionWorldPosition", "MaterialExpressionCameraPositionWS"))
+    g.to(g.custom(shaders.japan_lake(), OUT.CMOT_FLOAT3, P=(place, ""), O=(eye, ""), T=(g.time(), "")), "", MP.MP_EMISSIVE_COLOR)
+    g.to(g.node("MaterialExpressionConstant", r=1.0), "", MP.MP_OPACITY)
+    g.done()
+
+
+def japan_water():
+    """Chorro que llena la caña."""
+    g = Graph("M_RC_Chorro", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=False)
+    g.to(g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(*shaders.linear("#c9f4ff"), 1.0)), "", MP.MP_EMISSIVE_COLOR)
+    g.to(g.node("MaterialExpressionConstant", r=0.75), "", MP.MP_OPACITY)
+    g.done()
+
+
+def china_sky():
+    g = Graph("M_RC_Cielo_china", two_sided=True, is_sky=True)
+    view = g.custom("return -float3(V.y, V.z, -V.x);", OUT.CMOT_FLOAT3, V=(g.node("MaterialExpressionCameraVectorWS"), ""))
+    g.to(g.custom(shaders.china_sky(), OUT.CMOT_FLOAT3, V=(view, "")), "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+def china_mist():
+    g = Graph("M_RC_Nubes_china", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, use_translucency_vertex_fog=False)  # lleva su propia bruma
+    place, eye = (g.custom(TO_PROTOTYPE, OUT.CMOT_FLOAT3, W=(g.small(g.node(q)), "")) for q in ("MaterialExpressionWorldPosition", "MaterialExpressionCameraPositionWS"))
+    g.to(g.custom(shaders.china_mist(), OUT.CMOT_FLOAT3, P=(place, ""), O=(eye, ""), T=(g.time(), "")), "", MP.MP_EMISSIVE_COLOR)
+    g.to(g.node("MaterialExpressionConstant", r=0.96), "", MP.MP_OPACITY)
+    g.done()
+
+
+def china_dragon(name, picture, repeat, color, force, roughness):
+    """Cuerpo del dragón: la malla es recta y la dobla el material. Fase la pone ARCVals con el reloj de la física."""
+    data = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()), "Data", "china_extra.json")
+    with open(data, encoding="utf-8") as f:
+        dragon = json.load(f)["dragon"]
+    g = Graph("M_RC_Dragon_" + name, shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT, two_sided=True, tangent_space_normal=False)
+    world = g.node("MaterialExpressionWorldPosition")
+    world.set_editor_property("world_position_shader_offset", unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
+    place, phase = g.custom(TO_PROTOTYPE, OUT.CMOT_FLOAT3, W=(g.small(world), "")), g.scalar("Fase", 0.0)
+    face = g.custom("return float3(N.y, N.z, -N.x);", OUT.CMOT_FLOAT3, N=(g.node("MaterialExpressionVertexNormalWS"), ""))
+    # el dibujo se reparte por metros a lo largo del cuerpo, no por las UV importadas, que ahí pierden precisión
+    where = g.custom("return float2(UV.x, (-P.z - %.4f) / %.4f);" % (dragon["f"], repeat), OUT.CMOT_FLOAT2, UV=(g.node("MaterialExpressionTextureCoordinate"), ""), P=(place, ""))
+    paper = g.node("MaterialExpressionTextureSample", texture=drawing(picture))
+    g.link(where, "", paper, "UVs")
+    g.to(paper, "RGB", MP.MP_BASE_COLOR)
+    g.to(g.scalar("Aspereza", roughness), "", MP.MP_ROUGHNESS)
+    tint = g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(*shaders.linear(color), 1.0))
+    g.to(g.custom("return C * L * F;", OUT.CMOT_FLOAT3, C=(paper, "RGB"), L=(tint, ""), F=(g.scalar("Fuerza", force), "")), "", MP.MP_EMISSIVE_COLOR)
+    move = g.custom(shaders.dragon_wave(dragon), OUT.CMOT_FLOAT3, P=(place, ""), S=(phase, ""))
+    g.to(g.custom("return float3(-W.z, W.x, W.y) * 100.0;", OUT.CMOT_FLOAT3, W=(move, "")), "", MP.MP_WORLD_POSITION_OFFSET)
+    bent = g.custom(shaders.dragon_normal(dragon), OUT.CMOT_FLOAT3, P=(place, ""), N=(face, ""), S=(phase, ""))
+    g.to(g.custom("return float3(-W.z, W.x, W.y);", OUT.CMOT_FLOAT3, W=(bent, "")), "", MP.MP_NORMAL)
+    g.done()
+
+
+def china_fin():
+    """Aletas doradas: muchas copias, por las dos caras."""
+    g = Graph("M_RC_Aleta", shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT, two_sided=True, used_with_instanced_static_meshes=True)
+    g.to(g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(*shaders.linear("#ffc23f"), 1.0)), "", MP.MP_BASE_COLOR)
+    g.to(g.node("MaterialExpressionConstant", r=0.3), "", MP.MP_METALLIC)
+    g.to(g.node("MaterialExpressionConstant", r=0.36), "", MP.MP_ROUGHNESS)
+    g.to(g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(*(0.45 * q for q in shaders.linear("#8a4c06")), 1.0)), "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+def china_rock():
+    """Peñas: dibujo y relieve importados, por el color de cada punto, que viaja en UV1 (rojo, verde) y UV2 (azul)."""
+    g = Graph("M_RC_Pena", shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT, used_with_nanite=True)
+    picture = g.node("MaterialExpressionTextureSample", texture=drawing("chPena"))
+    first, second = (g.node("MaterialExpressionTextureCoordinate", coordinate_index=q) for q in (1, 2))
+    g.to(g.custom("return C * float3(A.x, A.y, B.x);", OUT.CMOT_FLOAT3, C=(picture, "RGB"), A=(first, ""), B=(second, "")), "", MP.MP_BASE_COLOR)
+    relief = [p for p in EAL.list_assets("/Game/Meshes", recursive=True) if "chPena_N" in p]
+    if relief:
+        bump = g.node("MaterialExpressionTextureSample", texture=EAL.load_asset(relief[0]), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+        g.to(bump, "RGB", MP.MP_NORMAL)
+    else:
+        unreal.log_warning("[RC] M_RC_Pena: falta T_chPena_N, queda sin relieve")
+    g.to(g.node("MaterialExpressionConstant", r=0.92), "", MP.MP_ROUGHNESS)
+    g.done()
+
+
+def kitchen_sky():
+    g = Graph("M_RC_Cielo_abuela", two_sided=True, is_sky=True)
+    view = g.custom("return -float3(V.y, V.z, -V.x);", OUT.CMOT_FLOAT3, V=(g.node("MaterialExpressionCameraVectorWS"), ""))
+    g.to(g.custom(shaders.kitchen(), OUT.CMOT_FLOAT3, V=(view, "")), "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+def kitchen_rain():
+    """Las tres ventanas con lluvia: dibujo con luz propia, sin que la niebla lo apague."""
+    g = Graph("M_RC_Abuela_Lluvia")
+    glass = g.custom(shaders.kitchen_rain(), OUT.CMOT_FLOAT3, UV=(g.node("MaterialExpressionTextureCoordinate"), ""), T=(g.time(), ""), D=(g.node("MaterialExpressionPixelDepth"), ""))
+    g.to(glass, "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
 def main():
     EAL.make_directory(FOLDER)
     jobs = [("luz", light), ("halo", halo), ("bruma", haze), ("brillo", glossy), ("cuerda", string), ("haz", beam), ("brasa", ember), ("cielo plaza", plaza)]
@@ -299,12 +403,20 @@ def main():
     # el taller usa dibujos de sus mallas: si todavía no se importaron, se salta
     if EAL.does_asset_exist("/Game/Meshes/SM_Taller_Static"):
         jobs += [("cielo taller", workshop), ("taller sombra", workshop_shadow),
-                 ("taller vidrio", lambda: workshop_glass("Glass", "#cfe2ff", .13)), ("taller lente", lambda: workshop_glass("Lens", "#bcd8ff", .22)),
+                 ("taller vidrio", lambda: clear_glass("Taller_Glass", "#cfe2ff", .13)), ("taller lente", lambda: clear_glass("Taller_Lens", "#bcd8ff", .22)),
                  ("taller rayo", lambda: workshop_light("Beam", shaders.moonbeam(), .8)), ("taller cono", lambda: workshop_light("Cone", shaders.lampcone(), .3))]
         jobs += [("taller " + q, lambda n=q: workshop_light(n, shaders.glow(n), .5 if n == "Halo" else 1.0)) for q in shaders.GLOWS]
         jobs += [("taller " + q, lambda n=q: workshop_drawing(n)) for q in ("Opal", "Glow", "Night")]
     if EAL.does_asset_exist("/Game/Meshes/SM_Puerto_Static"):
         jobs += [("cielo puerto", harbor_sky), ("mar del puerto", harbor_sea), ("haz del faro", harbor_beam), ("bandera", harbor_flag)]
+    if EAL.does_asset_exist("/Game/Meshes/SM_Japon_Static"):
+        jobs += [("cielo japón", japan_sky), ("lago", japan_lake), ("chorro", japan_water)]
+    if EAL.does_asset_exist("/Game/Meshes/SM_China_Static"):
+        jobs += [("cielo china", china_sky), ("nubes de china", china_mist), ("aleta", china_fin), ("peñas", china_rock),
+                 ("dragón, lomo", lambda: china_dragon("Lomo", "chLomo", 3.4, "#ffb060", .28, .65)),
+                 ("dragón, escamas", lambda: china_dragon("Escamas", "chEsc", 3.0, "#ff8a4a", .42, .55))]
+    if EAL.does_asset_exist("/Game/Meshes/SM_Abuela_Static"):
+        jobs += [("cielo cocina", kitchen_sky), ("ventanas con lluvia", kitchen_rain), ("frascos", lambda: clear_glass("Abuela_Vidrio", "#e8fbff", .2, False))]
     for name, job in jobs:
         try:
             job()

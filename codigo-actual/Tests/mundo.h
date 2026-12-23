@@ -26,6 +26,7 @@ inline World LoadWorld(const std::string& File)
 		else if (K == "sink") { M.Kind = EMover::Sink; M.Axis = 1; S >> M.Amp >> M.Ph >> M.Beat >> M.Cycle >> M.Down >> M.Ramp; W.Movers.push_back(M); }
 		else if (K == "bellows") { M.Kind = EMover::Bellows; M.Axis = 2; S >> M.Amp >> M.Ph >> M.Beat >> M.Open >> M.Hold >> M.Shut; W.Movers.push_back(M); }
 		else if (K == "glide") { M.Kind = EMover::Glide; S >> M.X >> M.Y >> M.Z >> M.Ph >> M.Beat >> M.Cycle >> M.Start >> M.Open >> M.Hold >> M.Shut >> M.bBack; W.Movers.push_back(M); }
+		else if (K == "sway") { M.Kind = EMover::Sway; S >> M.X >> M.Y >> M.Z >> M.Ph >> M.Beat >> M.Cycle >> M.Lag; W.Movers.push_back(M); }
 		else if (K == "mate") { M.Kind = EMover::PulleyMate; W.Movers.push_back(M); }
 		else if (K == "balloon") { M.Kind = EMover::Balloon; S >> M.Range >> M.VMax >> M.Acc >> M.Wait; W.Movers.push_back(M); }
 		else if (K == "check") { Respawn R; S >> R.X >> R.Y >> R.Z >> R.Yaw >> R.R; W.Checks.push_back(R); }

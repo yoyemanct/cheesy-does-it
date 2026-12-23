@@ -154,6 +154,21 @@ void ARCVals::Clear()
 	Smoke = Flash = nullptr;
 	Beam = Cat = FarCars[0] = FarCars[1] = nullptr;
 	Flag = nullptr;
+	Reeds.Reset();
+	TrayEdges.Reset();
+	Fishes.Reset();
+	Pennants.Reset();
+	Petals.Reset();
+	PetalParts = nullptr;
+	CatWaving = CatArm[0] = CatArm[1] = CatArm[2] = nullptr;
+	CatMover = -1;
+	LampEdges.Reset();
+	KitchenEdges.Reset();
+	Needle = nullptr;
+	DragonBack = DragonScales = nullptr;
+	DragonFin[0] = DragonFin[1] = DragonLights = SkyLampParts = nullptr;
+	DragonParts[0] = DragonParts[1] = DragonParts[2] = DragonParts[3] = DragonPearl = nullptr;
+	SkyLamps.clear();
 	Route.clear();
 	Progress = Chime = 0;
 	bKeySet = bRunnerDone = false;
@@ -167,7 +182,11 @@ void ARCVals::Clear()
 	Cues.Reset();
 	CandleGlow = nullptr;
 	Boat = BoatFlame = nullptr;
-	if (URCAudioSubsystem* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<URCAudioSubsystem>() : nullptr) Audio->SetAmbient(FString(), 0.f);
+	if (URCAudioSubsystem* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<URCAudioSubsystem>() : nullptr)
+	{
+		Audio->SetAmbient(FString(), 0.f, 0);
+		Audio->SetAmbient(FString(), 0.f, 1);
+	}
 	TArray<USceneComponent*> Old;
 	GetComponents(Old);
 	for (USceneComponent* Component : Old)
@@ -241,16 +260,20 @@ void ARCVals::LightSlots(UStaticMeshComponent& Part)
 		if (Name.Contains(TEXT("M_ciLuz")) && Steady) Part.SetMaterial(Index, Steady);
 		else if (Name.Contains(TEXT("M_tjBulb2")) && Bulb2) Part.SetMaterial(Index, Bulb2);
 		else if (Name.Contains(TEXT("M_tjBulb")) && Bulb) Part.SetMaterial(Index, Bulb);
-		else if ((Name.Contains(TEXT("M_tjFac")) && Sky != TEXT("puerto")) || Name.Contains(TEXT("M_puFac")) || Name.Contains(TEXT("M_mdTapa")))
+		else if ((Name.Contains(TEXT("M_tjFac")) && Sky != TEXT("puerto")) || Name.Contains(TEXT("M_puFac")) || Name.Contains(TEXT("M_jpPapel")) || Name.Contains(TEXT("M_chFarol")) || Name.Contains(TEXT("M_chEsc")) || Name.Contains(TEXT("M_koTela")) || Name.Contains(TEXT("M_koDial")) || Name.Contains(TEXT("M_mdTapa")))
 		{
-			// fachadas de París y del puerto, y tapa de la guitarra: solo late la fuerza de la ventana, el dibujo sigue siendo el importado
+			// fachadas de París y del puerto, papel de los faroles de Japón, faroles y cuello del dragón de China, parlante y dial de la cocina y tapa de la guitarra: solo late la fuerza de la ventana, el dibujo sigue siendo el importado
 			UMaterialInstanceDynamic* Window = Part.CreateDynamicMaterialInstance(Index);
 			float Base = 0;
 			if (!Window) continue;
 			if (Window->GetScalarParameterValue(FHashedMaterialParameterInfo(RCValsFile::WindowName), Base) && Base > 0)
 			{
 				Windows.Add(Window);
-				WindowBeat.Add(Name.Contains(TEXT("M_mdTapa")) ? FVector2f(0.867f, 0.467f) * Base : FVector2f(0.85f, Name.Contains(TEXT("M_puFac")) ? 0.25f : 0.4f) * Base);
+				if (Name.Contains(TEXT("M_chFarol"))) WindowBeat.Add(FVector2f(1.143f, 0.857f) * Base);
+				else if (Name.Contains(TEXT("M_chEsc"))) WindowBeat.Add(FVector2f(0.764f, 0.545f) * Base);
+				else if (Name.Contains(TEXT("M_koTela"))) WindowBeat.Add(FVector2f(0.714f, 1.429f) * Base);
+				else if (Name.Contains(TEXT("M_koDial"))) WindowBeat.Add(FVector2f(1.05f, 0.35f) * Base);
+				else WindowBeat.Add(Name.Contains(TEXT("M_mdTapa")) ? FVector2f(0.867f, 0.467f) * Base : FVector2f(0.85f, Name.Contains(TEXT("M_puFac")) ? 0.25f : Name.Contains(TEXT("M_jpPapel")) ? 0.45f : 0.4f) * Base);
 			}
 			else UE_LOG(LogCheesyDoesIt, Warning, TEXT("%s no tiene el parámetro %s: sus ventanas no laten."), *Name, RCValsFile::WindowName);
 		}
@@ -281,7 +304,7 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
 	}
 	Beat = FMath::Max(Num(Json, TEXT("compas"), 180.0 / 168.0), 0.01);
 	Sky = Str(Json, TEXT("cielo"));
-	const bool bParis = Sky.IsEmpty(), bPlaza = Sky == TEXT("plaza"), bWorkshop = Sky == TEXT("taller"), bCave = Sky == TEXT("cueva"), bHarbor = Sky == TEXT("puerto");
+	const bool bParis = Sky.IsEmpty(), bPlaza = Sky == TEXT("plaza"), bWorkshop = Sky == TEXT("taller"), bCave = Sky == TEXT("cueva"), bHarbor = Sky == TEXT("puerto"), bJapan = Sky == TEXT("japon"), bChina = Sky == TEXT("china"), bKitchen = Sky == TEXT("abuela");
 	ReadCues(Json);
 	if (bParis)
 	{
@@ -292,6 +315,9 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
 	else if (bWorkshop) PaintWorkshop();
 	else if (bCave) PaintCave();
 	else if (bHarbor) PaintHarbor();
+	else if (bJapan) PaintJapan();
+	else if (bChina) PaintChina();
+	else if (bKitchen) PaintKitchen();
 	else Steady = Light(Hex(TEXT("ffc261")), 1.7f);
 
 	// luces de las mallas que ya puso el nivel
@@ -447,11 +473,14 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
 		}
 	}
 	AddPieces(Json);
-	if (bPlaza || bWorkshop || bCave || bHarbor)
+	if (bPlaza || bWorkshop || bCave || bHarbor || bJapan || bChina || bKitchen)
 	{
 		if (bPlaza) DressPlaza(Json);
 		else if (bCave) DressCave(Json);
 		else if (bHarbor) DressHarbor(Json, Level);
+		else if (bJapan) DressJapan(Json, Level);
+		else if (bChina) DressChina(Json, Level);
+		else if (bKitchen) DressKitchen(Json, Level);
 		else DressWorkshop(Json);
 		return;
 	}
@@ -772,6 +801,16 @@ void ARCVals::Follow(const rc::Sim& Runner, double Dt)
 		CandleGlow->SetWorldLocation(RCConv::Position(Where));
 		CandleGlow->SetIntensity(static_cast<float>(Power * RCLight::Get(TEXT("cvela"), 1.f)));
 	}
+	if (LevelActor)
+	{
+		const std::vector<rc::Collider>& Cols = LevelActor->SimWorld.Cols;
+		const int32 Under = Runner.bGround && Runner.On >= 0 && Runner.On < static_cast<int32>(Cols.size()) ? Cols[Runner.On].Mover : -1;
+		for (FCue& Cue : Cues)
+		{
+			if (Cue.Step.Last < Cue.Step.First || !rc::Stepped(Cue.Step, Under, Runner.T, Beat)) continue;
+			if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->PlayNamed(Cue.Name, Cue.Variants, Cue.Volume);
+		}
+	}
 	if (Route.size() < 2) return;
 	const double Forward = -Runner.Z, Goal = Runner.bDone ? 1.0 : FMath::Min(0.985, rc::RouteProgress(Route, Runner.X, Forward));
 	Progress += (Goal - Progress) * (1 - FMath::Exp(-3 * Dt));
@@ -940,6 +979,13 @@ void ARCVals::ReadCues(const TSharedPtr<FJsonObject>& Json)
 		Cue.Least = Num(Item, TEXT("cada"));   // suelto: al azar, entre "cada" y "hasta" segundos
 		Cue.Most = FMath::Max(Cue.Least, Num(Item, TEXT("hasta")));
 		Item->TryGetBoolField(TEXT("bucle"), Cue.bLoop);
+		const TArray<TSharedPtr<FJsonValue>>* Range = nullptr; // al pisar esos móviles y, con "repite", otra vez cada tantos compases
+		if (Item->TryGetArrayField(TEXT("pisa"), Range) && Range && Range->Num() == 2)
+		{
+			Cue.Step.First = static_cast<int32>((*Range)[0]->AsNumber());
+			Cue.Step.Last = static_cast<int32>((*Range)[1]->AsNumber());
+			Cue.Step.Every = Num(Item, TEXT("repite"));
+		}
 		if (!Cue.Name.IsEmpty()) Cues.Add(Cue);
 	}
 }
@@ -949,10 +995,19 @@ void ARCVals::PlayCues(double Before, double Time, const FVector& Camera)
 	URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>();
 	// lleno a 4 m de la cámara y nada a 25 m, como las demás piezas
 	const auto Near = [](double Distance) { return static_cast<float>(FMath::Clamp((2500 - Distance) / 2100, 0.0, 1.0)); };
+	// continuos: hasta dos distintos. El que sale de varios sitios se oye desde el más cercano
+	FString Loops[2];
+	float LoopVolume[2] = {};
 	for (FCue& Cue : Cues)
 	{
 		const float Loud = Cue.Volume * (Cue.bEverywhere ? 1.f : Near(FVector::Dist(RCConv::Position(Cue.Where), Camera)));
-		if (Cue.bLoop) Audio->SetAmbient(Cue.Name, Loud);
+		if (Cue.bLoop)
+		{
+			const int32 Slot = Loops[0].IsEmpty() || Loops[0] == Cue.Name ? 0 : 1;
+			if (Slot == 1 && !Loops[1].IsEmpty() && Loops[1] != Cue.Name) continue;
+			Loops[Slot] = Cue.Name;
+			LoopVolume[Slot] = FMath::Max(LoopVolume[Slot], Loud);
+		}
 		else if (Cue.Cycle > 0)
 		{
 			if (rc::Passed(Before, Time, Beat, Cue.Cycle, Cue.Phase, Cue.At)) Audio->PlayNamed(Cue.Name, Cue.Variants, Loud);
@@ -963,6 +1018,10 @@ void ARCVals::PlayCues(double Before, double Time, const FVector& Camera)
 			if (Cue.Next >= 0 && Time >= Cue.Next) Audio->PlayNamed(Cue.Name, Cue.Variants, Cue.Volume * Near(FMath::FRandRange(600.0, 1500.0)));
 			Cue.Next = Time + FMath::FRandRange(Cue.Least, Cue.Most);
 		}
+	}
+	for (int32 Slot = 0; Slot < 2; ++Slot)
+	{
+		if (!Loops[Slot].IsEmpty()) Audio->SetAmbient(Loops[Slot], LoopVolume[Slot], Slot);
 	}
 }
 
@@ -1120,18 +1179,7 @@ void ARCVals::DressHarbor(const TSharedPtr<FJsonObject>& Json, const ARCLevelAct
 		}
 	}
 
-	// el humo usa el mismo material que París
-	for (const FObj& Item : List(Json, TEXT("humo"))) Chimneys.Add(Where(Item));
-	if (UMaterialInterface* Base = Chimneys.Num() ? Material(TEXT("M_RCSmoke")) : nullptr)
-	{
-		UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(Base, this);
-		Paint->SetVectorParameterValue(ColorName, FLinearColor(0.46f, 0.23f, 0.31f));
-		Paint->SetScalarParameterValue(TEXT("Gain"), 1.2f);
-		Smoke = AddInstances(Ball, Paint, 1);
-		TArray<FTransform> Copies;
-		Copies.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.01)), Chimneys.Num() * HarborPuffs);
-		if (Smoke) Smoke->AddInstances(Copies, false);
-	}
+	AddSmoke(Json);
 
 	// faro
 	if (Json->TryGetObjectField(TEXT("faro"), One) && One)
@@ -1177,11 +1225,7 @@ void ARCVals::UpdateHarbor(double Time, const FVector& Camera)
 		Item.Paint->SetVectorParameterValue(ColorName, Hex(Shown == 2 ? TEXT("fff6d8") : Shown == 1 ? TEXT("38b6ff") : TEXT("ffc36b")));
 		Item.Paint->SetScalarParameterValue(StrengthName, Shown == 2 ? 3.f : Item.bAwning ? 2.f : 1.8f);
 	}
-	for (const FRider& Item : Riders)
-	{
-		const rc::Mover& Mover = Movers[Item.Mover];
-		Item.Glow->SetRelativeLocation(RCConv::Position(Item.Base.X + Mover.OX, Item.Base.Y + Mover.OY, Item.Base.Z + Mover.OZ));
-	}
+	UpdateRiders();
 	for (const FCableWheel& Item : CableWheels)
 	{
 		// las dos siguen al primer carro
@@ -1198,22 +1242,7 @@ void ARCVals::UpdateHarbor(double Time, const FVector& Camera)
 	for (int32 Index = 0; Index < 2; ++Index) Put(FarCars[Index], rc::FarCar(Index, FarFrom, FarAlong, FarYaw, Time));
 	if (Flag) Flag->SetScalarParameterValue(TEXT("Fase"), static_cast<float>(Time * UE_DOUBLE_PI / Beat)); // una onda cada dos compases
 
-	if (Smoke)
-	{
-		TArray<FTransform> Copies;
-		Copies.Reserve(Chimneys.Num() * HarborPuffs);
-		for (const rc::Place& Chimney : Chimneys)
-		{
-			for (int32 Index = 0; Index < HarborPuffs; ++Index)
-			{
-				double Alpha = 0;
-				const rc::Pose Pose = rc::Puff(Chimney, Index, HarborPuffs, Time, Alpha);
-				Smoke->SetCustomDataValue(Copies.Num(), 0, static_cast<float>(Alpha), false);
-				Copies.Add(FTransform(FQuat::Identity, RCConv::Position(Pose.Pos), RCConv::Scale(Pose.Scale)));
-			}
-		}
-		Smoke->BatchUpdateInstancesTransforms(0, Copies, false, true, true);
-	}
+	UpdateSmoke(Time);
 
 	const double Yaw = rc::BeamYaw(Time, Beat);
 	rc::Pose Pose;
@@ -1226,6 +1255,450 @@ void ARCVals::UpdateHarbor(double Time, const FVector& Camera)
 		Flash->SetRelativeLocation(RCConv::Position(Lamp.X, Lamp.Y, Lamp.Z + 9));
 		Flash->SetRelativeScale3D(FVector(rc::LampFlash(Yaw, Lamp, Eye)));
 	}
+}
+
+// ---------- jardín de Japón ----------
+void ARCVals::PaintJapan()
+{
+	using namespace RCValsFile;
+	UMaterialInstanceDynamic* Lights = Light(Hex(TEXT("ffbe62")), 1.15f);
+	Paints.Add(TEXT("M_jpLuz"), Lights);
+	if (Lights) Beats.Add(FBeat{Lights, 1.15f, 0.7f});
+}
+
+void ARCVals::DressJapan(const TSharedPtr<FJsonObject>& Json, const ARCLevelActor& Level)
+{
+	using namespace RCValsFile;
+	const auto Spot = [](const FObj& Item) { return rc::Vec3{Num(Item, TEXT("x")), Num(Item, TEXT("y")), Num(Item, TEXT("z"))}; };
+	const auto Triple = [](const FObj& Item, const TCHAR* Key)
+	{
+		rc::Vec3 Out;
+		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+		if (Item->TryGetArrayField(Key, Values) && Values) Point(*Values, Out);
+		return Out;
+	};
+	const int32 MoverCount = static_cast<int32>(Level.SimWorld.Movers.size());
+	const auto MoverOf = [MoverCount](const FObj& Item)
+	{
+		const int32 Index = static_cast<int32>(Num(Item, TEXT("mover"), -1));
+		return Index < MoverCount ? Index : -1;
+	};
+	const auto Edge = [this, &Level](int32 Mover, bool bPaw)
+	{
+		UMaterialInstanceDynamic* Paint = Light(Hex(TEXT("ffc261")), 1.6f);
+		if (!Paint) return;
+		PaintMover(Level, Mover, TEXT("M_jpAviso"), Paint);
+		TrayEdges.Add({Mover, Paint, bPaw});
+	};
+
+	AddMesh(TEXT("SM_Japon_Flores"));
+	AddMesh(TEXT("SM_Japon_Verdes"));
+	if (UMaterialInterface* Water = Material(TEXT("M_RC_Lago_japon")))
+	{
+		if (UStaticMeshComponent* Lake = AddShape(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")), Water))
+		{
+			// a 390 m el lago ya es del color del horizonte: con este tamaño nunca se ve su borde
+			Lake->SetCastShadow(false);
+			Lake->SetRelativeLocation(RCConv::Position(0, Num(Json, TEXT("agua"), -9), -65));
+			Lake->SetRelativeScale3D(FVector(1200, 1200, 1));
+			Lake->SetTranslucentSortPriority(-10); // antes que los halos y los chorros
+		}
+	}
+
+	UMaterialInterface* JetPaint = Material(TEXT("M_RC_Chorro"));
+	for (const FObj& Item : List(Json, TEXT("canas")))
+	{
+		FReed Reed;
+		Reed.Mover = MoverOf(Item);
+		if (Reed.Mover < 0) continue;
+		Reed.What.At = Spot(Item);
+		Reed.What.Side = Num(Item, TEXT("lado"), 1);
+		Reed.What.Lift = Num(Item, TEXT("alza"), 1);
+		const TArray<TSharedPtr<FJsonValue>>* Mouth = nullptr;
+		if (Item->TryGetArrayField(TEXT("chorro"), Mouth) && Mouth && Mouth->Num() == 2) Reed.What.Spout = {(*Mouth)[0]->AsNumber(), (*Mouth)[1]->AsNumber(), Reed.What.At.Z};
+		Reed.Pipe = AddMesh(Str(Item, TEXT("mesh")));
+		Reed.Jet = AddMesh(TEXT("SM_Japon_Chorro"), JetPaint);
+		if (Reed.Jet) Reed.Jet->SetCastShadow(false);
+		Reeds.Add(Reed);
+		Edge(Reed.Mover, false);
+	}
+	for (const FObj& Item : List(Json, TEXT("carpas")))
+	{
+		FFish Fish;
+		Fish.Mover = MoverOf(Item);
+		if (Fish.Mover < 0) continue;
+		Fish.Base = Spot(Item);
+		Fish.Phase = Num(Item, TEXT("i"));
+		Fish.Tail = AddMesh(Str(Item, TEXT("mesh")));
+		Fishes.Add(Fish);
+	}
+	for (const FObj& Item : List(Json, TEXT("banderines")))
+	{
+		Pennants.Add({Spot(Item), Num(Item, TEXT("lado"), 1), Num(Item, TEXT("fase")), static_cast<int32>(Num(Item, TEXT("j"))), AddMesh(Str(Item, TEXT("mesh")))});
+	}
+	const FObj* One = nullptr;
+	if (Json->TryGetObjectField(TEXT("gato"), One) && One)
+	{
+		CatMover = MoverOf(*One);
+		CatShoulder = Triple(*One, TEXT("saluda"));
+		CatReach = {Triple(*One, TEXT("hombro")), Triple(*One, TEXT("codo")), Triple(*One, TEXT("mano"))};
+		CatWaving = AddMesh(TEXT("SM_Japon_Saluda"));
+		const TCHAR* const Names[] = {TEXT("SM_Japon_Brazo_1"), TEXT("SM_Japon_Brazo_2"), TEXT("SM_Japon_Codo")};
+		for (int32 Index = 0; Index < 3; ++Index) CatArm[Index] = AddMesh(Names[Index]);
+		if (CatMover >= 0) Edge(CatMover, true);
+	}
+
+	const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
+	if (Json->TryGetArrayField(TEXT("petalos"), Rows) && Rows)
+	{
+		for (const TSharedPtr<FJsonValue>& Value : *Rows)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& Row = Value->AsArray();
+			if (Row.Num() == 5) Petals.Add({Row[0]->AsNumber(), Row[1]->AsNumber(), Row[2]->AsNumber(), Row[3]->AsNumber(), Row[4]->AsNumber()});
+		}
+	}
+	PetalParts = Petals.Num() ? AddInstances(Mesh(TEXT("SM_Japon_Petalo")), Light(Hex(TEXT("ffc2d2")), 1.f), 0) : nullptr;
+	if (PetalParts)
+	{
+		TArray<FTransform> Copies;
+		Copies.Init(FTransform::Identity, Petals.Num());
+		PetalParts->AddInstances(Copies, false);
+	}
+}
+
+void ARCVals::UpdateJapan(double Time, const FVector& Camera)
+{
+	using namespace RCValsFile;
+	const std::vector<rc::Mover>& Movers = LevelActor->SimWorld.Movers;
+	for (const FReed& Item : Reeds)
+	{
+		const std::vector<rc::Pose> Poses = rc::ReedAt(Item.What, rc::Glided(Movers[Item.Mover], Time));
+		Put(Item.Pipe, Poses[0]);
+		Put(Item.Jet, Poses[1]);
+	}
+	for (FTrayEdge& Item : TrayEdges)
+	{
+		const rc::Mover& Mover = Movers[Item.Mover];
+		const double Now = rc::CycleBeat(Mover, Time);
+		const int32 Shown = rc::Leaving(Mover, Time) ? 1 : !Item.bPaw && Now > Mover.Start - 0.35 && Now < Mover.Start + Mover.Open + 0.2 ? 2 : 0;
+		if (Shown == Item.Shown) continue;
+		Item.Shown = Shown;
+		Item.Paint->SetVectorParameterValue(ColorName, Hex(Shown == 2 ? TEXT("fff2c0") : Shown == 1 ? TEXT("35b8ff") : TEXT("ffc261")));
+		Item.Paint->SetScalarParameterValue(StrengthName, Shown == 2 ? 2.2f : Shown == 1 ? 1.8f : 1.6f);
+	}
+	for (const FFish& Item : Fishes)
+	{
+		const rc::Mover& Mover = Movers[Item.Mover];
+		Put(Item.Tail, rc::FishTail({Item.Base.X + Mover.OX, Item.Base.Y + Mover.OY, Item.Base.Z + Mover.OZ}, Item.Phase, Time, Beat));
+	}
+	for (const FPennant& Item : Pennants) Put(Item.Part, rc::Pennant(Item.At, Item.Side, Item.Phase, Item.Row, Time));
+	Put(CatWaving, rc::CatWave(CatShoulder, Time, Beat));
+	if (CatMover >= 0)
+	{
+		const std::vector<rc::Pose> Poses = rc::CatArmAt(CatReach, Movers[CatMover].OY);
+		for (int32 Index = 0; Index < 3; ++Index) Put(CatArm[Index], Poses[Index]);
+	}
+	if (PetalParts)
+	{
+		const rc::Vec3 Eye{Camera.Y / 100, Camera.Z / 100, -Camera.X / 100};
+		TArray<FTransform> Copies;
+		Copies.Reserve(Petals.Num());
+		for (const rc::Petal& Item : Petals)
+		{
+			const rc::Pose Pose = rc::PetalAt(Item, Eye, Time, Beat);
+			const rc::Quat Q = rc::ToEngine(Pose.Rot);
+			Copies.Add(FTransform(FQuat(Q.X, Q.Y, Q.Z, Q.W), RCConv::Position(Pose.Pos), FVector(1)));
+		}
+		PetalParts->BatchUpdateInstancesTransforms(0, Copies, false, true, true);
+	}
+}
+
+// ---------- China, el dragón de papel ----------
+void ARCVals::PaintMover(const ARCLevelActor& Level, int32 Mover, const TCHAR* Slot, UMaterialInterface* Paint)
+{
+	for (const ARCLevelActor::FMoverPart& Item : Level.GetMoverParts())
+	{
+		if (Item.Mover != Mover) continue;
+		TArray<USceneComponent*> Children;
+		Item.Part->GetChildrenComponents(true, Children);
+		for (USceneComponent* Child : Children)
+		{
+			UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Child);
+			if (!Mesh) continue;
+			const TArray<FName> Slots = Mesh->GetMaterialSlotNames();
+			for (int32 Index = 0; Index < Slots.Num(); ++Index)
+			{
+				if (Slots[Index].ToString().Contains(Slot)) Mesh->SetMaterial(Index, Paint);
+			}
+		}
+	}
+}
+
+void ARCVals::MoveCopies(UInstancedStaticMeshComponent* Part, const std::vector<rc::Pose>& Poses)
+{
+	if (!Part) return;
+	TArray<FTransform> Copies;
+	Copies.Reserve(static_cast<int32>(Poses.size()));
+	for (const rc::Pose& Pose : Poses)
+	{
+		const rc::Quat Q = rc::ToEngine(Pose.Rot);
+		Copies.Add(FTransform(FQuat(Q.X, Q.Y, Q.Z, Q.W), RCConv::Position(Pose.Pos), RCConv::Scale(Pose.Scale)));
+	}
+	if (Part->GetInstanceCount() != Copies.Num())
+	{
+		Part->ClearInstances();
+		Part->AddInstances(Copies, false);
+	}
+	else Part->BatchUpdateInstancesTransforms(0, Copies, false, true, true);
+}
+
+void ARCVals::PaintChina()
+{
+	using namespace RCValsFile;
+	UMaterialInstanceDynamic* Lights = Light(Hex(TEXT("ffbe52")), 1.15f);
+	Paints.Add(TEXT("M_chLuz"), Lights);
+	if (Lights) Beats.Add(FBeat{Lights, 1.15f, 0.7f});
+}
+
+void ARCVals::DressChina(const TSharedPtr<FJsonObject>& Json, const ARCLevelActor& Level)
+{
+	using namespace RCValsFile;
+	AddMesh(TEXT("SM_China_Verdes"));
+	AddMesh(TEXT("SM_China_Penas_Static"), Material(TEXT("M_RC_Pena")));
+	AddMesh(TEXT("SM_China_Cuello"));
+	UStaticMesh* Ball = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	if (UMaterialInterface* Mist = Material(TEXT("M_RC_Nubes_china")))
+	{
+		if (UStaticMeshComponent* Clouds = AddShape(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")), Mist))
+		{
+			// a 380 m ya son del color del horizonte: con este tamaño nunca se ve su borde
+			Clouds->SetCastShadow(false);
+			Clouds->SetRelativeLocation(RCConv::Position(0, Num(Json, TEXT("nubes"), -10), -75));
+			Clouds->SetRelativeScale3D(FVector(1200, 1200, 1));
+			Clouds->SetTranslucentSortPriority(-10); // antes que los halos
+		}
+	}
+
+	const std::vector<rc::Mover>& Movers = Level.SimWorld.Movers;
+	const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+	if (Json->TryGetArrayField(TEXT("faroles"), Values) && Values)
+	{
+		for (const TSharedPtr<FJsonValue>& Value : *Values)
+		{
+			const int32 Mover = static_cast<int32>(Value->AsNumber());
+			UMaterialInstanceDynamic* Paint = Mover >= 0 && Mover < static_cast<int32>(Movers.size()) ? Light(Hex(TEXT("ffc261")), 1.6f) : nullptr;
+			if (!Paint) continue;
+			PaintMover(Level, Mover, TEXT("M_chAviso"), Paint);
+			LampEdges.Add({Paint, Movers[Mover].Ph, Movers[Mover].Cycle});
+		}
+	}
+
+	const FObj* One = nullptr;
+	if (Json->TryGetObjectField(TEXT("dragon"), One) && One)
+	{
+		const FObj& Item = *One;
+		Dragon.X = Num(Item, TEXT("x"));
+		Dragon.Y = Num(Item, TEXT("y"));
+		Dragon.From = Num(Item, TEXT("f"));
+		Dragon.Rise = Num(Item, TEXT("sube"));
+		Dragon.Long = FMath::Max(Num(Item, TEXT("largo"), 1), 0.01);
+		Dragon.Wide = Num(Item, TEXT("ancho"), 3);
+		Dragon.Side = Num(Item, TEXT("amp"));
+		Dragon.High = Num(Item, TEXT("alto"));
+		Dragon.Wave = FMath::Max(Num(Item, TEXT("onda"), 24), 0.01);
+		Dragon.Cycle = FMath::Max(Num(Item, TEXT("ciclo"), 6), 0.01);
+		Dragon.Calm = FMath::Max(Num(Item, TEXT("calma"), 8), 0.01);
+		DragonRows = static_cast<int32>(Num(Item, TEXT("aletas")));
+		if (Item->TryGetArrayField(TEXT("cabeza"), Values) && Values) Point(*Values, DragonHeadAt);
+		if (Item->TryGetArrayField(TEXT("perla"), Values) && Values) Point(*Values, DragonPearlAt);
+
+		const auto Body = [this](const TCHAR* Part, const TCHAR* Paint) -> UMaterialInstanceDynamic*
+		{
+			UMaterialInterface* Base = Material(Paint);
+			UMaterialInstanceDynamic* Made = Base ? UMaterialInstanceDynamic::Create(Base, this) : nullptr;
+			UStaticMeshComponent* Strip = AddMesh(Part, Made);
+			if (Strip) Strip->SetBoundsScale(1.3f); // el material aparta el cuerpo hasta 2 m
+			return Made;
+		};
+		DragonBack = Body(TEXT("SM_China_Lomo"), TEXT("M_RC_Dragon_Lomo"));
+		DragonScales = Body(TEXT("SM_China_Escamas"), TEXT("M_RC_Dragon_Escamas"));
+		const TCHAR* const Fins[] = {TEXT("SM_China_Aleta_D"), TEXT("SM_China_Aleta_I")};
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			DragonFin[Side] = AddInstances(Mesh(Fins[Side]), Material(TEXT("M_RC_Aleta")), 0);
+			if (DragonFin[Side]) DragonFin[Side]->SetCastShadow(true);
+		}
+		if (const TObjectPtr<UMaterialInstanceDynamic>* Lights = Paints.Find(TEXT("M_chLuz"))) DragonLights = AddInstances(Ball, *Lights, 0);
+		const TCHAR* const Names[] = {TEXT("SM_China_Cabeza"), TEXT("SM_China_Boca"), TEXT("SM_China_Bigote_I"), TEXT("SM_China_Bigote_D")};
+		for (int32 Index = 0; Index < 4; ++Index) DragonParts[Index] = AddMesh(Names[Index]);
+		DragonPearl = AddMesh(TEXT("SM_China_Perla"));
+	}
+
+	if (Json->TryGetArrayField(TEXT("globos"), Values) && Values)
+	{
+		for (const TSharedPtr<FJsonValue>& Value : *Values)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& Row = Value->AsArray();
+			if (Row.Num() == 5) SkyLamps.push_back({{Row[0]->AsNumber(), Row[1]->AsNumber(), Row[2]->AsNumber()}, Row[3]->AsNumber(), Row[4]->AsNumber()});
+		}
+		SkyLampParts = AddInstances(Mesh(TEXT("SM_China_Globo")), Light(Hex(TEXT("ff9440")), 1.5f), 0);
+	}
+}
+
+void ARCVals::UpdateChina(double Time, double Beating)
+{
+	using namespace RCValsFile;
+	for (FLampEdge& Item : LampEdges)
+	{
+		const int32 Shown = rc::Sinking(Item.Phase, Item.Cycle, Time, Beat) ? 1 : 0;
+		if (Shown == Item.Shown) continue;
+		Item.Shown = Shown;
+		Item.Paint->SetVectorParameterValue(ColorName, Hex(Shown ? TEXT("35b8ff") : TEXT("ffc261")));
+		Item.Paint->SetScalarParameterValue(StrengthName, Shown ? 1.7f : 1.6f);
+	}
+	const float Phase = static_cast<float>(rc::DragonPhase(Dragon, Time, Beat));
+	if (DragonBack) DragonBack->SetScalarParameterValue(TEXT("Fase"), Phase);
+	if (DragonScales)
+	{
+		DragonScales->SetScalarParameterValue(TEXT("Fase"), Phase);
+		DragonScales->SetScalarParameterValue(StrengthName, static_cast<float>(0.42 + 0.3 * Beating));
+	}
+	std::vector<rc::Pose> Fins[2], Lights;
+	for (int32 Index = 0; Index < DragonRows; ++Index)
+	{
+		const std::vector<rc::Pose> Row = rc::DragonFins(Dragon, Index, DragonRows, Time, Beat);
+		Fins[0].push_back(Row[0]);
+		Fins[1].push_back(Row[1]);
+		Lights.push_back(Row[2]);
+		Lights.push_back(Row[3]);
+	}
+	for (int32 Side = 0; Side < 2; ++Side) MoveCopies(DragonFin[Side], Fins[Side]);
+	MoveCopies(DragonLights, Lights);
+	const std::vector<rc::Pose> Head = rc::DragonHead(DragonHeadAt, Time, Beat);
+	for (int32 Index = 0; Index < 4; ++Index) Put(DragonParts[Index], Head[Index]);
+	Put(DragonPearl, rc::DragonPearl(DragonPearlAt, Time, Beat));
+	std::vector<rc::Pose> Lamps;
+	for (const rc::SkyLamp& Item : SkyLamps) Lamps.push_back(rc::SkyLampAt(Item, Time, Beat));
+	MoveCopies(SkyLampParts, Lamps);
+}
+
+// ---------- cocina de la abuela ----------
+void ARCVals::AddSmoke(const TSharedPtr<FJsonObject>& Json)
+{
+	using namespace RCValsFile;
+	UStaticMesh* Ball = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	// el humo usa el mismo material que París
+	for (const FObj& Item : List(Json, TEXT("humo"))) Chimneys.Add(Where(Item));
+	if (UMaterialInterface* Base = Chimneys.Num() ? Material(TEXT("M_RCSmoke")) : nullptr)
+	{
+		UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(Base, this);
+		Paint->SetVectorParameterValue(ColorName, Sky == TEXT("abuela") ? FLinearColor(0.5f, 0.42f, 0.4f) : FLinearColor(0.46f, 0.23f, 0.31f));
+		Paint->SetScalarParameterValue(TEXT("Gain"), 1.2f);
+		Smoke = AddInstances(Ball, Paint, 1);
+		TArray<FTransform> Copies;
+		Copies.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.01)), Chimneys.Num() * HarborPuffs);
+		if (Smoke) Smoke->AddInstances(Copies, false);
+	}
+}
+
+void ARCVals::UpdateSmoke(double Time)
+{
+	using namespace RCValsFile;
+	if (!Smoke) return;
+	TArray<FTransform> Copies;
+	Copies.Reserve(Chimneys.Num() * HarborPuffs);
+	const double Thick = Sky == TEXT("abuela") ? 0.35 : 1; // vapor fino: el camino pasa por dentro
+	for (const rc::Place& Chimney : Chimneys)
+	{
+		for (int32 Index = 0; Index < HarborPuffs; ++Index)
+		{
+			double Alpha = 0;
+			const rc::Pose Pose = rc::Puff(Chimney, Index, HarborPuffs, Time, Alpha);
+			Smoke->SetCustomDataValue(Copies.Num(), 0, static_cast<float>(Alpha * Thick), false);
+			Copies.Add(FTransform(FQuat::Identity, RCConv::Position(Pose.Pos), RCConv::Scale(Pose.Scale)));
+		}
+	}
+	Smoke->BatchUpdateInstancesTransforms(0, Copies, false, true, true);
+}
+
+void ARCVals::UpdateRiders()
+{
+	for (const FRider& Item : Riders)
+	{
+		const rc::Mover& Mover = LevelActor->SimWorld.Movers[Item.Mover];
+		Item.Glow->SetRelativeLocation(RCConv::Position(Item.Base.X + Mover.OX, Item.Base.Y + Mover.OY, Item.Base.Z + Mover.OZ));
+	}
+}
+
+void ARCVals::PaintKitchen()
+{
+	using namespace RCValsFile;
+	UMaterialInstanceDynamic* Lights = Light(Hex(TEXT("ffc36b")), 1.35f);
+	Paints.Add(TEXT("M_koLuz"), Lights);
+	if (Lights) Beats.Add(FBeat{Lights, 1.35f, 0.8f});
+	Paints.Add(TEXT("M_tjBulb"), Light(Hex(TEXT("ffc36b")), 2.2f));
+	Paints.Add(TEXT("M_koBrasa"), Light(Hex(TEXT("ff6a1c")), 1.f));
+	Paints.Add(TEXT("M_koFondo"), Light(Hex(TEXT("17323f")), 1.f));
+}
+
+void ARCVals::DressKitchen(const TSharedPtr<FJsonObject>& Json, const ARCLevelActor& Level)
+{
+	using namespace RCValsFile;
+	// el cuarto taparía el sol, y lo pequeño y las lámparas no hacen sombra en el prototipo
+	const auto Unshaded = [this](const TCHAR* MeshName, UMaterialInterface* Paint = nullptr)
+	{
+		UStaticMeshComponent* Part = AddMesh(MeshName, Paint);
+		if (Part) Part->SetCastShadow(false);
+		return Part;
+	};
+	Unshaded(TEXT("SM_Abuela_Cuarto_Static"));
+	Unshaded(TEXT("SM_Abuela_Luces_Static"));
+	Unshaded(TEXT("SM_Abuela_Lluvia"), Material(TEXT("M_RC_Abuela_Lluvia")));
+	Unshaded(TEXT("SM_Abuela_Vidrio"), Material(TEXT("M_RC_Abuela_Vidrio")));
+	Needle = Unshaded(TEXT("SM_Abuela_Aguja"));
+	const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+	if (Json->TryGetArrayField(TEXT("aguja"), Values) && Values) Point(*Values, NeedleAt);
+
+	const int32 MoverCount = static_cast<int32>(Level.SimWorld.Movers.size());
+	const TCHAR* const Lists[] = {TEXT("panes"), TEXT("teclas")};
+	for (int32 Kind = 0; Kind < 2; ++Kind)
+	{
+		if (!Json->TryGetArrayField(Lists[Kind], Values) || !Values) continue;
+		for (const TSharedPtr<FJsonValue>& Value : *Values)
+		{
+			const int32 Mover = static_cast<int32>(Value->AsNumber());
+			UMaterialInstanceDynamic* Paint = Mover >= 0 && Mover < MoverCount ? Light(Hex(TEXT("ffc36b")), 1.7f) : nullptr;
+			if (!Paint) continue;
+			PaintMover(Level, Mover, TEXT("M_koAviso"), Paint);
+			KitchenEdges.Add({Mover, Paint, Kind == 1});
+		}
+	}
+	for (const FObj& Item : List(Json, TEXT("montados")))
+	{
+		FRider Rider;
+		Rider.Mover = static_cast<int32>(Num(Item, TEXT("mover"), -1));
+		if (Rider.Mover < 0 || Rider.Mover >= MoverCount) continue;
+		Rider.Base = {Num(Item, TEXT("x")), Num(Item, TEXT("y")), Num(Item, TEXT("z"))};
+		Rider.Glow = AddHalos(Item);
+		if (Rider.Glow) Riders.Add(Rider);
+	}
+	AddSmoke(Json);
+}
+
+void ARCVals::UpdateKitchen(double Time)
+{
+	using namespace RCValsFile;
+	for (FKitchenEdge& Item : KitchenEdges)
+	{
+		const int32 Shown = rc::EdgeWarns(LevelActor->SimWorld.Movers[Item.Mover], Time, Item.bKey) ? 1 : 0;
+		if (Shown == Item.Shown) continue;
+		Item.Shown = Shown;
+		Item.Paint->SetVectorParameterValue(ColorName, Hex(!Shown ? TEXT("ffc36b") : Item.bKey ? TEXT("38b6ff") : TEXT("ff5a1f")));
+		Item.Paint->SetScalarParameterValue(StrengthName, !Shown ? 1.7f : Item.bKey ? 2.f : 2.2f);
+	}
+	UpdateRiders();
+	UpdateSmoke(Time);
+	Put(Needle, rc::RadioNeedle(NeedleAt, Time, Beat));
 }
 
 // ---------- cada cuadro ----------
@@ -1270,9 +1743,9 @@ void ARCVals::Update(double Time, const FVector& Camera, bool bSounds)
 	const rc::World& World = LevelActor->SimWorld;
 	for (FRCSinkDisc& Disc : Discs) Disc.Update(World.Movers[Disc.Mover], Time);
 	if (bSounds) Sounds(Time, Camera);
-	else if (const FCue* Loop = Cues.FindByPredicate([](const FCue& Cue) { return Cue.bLoop; })) // en el menú y en pausa, callado
+	else if (Cues.FindByPredicate([](const FCue& Cue) { return Cue.bLoop; })) // en el menú y en pausa, callado
 	{
-		if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->SetAmbient(Loop->Name, 0.f);
+		if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->HushAmbient();
 	}
 
 	const double Beating = rc::Pulse(Time, Beat);
@@ -1309,6 +1782,9 @@ void ARCVals::Update(double Time, const FVector& Camera, bool bSounds)
 	if (Strings.Num() > 0) UpdatePlaza(Time, Beating);
 	if (Route.size() > 1) UpdateWorkshop(Time, Beating);
 	if (Sky == TEXT("puerto")) UpdateHarbor(Time, Camera);
+	if (Sky == TEXT("japon")) UpdateJapan(Time, Camera);
+	if (Sky == TEXT("china")) UpdateChina(Time, Beating);
+	if (Sky == TEXT("abuela")) UpdateKitchen(Time);
 	if (Boat)
 	{
 		const rc::Pose Pose = rc::Boat(Time);

@@ -282,4 +282,155 @@ namespace rc
 		Out.Scale = {Size, Size, Size};
 		return Out;
 	}
+
+	// ---------- jardín de Japón ----------
+	std::vector<Pose> ReedAt(const Reed& Item, double Open)
+	{
+		const double Tilt = std::asin(std::min(1.0, std::max(-1.0, Item.Lift * (Open - 0.5) / 7.2))); // 7,2 m del eje a la bandeja
+		const double Low = Item.At.Y - std::sin(Tilt) * 3 + 0.5, High = Item.Spout.Y;
+		Pose Pipe, Jet;
+		Pipe.Pos = Item.At;
+		Pipe.Rot = FromEuler({0, 0, -Item.Side * Tilt});
+		Jet.Pos = {Item.Spout.X, (High + Low) / 2, Item.Spout.Z};
+		Jet.Scale.Y = std::max(0.1, High - Low);
+		return {Pipe, Jet};
+	}
+
+	Pose FishTail(const Vec3& At, double Phase, double Time, double Beat)
+	{
+		Pose Out;
+		Out.Pos = At;
+		Out.Rot = FromEuler({0, 0.55 * std::sin(Time / Beat * Pi + Phase), 0.1 * std::sin(Time * 1.3)});
+		return Out;
+	}
+
+	Pose Pennant(const Vec3& At, double Side, double Phase, int Row, double Time)
+	{
+		Pose Out;
+		Out.Pos = At;
+		Out.Rot = FromEuler({0.12 * std::sin(Time * 2.1 + Row), Side * 0.35 + 0.25 * std::sin(Time * 1.7 + Phase), 0});
+		return Out;
+	}
+
+	Pose CatWave(const Vec3& At, double Time, double Beat)
+	{
+		const auto Ease = [](double U) { U = std::min(1.0, std::max(0.0, U)); return U * U * (3 - 2 * U); };
+		const double B = Frac(Time / Beat), Up = B < 0.22 ? Ease(B / 0.22) : 1 - Ease((B - 0.22) / 0.7);
+		Pose Out;
+		Out.Pos = At;
+		Out.Rot = FromEuler({0.1 + 0.62 * Up, 0, -0.16});
+		return Out;
+	}
+
+	std::vector<Pose> CatArmAt(const CatArm& Arm, double Rise)
+	{
+		Vec3 Elbow = Arm.Elbow, Hand = Arm.Hand;
+		Elbow.Y += Rise * 0.45;
+		Hand.Y += Rise;
+		// tramo de un metro a lo largo de Z, estirado entre dos puntos
+		const auto Between = [](const Vec3& A, const Vec3& B)
+		{
+			const double X = B.X - A.X, Y = B.Y - A.Y, Z = B.Z - A.Z, Flat = std::hypot(X, Z);
+			Pose Out;
+			Out.Pos = {(A.X + B.X) / 2, (A.Y + B.Y) / 2, (A.Z + B.Z) / 2};
+			Out.Rot = Mul(FromEuler({0, std::atan2(X, Z), 0}), FromEuler({-std::atan2(Y, Flat), 0, 0}));
+			Out.Scale.Z = std::hypot(Flat, Y);
+			return Out;
+		};
+		Pose Joint;
+		Joint.Pos = Elbow;
+		return {Between(Arm.Shoulder, Elbow), Between(Elbow, Hand), Joint};
+	}
+
+	Pose PetalAt(const Petal& Item, const Vec3& Eye, double Time, double Beat)
+	{
+		const auto Wrap = [](double V, double Size, double Shift) { return std::fmod(std::fmod(V, Size) + Shift, Size); };
+		const double V = Item.Speed, H = Item.Turn;
+		Pose Out;
+		Out.Pos = {Eye.X + Wrap(Item.X + Time * 0.9 - Eye.X, 44, 66) - 22 + std::sin(Time / Beat * Pi + H) * 0.35,
+			-5 + Frac(Item.Y - Time * 0.045 * V) * 19, Eye.Z + Wrap(Item.Z - Eye.Z, 38, 76) - 30};
+		Out.Rot = FromEuler({Time * V + H, Time * 0.7 * V, H});
+		return Out;
+	}
+
+	// ---------- cocina de la abuela ----------
+	Pose RadioNeedle(const Vec3& At, double Time, double Beat)
+	{
+		Pose Out;
+		Out.Pos = At;
+		Out.Rot = FromEuler({0, 0, 0.8 * std::sin(Time / Beat / 4 * Pi * 2)});
+		return Out;
+	}
+
+	// ---------- China, el dragón de papel ----------
+	Vec3 DragonSpine(const Dragon& Item, double U, double Time, double Beat)
+	{
+		const double Q = std::max(0.0, std::min(1.0, std::min(U, Item.Long - U) / Item.Calm)), Calm = Q * Q * (3 - 2 * Q);
+		const double Turn = (U / Item.Wave + Time / Beat / Item.Cycle) * Pi * 2;
+		return {Item.X + Item.Side * Calm * std::sin(Turn), Item.Y + Item.Rise * U / Item.Long + Item.High * Calm * std::sin(Turn + 1.57), -(Item.From + U)};
+	}
+
+	double DragonPhase(const Dragon& Item, double Time, double Beat) { return Frac(Time / Beat / Item.Cycle); }
+
+	std::vector<Pose> DragonFins(const Dragon& Item, int Index, int Count, double Time, double Beat)
+	{
+		const double U = (Index + 0.5) * Item.Long / Count, Flap = -0.25 + 0.125 * std::sin(Time * 3 + U * 0.6);
+		const Vec3 Spine = DragonSpine(Item, U, Time, Beat);
+		std::vector<Pose> Out(4);
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			const double S = Side ? -1 : 1;
+			Out[Side].Pos = {Spine.X + S * (Item.Wide / 2 + 0.1), Spine.Y - 0.5, Spine.Z};
+			Out[Side].Rot = FromEuler({0, 0, S * Flap});
+			Out[Side + 2].Pos = {Spine.X + S * (Item.Wide / 2 + 0.03), Spine.Y - 0.04, Spine.Z};
+			Out[Side + 2].Scale = {0.18, 0.18, 0.18};
+		}
+		return Out;
+	}
+
+	std::vector<Pose> DragonHead(const Vec3& At, double Time, double Beat)
+	{
+		const double Turn = Time / Beat * Pi;
+		Pose Head;
+		Head.Pos = {At.X, At.Y + 0.35 * std::sin(Turn * 0.5), At.Z};
+		Head.Rot = FromEuler({0, 0.3 + 0.16 * std::sin(Turn), 0.09 * std::sin(Turn + 1)});
+		Head.Scale = {1.25, 1.25, 1.25};
+		const double Curl = 0.25 * std::sin(Time * 2.2);
+		return {Head, Attach(Head, {0, -1.2, 0.6}, {0.12 + 0.38 * std::exp(-Frac(Time / Beat) * 3.5), 0, 0}),
+			Attach(Head, {-1.9, 0.5, 4.9}, {0, 0, -Curl}), Attach(Head, {1.9, 0.5, 4.9}, {0, 0, Curl})};
+	}
+
+	Pose DragonPearl(const Vec3& At, double Time, double Beat)
+	{
+		Pose Out;
+		Out.Pos = {At.X, At.Y + 0.5 * std::sin(Time / Beat * Pi), At.Z};
+		Out.Rot = FromEuler({0, 0.5 * std::sin(Time * 0.9), Time * 0.8});
+		return Out;
+	}
+
+	Pose SkyLampAt(const SkyLamp& Item, double Time, double Beat)
+	{
+		Pose Out;
+		Out.Pos = {Item.At.X + std::sin(Time * 0.3 + Item.Turn) * 0.3, Item.At.Y + 0.3 * std::sin(Time / Beat * Pi * 0.5 + Item.Turn), Item.At.Z};
+		Out.Rot = FromEuler({0, 0, 0.12 * std::sin(Time + Item.Turn)});
+		Out.Scale = {Item.Size, Item.Size, Item.Size};
+		return Out;
+	}
+
+	bool Sinking(double Phase, double Cycle, double Time, double Beat)
+	{
+		const auto High = [&](double T) { return std::sin((T / Beat + Phase) * Pi * 2 / Cycle); };
+		return High(Time + 0.2) < High(Time);
+	}
+
+	bool Stepped(StepCue& Cue, int Mover, double Time, double Beat)
+	{
+		const bool bBefore = Cue.bOn, bLoop = Cue.Every > 0;
+		Cue.bOn = Mover >= Cue.First && Mover <= Cue.Last;
+		if (!Cue.bOn) return false;
+		// con repetición manda la espera, para que un salto corto no lo repita. Si el reloj volvió atrás, se empezó de nuevo
+		if (bLoop ? Time < Cue.Next && Cue.Next <= Time + Cue.Every * Beat : bBefore) return false;
+		Cue.Next = Time + Cue.Every * Beat;
+		return true;
+	}
 }

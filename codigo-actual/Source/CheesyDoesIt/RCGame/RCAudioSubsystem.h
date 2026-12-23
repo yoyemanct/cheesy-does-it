@@ -41,7 +41,8 @@ public:
 	// Sonido propio de un lugar, por su nombre. Variants > 0: uno al azar entre _1, _2...
 	void PlayNamed(const FString& Name, int32 Variants, float Volume);
 	// Sonido continuo del lugar; con volumen 0 calla. Un nombre vacío lo quita
-	void SetAmbient(const FString& Name, float Volume);
+	void SetAmbient(const FString& Name, float Volume, int32 Slot = 0); // Slot: 0 o 1, para dos a la vez
+	void HushAmbient(); // callados, sin perder por dónde iban
 	void Update(const FRCAudioFrame& Frame, float RealDt);
 #if RC_PRUEBAS
 	FString MusicReport() const; // qué suena y cuánto se ha separado de la simulación
@@ -63,8 +64,8 @@ private:
 	int32 MusicSeeks = 0;
 	bool bMusicFree = true; // la simulación estuvo detenida: hay que volver a buscar la posición
 	UPROPERTY() TObjectPtr<UAudioComponent> Roll;
-	UPROPERTY() TObjectPtr<UAudioComponent> Ambient;
-	FString AmbientName;
+	UPROPERTY() TObjectPtr<UAudioComponent> Ambient[2];
+	FString AmbientName[2];
 	TMap<FString, int32> LastNamed;
 	UPROPERTY() TObjectPtr<UAudioComponent> Charge;
 	FRandomStream Random; // propio, para no alterar el azar de las partículas

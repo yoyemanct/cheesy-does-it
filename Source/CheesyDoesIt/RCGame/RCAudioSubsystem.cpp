@@ -12,7 +12,11 @@
 
 namespace
 {
-	constexpr float MusicLevel = 0.38f, RollLevel = 0.10f, ChargeLevel = 0.30f, ChargeCut = 0.03f;
+	// ningún sonido continuo pasa de .05
+	constexpr float MusicLevel = 0.38f, PlaceMusicLevel = 0.61f, RollLevel = 0.05f, ChargeLevel = 0.30f, ChargeCut = 0.03f;
+	// las músicas de los lugares: 96 compases a 168 pulsos por minuto
+	constexpr double PlaceMusicLength = 96 * 180.0 / 168.0, MusicFade = 0.05, MaxMusicDrift = 0.04;
+	constexpr double MusicLead = 0.03; // lo que tarda el motor en empezar a sonar, medido
 
 	struct FRCSoundInfo { const TCHAR* Name; int32 Variants; };
 
@@ -32,6 +36,8 @@ namespace
 		case ERCSound::Goal: return {TEXT("S_Meta"), 0};
 		case ERCSound::Ready: return {TEXT("S_CargaLista"), 0};
 		case ERCSound::Mouse: return {TEXT("S_Raton"), 3};
+		case ERCSound::Strum: return {TEXT("S_Rasgueo"), 4};
+		case ERCSound::Tambourine: return {TEXT("S_Pandereta"), 2};
 		default: return {TEXT("S_Boton"), 0};
 		}
 	}
@@ -53,6 +59,8 @@ namespace
 		case ERCSound::Goal: return 0.70f;
 		case ERCSound::Ready: return 0.35f;
 		case ERCSound::Mouse: return 0.45f;
+		case ERCSound::Strum: return 0.55f;
+		case ERCSound::Tambourine: return 0.22f;
 		default: return 0.40f;
 		}
 	}
@@ -78,12 +86,14 @@ void URCAudioSubsystem::Start()
 	if (bStarted) return;
 	bStarted = true;
 	Random.GenerateNewSeed();
-	for (int32 Index = 0; Index <= static_cast<int32>(ERCSound::Button); ++Index)
+	for (int32 Index = 0; Index <= static_cast<int32>(ERCSound::Tambourine); ++Index)
 	{
 		const FRCSoundInfo Info = SoundInfo(static_cast<ERCSound>(Index));
 		if (Info.Variants == 0) Find(Info.Name);
 		for (int32 Variant = 1; Variant <= Info.Variants; ++Variant) Find(FString::Printf(TEXT("%s_%d"), Info.Name, Variant));
 	}
+	for (const TCHAR* Id : {TEXT("paris"), TEXT("madrid"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3")}) Find(FString(TEXT("S_Musica_")) + Id);
+	for (const TCHAR* Id : {TEXT("paris"), TEXT("madrid"), TEXT("cielo")}) Find(FString(TEXT("S_Meta_")) + Id);
 #if RC_PRUEBAS
 	bRollMax = FParse::Param(FCommandLine::Get(), TEXT("RCRollMax"));
 	FString Text;
@@ -95,9 +105,83 @@ void URCAudioSubsystem::Start()
 	}
 	if (FParse::Value(FCommandLine::Get(), TEXT("RCAudioOut="), Text)) Recorder = FRCAudioRecorder::Begin(GetGameInstance()->GetWorld(), Text);
 #endif
-	Music = Spawn(TEXT("S_Musica"), MusicLevel * MasterVolume * MusicVolume, false);
+	SetMusic(nullptr, 0);
 	Roll = Spawn(TEXT("S_Rodar"), 0.f, false);
 }
+
+void URCAudioSubsystem::SetMusic(const TCHAR* InPlace, double Time)
+{
+	Place = InPlace ? InPlace : TEXT("");
+	FString Name = TEXT("S_Musica_") + Place;
+	if (Place.IsEmpty() || !Find(Name)) Name = TEXT("S_Musica");
+	if (Name == MusicName) return;
+	MusicName = Name;
+	PlayMusicAt(Time);
+}
+
+// Cambia de música o de posición con un cruce corto, para que no chasquee
+void URCAudioSubsystem::PlayMusicAt(double Time)
+{
+	if (IsValid(Music)) Music->FadeOut(MusicFade, 0.f);
+	Music = nullptr;
+	USoundBase* Asset = Find(MusicName);
+	if (!Asset) return;
+	Music = UGameplayStatics::CreateSound2D(GetGameInstance(), Asset, 1.f, 1.f, 0.f, nullptr, false, true);
+	if (!Music) return;
+	const bool bPlace = MusicName != TEXT("S_Musica");
+	Music->SetVolumeMultiplier((bPlace ? PlaceMusicLevel : MusicLevel) * Duck * MasterVolume * MusicVolume);
+	MusicHeard = -1;
+	Drift = 0;
+	MusicSoughtAt = FPlatformTime::Seconds();
+	if (bPlace)
+	{
+		Music->OnAudioPlaybackPercentNative.AddWeakLambda(this, [this](const UAudioComponent* Component, const USoundWave*, const float Percent)
+		{
+			if (Component != Music) return;
+			MusicHeard = FMath::Frac(static_cast<double>(Percent)) * PlaceMusicLength;
+			MusicHeardAt = FPlatformTime::Seconds();
+		});
+	}
+	Music->FadeIn(static_cast<float>(MusicFade), 1.f, bPlace ? static_cast<float>(FMath::Fmod(FMath::Max(0.0, Time) + MusicLead, PlaceMusicLength)) : 0.f);
+}
+
+// La simulación manda, nunca el audio
+void URCAudioSubsystem::SyncMusic(double Time)
+{
+	if (MusicName == TEXT("S_Musica") || !IsValid(Music)) return;
+	if (Time < 0)
+	{
+		bMusicFree = true;
+		return;
+	}
+	const double Now = FPlatformTime::Seconds();
+	if (MusicHeard < 0 || Now - MusicSoughtAt < 0.4) return; // recién puesta, las primeras lecturas aún no valen
+	double Ahead = MusicHeard + (Now - MusicHeardAt) - FMath::Fmod(Time, PlaceMusicLength);
+	Ahead -= PlaceMusicLength * FMath::RoundToDouble(Ahead / PlaceMusicLength);
+	MusicHeard = -1; // cada aviso del motor cuenta una vez
+	if (bMusicFree || FMath::Abs(Ahead) > 0.5) // tras una pausa o al empezar de nuevo, enseguida
+	{
+		bMusicFree = false;
+		if (FMath::Abs(Ahead) <= MaxMusicDrift) return;
+	}
+	else
+	{
+		// el aviso llega con el paso de los cuadros: se juzga la media, no cada lectura
+		Drift += (Ahead - Drift) * 0.05;
+		if (Now - MusicSoughtAt < 1) return;
+		MaxDrift = FMath::Max(MaxDrift, FMath::Abs(Drift));
+		if (FMath::Abs(Drift) <= MaxMusicDrift) return;
+	}
+	++MusicSeeks;
+	PlayMusicAt(Time);
+}
+
+#if RC_PRUEBAS
+FString URCAudioSubsystem::MusicReport() const
+{
+	return FString::Printf(TEXT("musica=%s desfase=%.0f ms max=%.0f ms saltos=%d"), *MusicName, Drift * 1000, MaxDrift * 1000, MusicSeeks);
+}
+#endif
 
 void URCAudioSubsystem::Deinitialize()
 {
@@ -117,7 +201,9 @@ void URCAudioSubsystem::SetVolumes(float InMaster, float InMusic, float InSfx)
 
 void URCAudioSubsystem::Play(ERCSound Sound, float Strength)
 {
-	const float Volume = Level(Sound, Strength) * MasterVolume * SfxVolume;
+	const FString GoalName = TEXT("S_Meta_") + (Place.StartsWith(TEXT("cielo")) ? FString(TEXT("cielo")) : Place);
+	const bool bPlaceGoal = Sound == ERCSound::Goal && !Place.IsEmpty() && Find(GoalName);
+	const float Volume = (bPlaceGoal ? 0.60f : Level(Sound, Strength)) * MasterVolume * SfxVolume;
 	if (Volume <= 0.f) return;
 	// un mismo choque puede avisar por varios lados a la vez: suena uno solo
 	const double Now = FPlatformTime::Seconds();
@@ -126,9 +212,10 @@ void URCAudioSubsystem::Play(ERCSound Sound, float Strength)
 	Last = Now;
 
 	const FRCSoundInfo Info = SoundInfo(Sound);
-	FString Name = Info.Name;
+	FString Name = bPlaceGoal ? GoalName : FString(Info.Name);
 	float Pitch = 1.f;
-	if (Info.Variants > 0)
+	if (Sound == ERCSound::Strum) Name += FString::Printf(TEXT("_%d"), FMath::Clamp(FMath::RoundToInt32(Strength), 1, Info.Variants)); // cada jugador tiene el suyo
+	else if (Info.Variants > 0)
 	{
 		// al azar entre las otras: nunca la misma dos veces seguidas
 		int32& Variant = LastVariant.FindOrAdd(Sound, 0);
@@ -168,10 +255,12 @@ void URCAudioSubsystem::Update(const FRCAudioFrame& Frame, float RealDt)
 			Charge = nullptr;
 		}
 	}
+	SetMusic(Frame.Place, Frame.Time);
+	SyncMusic(Frame.Time);
 	if (IsValid(Music))
 	{
 		Duck = FMath::FInterpConstantTo(Duck, Frame.bPaused ? 0.5f : 1.f, RealDt, 2.f);
-		Music->SetVolumeMultiplier(MusicLevel * Duck * MasterVolume * MusicVolume);
+		Music->SetVolumeMultiplier((MusicName == TEXT("S_Musica") ? MusicLevel : PlaceMusicLevel) * Duck * MasterVolume * MusicVolume);
 	}
 	if (IsValid(Roll))
 	{

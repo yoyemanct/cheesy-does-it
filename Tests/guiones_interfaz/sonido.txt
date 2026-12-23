@@ -1,0 +1,34 @@
+# Música y sonidos por lugar: París con pausa y vuelta a empezar, y Plaza Mayor hasta los primeros puntos
+estado menu
+tecla Enter
+espera 0.6
+tecla Enter
+espera 6
+estado paris
+tecla Escape
+espera 3
+estado paris_pausa
+tecla Escape
+espera 4
+estado paris_sigue
+tecla R
+espera 4
+estado paris_reinicio
+meta
+espera 1
+tecla Escape
+espera 0.8
+tecla Escape
+espera 0.6
+estado menu_otra_vez
+tecla Down
+tecla Enter
+espera 0.4
+tecla SpaceBar
+tecla SpaceBar
+tecla SpaceBar
+espera 15
+estado plaza
+gana 1
+espera 2
+estado plaza_final

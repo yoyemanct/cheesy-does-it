@@ -179,7 +179,7 @@ void ARCDuelActor::HandleEvents()
 			Gold.Gravity = 6;
 			Gold.Size = 0.07;
 			Burst->Emit(16, Arch.X, Arch.Y + 1, Arch.Z, Gold);
-			Game->Notify(ERCSound::Bit, 1, Here(Event.A));
+			Game->Notify(ERCSound::Strum, Event.A + 1, Here(Event.A));
 			UE_LOG(LogCheesyDoesIt, Verbose, TEXT("[Partida] punto de %d (+%.0f)"), Event.A + 1, Event.Value);
 			break;
 		}
@@ -219,6 +219,7 @@ void ARCDuelActor::HandleEvents()
 				Dust.Up = 0.8;
 				Burst->Emit(FMath::Min(10, static_cast<int32>(Event.Value * 1.2)), S.X, S.Y + 0.05, S.Z, Dust);
 				Game->Notify(ERCSound::Land, Event.Value, Here(Player));
+				if (Event.Value > 2 && S.Y > 0.3) Game->Notify(ERCSound::Tambourine, 1, Here(Player)); // cayó en una tarima
 				break;
 			}
 			case rc::EEvent::Bump:

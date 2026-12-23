@@ -39,6 +39,7 @@ public:
 	void Apply(ERCAmbience Ambience);
 	// Después de Apply. Kind: "noche", "aurora" o "alba"; vacío deja lo que puso Apply
 	void ApplySky(const FString& Kind);
+	virtual void Tick(float DeltaSeconds) override;
 
 private:
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
@@ -50,6 +51,12 @@ private:
 	UPROPERTY() TObjectPtr<UPostProcessComponent> Post;
 	UPROPERTY() TObjectPtr<UMaterialInterface> CaveFog; // niebla de la cueva: va sobre la imagen ya iluminada
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Dome; // cielo pintado de París; los otros niveles usan la atmósfera
+
+	// Unreal solo da luz indirecta (Lumen) con una o dos vistas y en calidad suficiente; sin ella, los cuartos cerrados piden menos relleno
+	bool HasLumen() const;
+	void MatchLumen();
+	double RoomFill = 0, RoomBare = 0; // relleno del cuarto con y sin Lumen; 0 = lugar abierto
+	bool bLumen = true;
 
 	void ApplyParis();
 	void ApplyMadrid();

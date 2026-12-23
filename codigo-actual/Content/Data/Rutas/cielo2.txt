@@ -1,0 +1,101 @@
+# Puntos de paso de cielo2, sacados de su guion: punto x z [pieza movil que lo lleva]
+ritmo 4.6
+punto 0.00 -0.00
+punto 0.00 -1.60
+punto 0.00 -3.22
+punto 0.00 -4.85
+punto 0.01 -6.46
+punto 0.01 -8.11
+punto 0.01 -8.72
+punto 0.02 -11.95 14
+punto 0.03 -13.02 14
+punto 0.45 -16.38 15
+punto 0.60 -17.23 15
+punto 0.19 -19.95 16
+punto -0.20 -21.12 16
+punto -0.60 -23.76 17
+punto -0.60 -24.98 17
+punto -0.40 -27.72 18
+punto 0.00 -28.91 18
+punto 0.00 -31.54
+punto 0.00 -33.17
+punto 0.00 -34.80
+punto 0.00 -36.40
+punto 0.00 -38.01
+punto 0.00 -39.63
+punto 0.00 -40.96
+punto 0.00 -46.29
+punto 0.00 -47.91
+punto 0.00 -49.53
+punto 0.00 -51.15
+punto 0.00 -52.78
+punto 0.00 -54.40
+punto 0.00 -56.02
+punto 0.00 -56.24 0
+punto 0.00 -57.86 0
+punto 0.00 -58.23 0
+punto 0.00 -60.48 1
+punto 0.00 -63.10 2
+punto 0.00 -67.07 4
+punto 0.00 -68.25 4
+punto 0.00 -68.25 5
+punto 0.00 -69.86 5
+punto 0.00 -70.91 5
+punto 0.18 -76.63
+punto 0.18 -78.26
+punto 0.18 -79.89
+punto 0.18 -81.50
+punto -0.10 -83.08
+punto -1.59 -83.70
+punto -3.17 -84.02
+punto -4.77 -84.02
+punto -6.38 -83.98
+punto -7.99 -84.22
+punto -9.38 -85.00
+punto -9.60 -86.36
+punto -9.70 -88.22 6
+punto -9.70 -89.30 6
+punto -9.70 -89.34 7
+punto -9.70 -90.97 7
+punto -9.70 -91.85 7
+punto -9.70 -91.90 8
+punto -9.70 -93.54 8
+punto -9.70 -94.46 8
+punto -9.70 -99.09 10
+punto -9.70 -98.83 10
+punto -9.70 -99.68 10
+punto -9.70 -99.71 11
+punto -9.70 -101.32 11
+punto -9.70 -101.64 11
+punto -9.70 -106.17 13
+punto -9.70 -106.53 13
+punto -9.60 -110.90
+punto -9.60 -112.54
+punto -9.60 -114.15
+punto -9.60 -115.80
+punto -9.60 -117.45
+punto -9.60 -118.06
+punto -9.70 -123.45
+punto -9.70 -125.08
+punto -9.70 -126.70
+punto -9.70 -128.32
+punto -9.70 -129.94
+punto -9.70 -131.57
+punto -9.70 -132.21
+punto -9.47 -135.12 19
+punto -9.70 -136.73 19
+punto -9.08 -139.66 20
+punto -9.20 -140.80 20
+punto -9.71 -143.53 21
+punto -10.10 -144.70 21
+punto -9.86 -147.40 22
+punto -9.70 -148.56 22
+punto -9.70 -151.46
+punto -9.70 -153.09
+punto -9.70 -154.70
+punto -9.70 -156.32
+punto -9.70 -157.94
+punto -9.70 -159.59
+punto -9.70 -161.23
+punto -9.33 -166.79
+punto -9.70 -167.90

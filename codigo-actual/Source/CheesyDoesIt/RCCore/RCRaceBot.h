@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include "RCCore/RCRace.h"
+#include "RCCore/RCRacePlan.h"
 #include "RCCore/RCScript.h"
 
 namespace rc
@@ -13,9 +14,11 @@ namespace rc
 	public:
 		// Route: texto de un guion con órdenes de piloto. Cada corredor sortea su velocidad y su pulso
 		RaceBot(const std::string& Route, int Player, std::function<double()> InRandom);
-		bool IsReady() const { return !Lines.empty(); }
+		bool IsReady() const { return Ahead.IsReady() || !Lines.empty(); }
 		// Una vez por paso, antes de Race::Step y de vaciar los eventos de su Sim
 		Input Next(const Race& R, int Player, double Dt);
+
+		RacePlan Ahead;                  // rutas con puntos de paso: mira hacia delante
 
 	private:
 		struct Line { std::string Order; double Z = 0; bool bPlace = false; };

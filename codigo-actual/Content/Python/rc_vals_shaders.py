@@ -75,13 +75,14 @@ def sky(hour):
     {
         float3 c = float3(0.0, 0.0, 0.0);
         if (v.y <= 0.02) return c;
+        float2 w = normalize(v.xz); // el ruido va sobre un círculo: con el ángulo quedaba una costura al dar la vuelta
         for (int i = 0; i < 3; i++)
         {
             float a = atan2(v.x, -v.z), q = float(i);
             float y0 = 0.16 + q * 0.13 + 0.05 * sin(a * 3.0 + q * 2.1 + t * 0.12) + 0.03 * sin(a * 7.0 - t * 0.2 + q);
             float d = v.y - y0;
-            float ray = 0.55 + 0.45 * n(float2(a * 34.0 + q * 9.0 + t * 0.25, q));
-            float b = smoothstep(-0.012, 0.012, d) * exp(-max(d, 0.0) * (9.0 - q * 1.5)) * ray * (0.45 + 0.55 * n(float2(a * 3.0 + t * 0.08, q * 4.0)));
+            float ray = 0.55 + 0.45 * n(w * 34.0 + float2(q * 9.0 + t * 0.25, q * 17.0));
+            float b = smoothstep(-0.012, 0.012, d) * exp(-max(d, 0.0) * (9.0 - q * 1.5)) * ray * (0.45 + 0.55 * n(w * 3.0 + float2(t * 0.08, q * 4.0)));
             c += lerp(float3(0.12, 0.95, 0.62), float3(0.62, 0.30, 0.95), smoothstep(0.0, 0.22, d)) * b * 0.62;
         }
         return c;

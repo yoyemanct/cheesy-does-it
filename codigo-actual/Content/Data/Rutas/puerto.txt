@@ -1,0 +1,95 @@
+# Puntos de paso de puerto, sacados de su guion: punto x z [pieza movil que lo lleva]
+ritmo 5.4
+punto 0.00 -0.00
+punto 0.00 -1.60
+punto 0.00 -3.22
+punto 0.00 -4.85
+punto 0.00 -6.46
+punto 0.00 -8.11
+punto 0.00 -9.71
+punto -0.00 -11.35
+punto -0.01 -12.96
+punto -0.01 -14.58
+punto -0.02 -16.20
+punto -0.02 -17.82
+punto -0.01 -19.45
+punto -0.01 -21.05
+punto -0.01 -22.65
+punto -0.01 -25.42
+punto -0.01 -27.03
+punto -0.02 -28.63
+punto -0.02 -30.26
+punto -0.03 -31.86
+punto -0.04 -33.47
+punto -0.05 -35.09
+punto -0.05 -36.70
+punto -0.05 -37.63
+punto -0.06 -40.49 0
+punto -0.07 -42.13 0
+punto -0.07 -43.41 0
+punto -0.08 -46.21 1
+punto -0.08 -47.81 1
+punto -0.09 -48.81 1
+punto -0.11 -51.60 2
+punto -0.12 -53.20 2
+punto -0.12 -54.25 2
+punto -0.14 -56.92
+punto -0.15 -58.54
+punto -0.16 -60.14
+punto -0.18 -61.77
+punto -0.27 -63.38
+punto -0.86 -64.90
+punto -1.44 -66.42
+punto -1.70 -67.10
+punto -1.75 -67.13 6
+punto -2.29 -68.67 6
+punto -2.63 -70.24 6
+punto -2.66 -71.86 6
+punto -2.68 -72.69 6
+punto -2.68 -89.32
+punto -2.72 -90.93
+punto -2.40 -92.50
+punto -1.60 -93.92
+punto -0.10 -95.01
+punto -0.10 -96.63
+punto -0.10 -98.25
+punto -0.10 -99.87
+punto -0.10 -101.47
+punto -0.10 -103.09
+punto -0.10 -104.71
+punto -0.10 -106.36
+punto -0.10 -108.00
+punto -0.10 -109.61
+punto -0.10 -111.23
+punto -0.10 -111.89
+punto -0.70 -117.54
+punto -0.70 -119.17
+punto -0.70 -120.79
+punto -0.70 -122.39
+punto -0.70 -124.00
+punto -0.70 -125.63
+punto -0.70 -127.24
+punto -0.70 -127.51
+punto -0.60 -130.28 3
+punto -0.60 -131.92 3
+punto -0.60 -133.38 3
+punto -0.60 -136.17 4
+punto -0.60 -137.78 4
+punto -0.60 -138.78 4
+punto -0.60 -141.57 5
+punto -0.60 -143.18 5
+punto -0.60 -144.22 5
+punto -0.60 -147.20
+punto -0.60 -148.82
+punto -0.60 -150.43
+punto -0.60 -152.03
+punto -0.40 -153.66
+punto -0.40 -155.31
+punto -0.40 -156.93
+punto -0.40 -158.55
+punto -0.40 -160.17
+punto -0.40 -161.82
+punto -0.40 -163.01
+punto -1.29 -168.24
+punto -1.52 -169.86
+punto 0.00 -170.40

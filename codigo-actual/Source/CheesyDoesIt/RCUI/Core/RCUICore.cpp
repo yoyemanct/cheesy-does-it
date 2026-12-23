@@ -939,7 +939,7 @@ namespace rcui
 		Image("Queso", X + At - 24, Y - 24, 48, 48);
 		DrawMeter(Dt);
 		Ring(M.Ring.X * W, M.Ring.Y * Hh, M.Charge);
-		if (M.bHints) DrawTip();
+		if (M.bHints && M.Progress < 1) DrawTip(); // en la meta ya no hay nada que enseñar
 	}
 
 	void UI::Ring(float CX, float CY, double Charge)

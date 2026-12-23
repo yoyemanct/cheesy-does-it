@@ -41,6 +41,10 @@ void ARCRaceActor::EndPlay(const EEndPlayReason::Type Reason)
 			if (Extra[Index]) Instance->RemoveLocalPlayer(Extra[Index]);
 		}
 	}
+	if (Mice.Num() > 0 && IsValid(Mice[0]))
+	{
+		if (APlayerController* PC = Cast<APlayerController>(Mice[0]->GetController())) PC->HiddenActors.Reset(); // solo los llena la carrera
+	}
 	for (int32 Index = 1; Index < Mice.Num(); ++Index)
 	{
 		if (IsValid(Mice[Index])) Mice[Index]->Destroy();
@@ -191,9 +195,16 @@ void ARCRaceActor::Step(double Dt)
 	std::vector<rc::Input> Orders;
 	for (int32 Player = 0; Player < Count(); ++Player)
 	{
-		if (IsBot(Player)) Orders.push_back(Bots[static_cast<size_t>(Player)].Next(*Race, Player, Dt));
+		// el corredor lee aquí lo que le pasó en el paso anterior (si reapareció, busca otra vez su sitio): se vacía después, no antes
+		std::vector<rc::Event>& Seen = Race->Sims[static_cast<size_t>(Player)]->Events;
+		if (IsBot(Player))
+		{
+			Orders.push_back(Bots[static_cast<size_t>(Player)].Next(*Race, Player, Dt));
+			Seen.clear();
+		}
 		else
 		{
+			Seen.clear();
 			if (Input->TakeRetry(Player)) Race->Retry(Player);
 			Orders.push_back(Input->ReadWheel(Player));
 		}
@@ -273,7 +284,6 @@ void ARCRaceActor::Step(double Dt)
 			default: break;
 			}
 		}
-		S.Events.clear();
 	}
 }
 
@@ -341,6 +351,24 @@ void ARCRaceActor::UpdateVisuals(double Dt, double Time)
 		Rings[Player]->SetVisibility(Ground > -1e8 && !Race->Ghosted(Player), true);
 		Rings[Player]->SetRelativeLocation(RCConv::Position(S.X, (Ground > -1e8 ? Ground : S.Y) + 0.03, S.Z));
 		Rings[Player]->SetRelativeScale3D(FVector(S.bCharging ? 1 - 0.35 * S.Charge : 1.0));
+	}
+	// un rival pegado a la cámara taparía la pista: esa vista deja de dibujarlo; su anillo y su marca siguen
+	for (int32 View = 0; View < Views; ++View)
+	{
+		APlayerController* PC = Cast<APlayerController>(Mice[View]->GetController());
+		if (!PC) continue;
+		const FVector Eye = Mice[View]->EyeLocation(), Own = Mice[View]->DrawnAt();
+		for (int32 Other = 0; Other < Count(); ++Other)
+		{
+			if (Other == View) continue;
+			const FVector Body = Mice[Other]->DrawnAt() + FVector(0, 0, 110);
+			const bool bOut = PC->HiddenActors.Contains(Mice[Other]);
+			// entre la cámara y el ratón propio, con holgura para que no parpadee
+			const bool bBlocks = FMath::PointDistToSegment(Body, Eye, FMath::Lerp(Eye, Own, 0.6)) < (bOut ? 150 : 120);
+			if (bBlocks == bOut) continue;
+			if (bBlocks) PC->HiddenActors.Add(Mice[Other]);
+			else PC->HiddenActors.Remove(Mice[Other]);
+		}
 	}
 	if (Confetti <= 0 || Dt <= 0) return;
 	Confetti -= Dt;

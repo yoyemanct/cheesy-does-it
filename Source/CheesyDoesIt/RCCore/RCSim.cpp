@@ -643,7 +643,7 @@ namespace rc
 		if (bGround || !bPlay) Spin += V * Dt / Radius;
 		else Spin += V * Dt / Radius * 0.9;
 		if (bPlay && !bDone) Triggers();
-		if (State != EState::Void && Y < (W->Drop > 0 ? std::max(W->Floor, CP.Y - W->Drop) : W->Floor))
+		if (State != EState::Void && (Pinched() || Y < (W->Drop > 0 ? std::max(W->Floor, CP.Y - W->Drop) : W->Floor)))
 		{
 			Emit(EEvent::Void);
 			if (bPlay && !bDone) ++Falls;
@@ -665,6 +665,29 @@ namespace rc
 				Emit(EEvent::GetUp);
 			}
 		}
+	}
+
+	// ¿Cae por una rendija que una pieza móvil acaba de cerrar, como la del funicular al llegar al andén? Ya no cabe ni puede salir:
+	// se pierde ahí mismo, como en el vacío, en vez de seguir cayendo metido en la pieza
+	bool Sim::Pinched() const
+	{
+		if (bGround || VY >= 0) return false;
+		// cuánto queda dentro (positivo) o fuera (negativo) un punto de una caja que le llega más arriba de los pies
+		const auto Depth = [this](const Collider& C, double PX, double PZ)
+		{
+			if (C.Shape != EShape::Box || C.Bot > Y + 1.4 || std::max(C.Y0, C.Y1) <= Y + StepHeight) return -1e9;
+			return std::min(std::min(PX - C.X0, C.X1 - PX), std::min(PZ - C.Z0, C.Z1 - PZ));
+		};
+		const double FX = std::sin(Yaw) * 0.35, FZ = -std::cos(Yaw) * 0.35; // los mismos tres puntos que usa Walls
+		for (const Collider& C : W->Cols)
+		{
+			if (C.Mover < 0 || W->Movers[static_cast<size_t>(C.Mover)].Kind != EMover::Glide || Depth(C, X, Z) <= 0.05) continue;
+			for (const Collider& Fixed : W->Cols)
+				if (Fixed.Mover < 0)
+					for (int I = -1; I < 2; ++I)
+						if (Depth(Fixed, X + FX * I, Z + FZ * I) > -0.21) return true;
+		}
+		return false;
 	}
 
 	// Sube o cae. Al saltar debajo de algo topa con la cabeza: sin esto entraba en la pieza y Walls lo sacaba de lado de golpe

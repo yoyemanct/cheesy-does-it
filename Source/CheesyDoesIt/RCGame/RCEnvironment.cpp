@@ -8,6 +8,8 @@
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/BlendableInterface.h"
+#include "Engine/GameInstance.h"
+#include "HAL/IConsoleManager.h"
 #include "Engine/StaticMesh.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -53,7 +55,7 @@ namespace RCLight
 
 ARCEnvironment::ARCEnvironment()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	Root->SetMobility(EComponentMobility::Movable);
@@ -122,7 +124,9 @@ void ARCEnvironment::ApplyParis()
 	Sun->SetWorldRotation((-ToSun).Rotation());
 	Sun->SetIntensity(RCLight::Get(TEXT("sol"), 5.f));
 	Sun->SetLightColor(FLinearColor(1.f, RCLight::Get(TEXT("solv"), 0.62f), RCLight::Get(TEXT("sola"), 0.34f)));
-	SkyLight->SetIntensity(RCLight::Get(TEXT("relleno"), 10.f));
+	RoomFill = RCLight::Get(TEXT("relleno"), 10.f);
+	RoomBare = RCLight::Get(TEXT("rellenosin"), 7.f);
+	MatchLumen();
 	// el cielo violeta teñía de rosa lo blanco: el relleno se corrige hacia el azul
 	SkyLight->SetLightColor(FLinearColor(RCLight::Get(TEXT("rr"), 0.48f), RCLight::Get(TEXT("rg"), 1.f), RCLight::Get(TEXT("rb"), 0.64f)));
 	const float Below = RCLight::Get(TEXT("abajo"), 0.35f);
@@ -187,8 +191,30 @@ void ARCEnvironment::ApplyMadrid()
 	S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
 }
 
+bool ARCEnvironment::HasLumen() const
+{
+	static const IConsoleVariable* const Allow = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.DiffuseIndirect.Allow"));
+	const UGameInstance* Instance = GetGameInstance();
+	return (!Allow || Allow->GetInt() != 0) && (!Instance || Instance->GetNumLocalPlayers() <= 2);
+}
+
+void ARCEnvironment::MatchLumen()
+{
+	bLumen = HasLumen();
+	if (RoomFill > 0) SkyLight->SetIntensity(static_cast<float>(bLumen ? RoomFill : RoomBare));
+	// el sustituto de Lumen deja manchas negras en las paredes
+	if (IConsoleVariable* Blobs = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DistanceFieldAO"))) Blobs->Set(bLumen ? 1 : 0, ECVF_SetByCode);
+}
+
+void ARCEnvironment::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (HasLumen() != bLumen) MatchLumen(); // cambió la cantidad de vistas o la calidad
+}
+
 void ARCEnvironment::Apply(ERCAmbience Ambience)
 {
+	RoomFill = RoomBare = 0;
 	SkyLight->SetLightColor(FLinearColor::White);
 	Sun->SetVisibility(true); // [taller] allí las luces las pone ARCVals
 	LeaveCave();
@@ -358,7 +384,9 @@ void ARCEnvironment::ApplySky(const FString& Kind)
 		Atmosphere->SetVisibility(false);
 		Clouds->SetVisibility(false);
 		Sun->SetVisibility(false);
-		SkyLight->SetIntensity(RCLight::Get(TEXT("trelleno"), 1.f));
+		RoomFill = RCLight::Get(TEXT("trelleno"), 1.f);
+		RoomBare = RCLight::Get(TEXT("trellenosin"), 0.7f);
+		MatchLumen();
 		SkyLight->bLowerHemisphereIsBlack = false;
 		SkyLight->MarkRenderStateDirty();
 		// la niebla recta del prototipo va de 26 a 215 m; esta es algo más suave porque Unreal la mezcla antes del tono. Si cambia, cambiar WORKSHOP_FOG en rc_vals_shaders.py
@@ -459,7 +487,9 @@ void ARCEnvironment::ApplySky(const FString& Kind)
 		Sun->SetWorldRotation((-RCConv::Position(0.42, 0.86, 0.22).GetSafeNormal()).Rotation());
 		Sun->SetLightColor(FLinearColor(FColor::FromHex(TEXT("ffbe78"))));
 		Sun->SetIntensity(RCLight::Get(TEXT("asol"), 5.2f));
-		SkyLight->SetIntensity(RCLight::Get(TEXT("arelleno"), 6.f));
+		RoomFill = RCLight::Get(TEXT("arelleno"), 6.f);
+		RoomBare = RCLight::Get(TEXT("arellenosin"), 0.8f);
+		MatchLumen();
 		SkyLight->bLowerHemisphereIsBlack = false;
 		SkyLight->MarkRenderStateDirty();
 		// si cambia la niebla, cambiar KITCHEN_FOG en rc_vals_shaders.py: las ventanas la descuentan

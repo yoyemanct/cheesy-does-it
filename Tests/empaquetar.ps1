@@ -1,7 +1,8 @@
-# Paquete Shipping en F:\CheesyDoesIt\PaqueteFinal (unos minutos). Registro en Saved\Logs\paquete.log
+﻿# Paquete Shipping en F:\CheesyDoesIt\PaqueteFinal (unos minutos). Registro en Saved\Logs\paquete.log
 # -Pruebas: mismo Shipping pero con el piloto de guiones, en Saved\PaquetePruebas. No es para entregar.
-param([switch]$Pruebas)
-$j=Split-Path $PSScriptRoot; $d=if($Pruebas){"$j\Saved\PaquetePruebas"}else{'F:\CheesyDoesIt\PaqueteFinal'}; [string[]]$mas=if($Pruebas){@('-ubtargs=-ProjectDefine:RC_PAQUETE_PRUEBAS=1')}else{@()}; & "$PSScriptRoot\un_unreal.ps1"; if($LASTEXITCODE){exit 1}
+# -Destino: otra carpeta para el paquete final, para no pisar el que ya hay
+param([switch]$Pruebas,[string]$Destino='F:\CheesyDoesIt\PaqueteFinal')
+$j=Split-Path $PSScriptRoot; $d=if($Pruebas){"$j\Saved\PaquetePruebas"}else{$Destino}; [string[]]$mas=if($Pruebas){@('-ubtargs=-ProjectDefine:RC_PAQUETE_PRUEBAS=1')}else{@()}; & "$PSScriptRoot\un_unreal.ps1"; if($LASTEXITCODE){exit 1}
 $env:TEMP='F:\DevTools\tmp'; $env:TMP=$env:TEMP; Set-Item 'env:UE-LocalDataCachePath' 'F:\DevTools\UE_DDC'; Set-Item 'env:UE-ZenDataPath' 'F:\DevTools\UE_Zen'
 $w=[Diagnostics.Stopwatch]::StartNew()
 & F:\UE_5.9\Engine\Build\BatchFiles\RunUAT.bat BuildCookRun "-project=$j\CheesyDoesIt.uproject" -noP4 -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak -archive "-archivedirectory=$d" @mas "-AdditionalCookerOptions=-notraceserver" -nodebuginfo -utf8output -unattended > "$j\Saved\Logs\paquete.log"

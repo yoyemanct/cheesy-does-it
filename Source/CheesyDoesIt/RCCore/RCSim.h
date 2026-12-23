@@ -137,6 +137,7 @@ namespace rc
 		void Step(double Dt, Input In);
 		// Altura del apoyo bajo la rueda, o NoSupport. Límite = altura máxima aceptada.
 		double Support(double PX, double PZ, double Limit);
+		bool Pinched() const;
 		double LeanLimit() const { return bEasy ? 1.02 : 0.88; }
 
 		World* W;

@@ -10,6 +10,9 @@ namespace rc
 	{
 		Pace = 0.88 + Random() * 0.2;
 		Lane = (Player - 1.5) * 0.35; // cada uno por su lado: si todos apuntan al mismo punto se amontonan
+		Ahead.Load(Route);
+		Ahead.Tune(Pace, Lane, Random);
+		if (Ahead.IsReady()) return;
 		std::istringstream In(Route);
 		for (std::string Text; std::getline(In, Text);)
 		{
@@ -52,6 +55,7 @@ namespace rc
 
 	Input RaceBot::Next(const Race& R, int Player, double Dt)
 	{
+		if (Ahead.IsReady()) return Ahead.Next(R, Player, Dt);
 		const Sim& S = *R.Sims[static_cast<size_t>(Player)];
 		for (const Event& E : S.Events)
 			if (E.Type == EEvent::Respawn)

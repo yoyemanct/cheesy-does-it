@@ -435,6 +435,19 @@ int main(int Count, char** Args)
 		B.U.PointerDown(W / 2, 400); B.U.PointerUp(500, 5); CHECK(B.F.M.Mode == EMode::Menu); // soltar fuera no elige
 		B.U.PointerDown(W / 2, 400); B.U.PointerUp(W / 2, 400); CHECK(B.F.Log == "nivel10 ");
 	}
+	// quien nunca terminó un lugar: «Jugar» lo lleva derecho a la cueva, con ratón, teclado o mando y en los dos idiomas
+	for (int Tongue = 0; Tongue < 2; ++Tongue)
+	{
+		Bench B(Letters); B.F.Speak(Tongue);
+		for (Level& L : B.F.M.Levels) L.Best = -1;
+		B.F.M.LevelIndex = 0; B.F.M.bNewcomer = true; B.F.Mode(EMode::Menu); B.Frame();
+		bool bSays = false;
+		for (const Cmd& C : B.U.Draw(B.F.M, W, H, 1.0)) bSays |= C.Kind == ECmd::Text && C.S == (Tongue ? "Start with The Cave" : "Empieza por La cueva");
+		CHECK(bSays); B.Prefix = Tongue ? "en_nuevo_" : "nuevo_"; B.Shot("menu");
+		B.F.Log.clear(); B.Tap(EKey::Accept); CHECK(B.F.Log.find("nivel10 ") != std::string::npos);
+		B.F.M.bNewcomer = false; B.F.M.Levels[0].Best = 60; B.F.Mode(EMode::End); B.Frame(); B.F.Log.clear(); B.Tap(EKey::Accept); CHECK(B.F.Log.find("nivel11 ") != std::string::npos); // al terminarla, París
+		B.F.Mode(EMode::Menu); B.Frame(); B.F.Log.clear(); B.Tap(EKey::Accept); CHECK(B.F.Log.find("nivel") == std::string::npos); // ya jugó: la lista
+	}
 	// un solo lugar, sin amigos: así saldría hoy
 	{
 		Bench B(Letters); B.F.M.Levels = {B.F.M.Levels[1]}; B.F.M.LevelIndex = 0; B.F.M.bFriends = false; B.F.M.Levels[0].Best = -1; B.F.M.Levels[0].Bits = 0; B.F.M.Mice.pop_back(); B.Prefix = "hoy_";

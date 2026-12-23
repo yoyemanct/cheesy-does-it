@@ -1,0 +1,20 @@
+diff -ruN a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp	2026-12-23 07:32:42.658924196 +0000
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp	2026-12-23 07:34:20.608599470 +0000
+@@ -631,8 +631,14 @@
+ 			Image(std::string("Foto_") + Art(L.Id), X + 20, Y + 20, 690, 516);
+ 			const float TX = X + 744, TW = 420;
+ 			float TY = Y + 124;
+-			Str(L.Name, TX, TY + 24, EFont::Title, 44, Wax2, 0, TW);
+-			TY += 56;
++			const float Long = H->Measure(EFont::Title, 44, L.Name).X;
++			if (Long > 285) TY = Y + 168; // los nombres largos empiezan bajo la etiqueta redonda, que si no los tapa
++			if (Long > 520) TY += Para(L.Name, TX, TY, TW, EFont::Title, 36, Wax2) + 8;
++			else
++			{
++				Str(L.Name, TX, TY + 24, EFont::Title, 44, Wax2, 0, TW);
++				TY += 56;
++			}
+ 			TY += Para(L.Text, TX, TY, TW, EFont::Text, 26, Wine) + 14;
+ 			Wedges(TX + 25, TY + 36, 50, L.Grade);
+ 			Str(T(EText::Difficulty, {std::to_string(L.Grade)}), TX + 64, TY + 18, EFont::Bold, 27, Wine, 0, TW - 64);

@@ -3,7 +3,7 @@
 **Nada de esto se ha compilado ni visto en Unreal.** Va después del taller, la carrera completa y gráficos, y antes que el puerto. El parche entra limpio en esa base (con el sonido por lugar que ya está en `main`). Sobre `main` 9b56160 solo NO entra: necesita antes plaza, taller y carrera.
 
 ## Pasos
-1. Desde la raíz del proyecto: `patch -p1 -l < parches/cueva.patch`.
+1. Desde la raíz del proyecto: `patch -p1 -l < parches/cueva.patch` y después `patch -p1 -l < parches/inicio.patch`.
 2. Copiar `SourceAssets/*` a `SourceAssets/` (incluye `Textures/`) y `archivos/*` a la raíz.
 3. `python unir.py <proyecto>`: suma las mallas al manifest y 7 textos (es, en) a `textos.tsv`. No copia la tabla entera.
 4. De `sonido/lugares/lugares.zip`, los WAV de la cueva a donde están los demás: `S_Musica_cueva`, `S_Meta_cueva`, `S_Leccion`, `S_Puerta_Sube/Baja`, `S_Montacargas_Sube/Baja`, `S_Gota_1` a `3`, `S_Cascada`.
@@ -24,6 +24,7 @@
 - `RCVals`, `RCValsActor`, `RCEnvironment`: dibujo, luz, barca, velas y sonidos. Las 151 velas se resumen en una sola luz que sigue al ratón.
 - Sonidos por datos: `"sonidos"` en `cueva_extra.json` (nombre, volumen, sitio, compás en que suena). Otros lugares pueden usarlo sin tocar código. `import_audio.py` pone en bucle los ambientes.
 - Lecciones: `RCValsActor::LessonAt` lee `"lecciones"` y la interfaz muestra 7 avisos en `DrawTip`, con la tecla o el botón que se use. Salen aunque ya se haya terminado otro lugar; respetan el ajuste de avisos. El aviso de "te estás cayendo" tiene prioridad.
+- `inicio.patch` (solo interfaz, 3 archivos): quien nunca terminó un lugar ve «Empieza por La cueva» y, al pulsar «Jugar», va derecho a ella sin pasar por la lista. Al terminarla, «Siguiente lugar» es París. Quien ya terminó algo sigue donde estaba. París sigue cargado detrás del menú; si alguien sale de la cueva sin terminarla, detrás queda la cueva, como con cualquier otro lugar. La cueva ya era la primera de la lista.
 - `RCGameMode`: `LevelCount` 7 a 8, `cueva` va octava en `Ids`. El catálogo, las fotos y las etiquetas de la interfaz ya la tenían.
 
 ## Probado, fuera de Unreal
@@ -32,13 +33,12 @@
 - Vigilante: 0 fallos en los 8 niveles, la cueva con 1 a 4 ratones y 216 minutos al azar.
 - El guion lleva el giro con cuatro decimales: redondeado a dos, la vuelta daba 42,70 s.
 - Puerta y montacargas suenan una vez por vuelta y en su momento, de 24 a 237 cuadros por segundo. La barca coincide con el prototipo.
-- Interfaz: 1.838 comprobaciones sin fallas, con las 7 lecciones en teclado y mando, español, inglés y textos largos (`Tests/ui_test_cueva.cpp`, que es el `ui_test.cpp` de `carrera-2` más las lecciones).
+- Interfaz: 1.848 comprobaciones sin fallas, con las 7 lecciones en teclado y mando y el inicio por la cueva, en español, inglés y textos largos (`Tests/ui_test_cueva.cpp`, que es el `ui_test.cpp` de `carrera-2` más las lecciones).
 - `vistas/cueva-N.jpg`: arriba el prototipo, abajo lo de esta entrega en WebGL. Diferencia media de 4 a 10 sobre 255. No prueba la luz de Unreal.
 - `RCValsActor`, `RCAudioSubsystem` y `RCEnvironment` pasan la sintaxis con cabeceras simuladas. **`RCGameMode`, `RCLevelActor` y `SRCRoot` no pasaron por ningún compilador**, y los scripts de Python no se ejecutaron en el editor.
 
 ## Pendiente o por decidir
-- En la carrera, comprobar que `Frame.Place` y `Frame.Time` lleguen al sonido: sin eso no hay música del lugar.
-- El juego sigue abriendo en París. Si la cueva debe ser lo primero que se juega, falta cambiarlo.
+- `RCMedals` solo tiene tiempos para París: la cueva sale sin medallas. El prototipo propone 52 s para la suya.
 - El prototipo la llama "La catedral de queso"; aquí quedó "La cueva".
 - Los sonidos no los ha oído nadie dentro del juego.
 

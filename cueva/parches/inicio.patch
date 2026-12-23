@@ -1,0 +1,48 @@
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+index 4fd6fac..73e22ff 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+@@ -566,7 +566,11 @@ namespace rcui
+ 		Image("Logo", 104, 80, 740, 292);
+ 		float Y = 432;
+ 		const Level* L = M.Levels.empty() ? nullptr : &M.Levels[static_cast<size_t>(M.LevelIndex)];
+-		MenuItem(Y, T(EText::Play), !L ? "" : L->Best >= 0 ? T(EText::PlayHint, {L->Name, Time(L->Best)}) : T(EText::PlayFirst, {L->Name}), true, [this]() { Open(EScreen::Places); });
++		MenuItem(Y, T(EText::Play), !L ? "" : L->Best >= 0 ? T(EText::PlayHint, {L->Name, Time(L->Best)}) : T(EText::PlayFirst, {L->Name}), true, [this]()
++		{
++			if (M.bNewcomer && !M.Levels.empty()) H->PlayLevel(M.Levels[static_cast<size_t>(M.LevelIndex)].GameIndex);
++			else Open(EScreen::Places);
++		});
+ 		if (M.bFriends) MenuItem(Y, T(EText::Friends), T(EText::FriendsHint), true, [this]() { Open(EScreen::Friends); });
+ 		MenuItem(Y, T(EText::Garage), "", false, [this]() { Open(EScreen::Garage); });
+ 		MenuItem(Y, T(EText::Settings), "", false, [this]() { Open(EScreen::Settings); });
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.h b/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
+index 11f568b..c02bbcb 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
+@@ -126,6 +126,7 @@ namespace rcui
+ 		// catálogo y guardado
+ 		std::vector<Level> Levels;
+ 		int LevelIndex = 0, WheelIndex = 0, MouseIndex = 0; // LevelIndex es posición en Levels
++		bool bNewcomer = false;                 // nunca terminó un lugar: «Jugar» va derecho a Levels[LevelIndex]
+ 		std::vector<Wheel> Wheels;
+ 		std::vector<std::string> Mice;
+ 		bool bEasy = true, bShake = true, bHints = true;
+diff --git a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
+index c8776af..334f471 100644
+--- a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
++++ b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
+@@ -302,6 +302,14 @@ void SRCRoot::FillModel()
+ 	{
+ 		if (Model.Levels[Index].GameIndex == Save.LevelIndex) Model.LevelIndex = static_cast<int>(Index);
+ 	}
++	// quien nunca terminó un lugar empieza por la cueva; mientras no pulse «Jugar», detrás del menú sigue el lugar cargado
++	Model.bNewcomer = false;
++	for (size_t Index = 0; Index < Model.Levels.size() && Model.Mode == rcui::EMode::Menu && Save.BestTimes.Num() == 0; ++Index)
++	{
++		if (Model.Levels[Index].Id != "cueva") continue;
++		Model.LevelIndex = static_cast<int>(Index);
++		Model.bNewcomer = true;
++	}
+ 
+ 	Model.Wheels.clear();
+ 	for (int32 Index = 0; Index < RCNames::WheelCount; ++Index)

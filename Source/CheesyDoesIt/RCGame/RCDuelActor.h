@@ -65,4 +65,6 @@ private:
 #if RC_PRUEBAS
 	rc::Watch Watches[MaxPlayers]; // uno por ratón
 #endif
+
+	int32 Greeted = 0, PointThisRound = 0; // un bit por jugador
 };

@@ -79,7 +79,14 @@ void ARCDuelActor::Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* 
 		}
 		Rings.Add(RCAssets::AddBasic(this, Root, Shape));
 	}
-	for (ARCPawn* Mouse : Mice) Mouse->Rig.Reset();
+	for (int32 Player = 0; Player < Mice.Num(); ++Player)
+	{
+		Mice[Player]->Rig.Reset();
+		Mice[Player]->Rig.FallShift = Player;
+		Mice[Player]->Rig.Friend = nullptr;
+		Mice[Player]->Rig.Mouse.Alive = rc::Life();
+	}
+	Greeted = PointThisRound = 0;
 
 	Game->Say(Players == 2 ? RCTEXT("DuelTwo", "Un arco, dos ratones")
 		: FText::Format(RCTEXT("DuelMore", "{0} arcos, {1} ratones"), Players - 1, Players), 1.6);
@@ -200,27 +207,48 @@ void ARCDuelActor::HandleEvents()
 			Gold.Size = 0.07;
 			Burst->Emit(16, Arch.X, Arch.Y + 1, Arch.Z, Gold);
 			Game->Notify(ERCSound::Strum, Event.A + 1, Here(Event.A));
+			Mice[Event.A]->Rig.Gesture(rc::EGesture::Fist, 1);
+			PointThisRound |= 1 << Event.A;
 			UE_LOG(LogCheesyDoesIt, Verbose, TEXT("[Partida] punto de %d (+%.0f)"), Event.A + 1, Event.Value);
 			break;
 		}
 		case rc::EDuelEvent::Stomp:
 			Game->Say(RCTEXT("Stomp", "¡Pisotón!"), 0.7);
 			Shake = 0.1;
+			Mice[Event.B]->Rig.Gesture(rc::EGesture::Flat, 0.75);
+			Mice[Event.A]->Rig.Gesture(rc::EGesture::Fist, 0.6);
 			break;
+		case rc::EDuelEvent::Hit:
+		{
+			// el más lento de los dos se enoja, si no está en otra cosa
+			const int32 Slow = Duel->Sims[Event.A]->V < Duel->Sims[Event.B]->V ? Event.A : Event.B;
+			rc::PlayerRig& Rig = Mice[Slow]->Rig;
+			if (Duel->Sims[Slow]->State == rc::EState::Play && Rig.Mouse.Alive.Gesture == rc::EGesture::None) Rig.Gesture(rc::EGesture::Angry, 0.9);
+			break;
+		}
 		case rc::EDuelEvent::Tie:
 			Game->Say(RCTEXT("DuelTie", "¡Empate! Un punto más"), 1.2);
 			break;
 		case rc::EDuelEvent::Close:
 			Darken();
+			for (int32 Player = 0; Player < Count(); ++Player)
+			{
+				if (!(PointThisRound & (1 << Player))) Mice[Player]->Rig.Gesture(rc::EGesture::Sad, 1.2);
+			}
+			PointThisRound = 0;
 			break;
 		case rc::EDuelEvent::Win:
 			Darken();
 			Game->Say(FText::Format(RCTEXT("DuelWin", "¡Gana el {0}!"), Event.A + 1), 4);
 			Game->Notify(ERCSound::Goal, 1, Here(Event.A));
 			Confetti = 3;
+			for (int32 Player = 0; Player < Count(); ++Player)
+			{
+				if (Player != Event.A) Mice[Player]->Rig.Gesture(rc::EGesture::Clap, 9);
+			}
 			break;
 		default:
-			break; // Hit no se avisa: el choque ya suena por la física
+			break;
 		}
 	}
 	Duel->Events.clear();
@@ -230,6 +258,7 @@ void ARCDuelActor::HandleEvents()
 		rc::Sim& S = *Duel->Sims[Player];
 		for (const rc::Event& Event : S.Events)
 		{
+			Mice[Player]->Rig.OnEvent(Event, S);
 			switch (Event.Type)
 			{
 			case rc::EEvent::Charge:
@@ -251,12 +280,9 @@ void ARCDuelActor::HandleEvents()
 				Game->Notify(ERCSound::Bump, Event.Value, Here(Player));
 				break;
 			case rc::EEvent::Fall:
-				Mice[Player]->Rig.BeginFly(S);
 				Game->Notify(ERCSound::Fall, 1, Here(Player));
 				break;
 			case rc::EEvent::Thud: Game->Notify(ERCSound::Thud, Event.Value, Here(Player)); break;
-			case rc::EEvent::Respawn:
-			case rc::EEvent::GetUp: Mice[Player]->Rig.Reset(); break;
 			default: break;
 			}
 		}
@@ -271,6 +297,25 @@ void ARCDuelActor::UpdateVisuals(double Dt, double Time)
 		rc::Sim& S = *Duel->Sims[Player];
 		const bool bWas = S.bDone;
 		S.bDone = Duel->bDone && Duel->Winner == Player; // solo celebra quien gana
+		// se miran entre ellos y se saludan al empezar
+		const rc::Sim* Near = nullptr;
+		double Best = 1e9;
+		for (int32 Other = 0; Other < Count(); ++Other)
+		{
+			const rc::Sim& Q = *Duel->Sims[Other];
+			const double Away = rc::Hypot(Q.X - S.X, Q.Z - S.Z);
+			if (Other != Player && Away < Best)
+			{
+				Best = Away;
+				Near = &Q;
+			}
+		}
+		Mice[Player]->Rig.Friend = Near;
+		if (!(Greeted & (1 << Player)) && Duel->T > 0.25 + Player * 0.12)
+		{
+			Greeted |= 1 << Player;
+			Mice[Player]->Rig.Gesture(rc::EGesture::Wave, 1.1);
+		}
 		Mice[Player]->UpdateRig(S, Dt, Time);
 		S.bDone = bWas;
 #if RC_PRUEBAS

@@ -1,12 +1,11 @@
 #include "RCCore/RCDuel.h"
+#include "RCCore/RCRig.h"
 #include <algorithm>
 #include <utility>
 #include <cmath>
 
 namespace rc
 {
-	static double WrapAngle(double A) { return std::atan2(std::sin(A), std::cos(A)); }
-
 	Input Steering(const Sim& S, double AX, double AZ, bool bJump)
 	{
 		Input In;

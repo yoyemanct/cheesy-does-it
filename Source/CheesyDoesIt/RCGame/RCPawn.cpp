@@ -137,11 +137,14 @@ void ARCPawn::BuildRig(rc::EWheel InWheel, const FString& WheelName, const FStri
 		else if (Name.StartsWith(TEXT("scarf"))) { Shape.Shape = ERCBasic::Cube; Shape.Size = FVector(2.4, 7.8, 8); Shape.Offset = FVector(0, 0, -3.6); Shape.Color = FLinearColor(0.02f, 0.32f, 0.35f); }
 		else if (Name.StartsWith(TEXT("tail"))) { Shape.Size = FVector(9, 4, 4); Shape.Offset = FVector(-3.4, 0, 0); Shape.Color = FLinearColor(0.9f, 0.35f, 0.35f); }
 		else if (Name == TEXT("stars")) { Shape.Size = FVector(60, 60, 3); Shape.Color = FLinearColor(1.f, 0.55f, 0.02f); }
+		else if (Name == TEXT("mouth")) { Shape.Size = FVector(6, 8, 8); Shape.Color = FLinearColor(FColor(0x5a, 0x14, 0x20)); Shape.bShadow = false; }
+		else if (Name.StartsWith(TEXT("sweat"))) { Shape.Size = FVector(5.2); Shape.Color = FLinearColor(FColor(0xbf, 0xe6, 0xf5)); Shape.bShadow = false; }
 		else Shape.Size = FVector(12);
+		const bool bBasic = Name == TEXT("mouth") || Name.StartsWith(TEXT("sweat")); // no tienen malla propia
 		// los padres siempre van antes que los hijos
 		const int32 ParentIndex = Rig.Mouse.Find(Joint.Parent);
 		USceneComponent* ParentPart = JointParts.IsValidIndex(ParentIndex) ? JointParts[ParentIndex] : MouseRoot.Get();
-		USceneComponent* Part = RCAssets::AddPart(this, ParentPart, TEXT("SM_Mouse_") + MeshSkin + TEXT("_") + Name, Shape);
+		USceneComponent* Part = bBasic ? RCAssets::AddBasic(this, ParentPart, Shape) : RCAssets::AddPart(this, ParentPart, TEXT("SM_Mouse_") + MeshSkin + TEXT("_") + Name, Shape);
 		if (bCacao) DyeCacao(Part);
 		if (ParentPart == MouseRoot) Built.Add(Part);
 		JointParts.Add(Part);
@@ -172,9 +175,10 @@ void ARCPawn::DyeCacao(USceneComponent* Part)
 	}
 }
 
-void ARCPawn::UpdateRig(rc::Sim& Sim, double Dt, double Time)
+void ARCPawn::UpdateRig(rc::Sim& Sim, double Dt, double /*Time*/)
 {
-	Rig.Update(Sim, Wheel, Dt, Time);
+	Rig.CameraYaw = Follow.Facing; // con cámara fija nadie llama a Follow.Update y queda en 0
+	Rig.Update(Sim, Wheel, Dt);
 	const rc::RigFrame& F = Rig.Frame;
 	const FTransform RigWorld(RCConv::Rotation(rc::Vec3{0, F.RotY, 0}), RCConv::Position(F.Pos));
 	const FTransform LeanLocal(RCConv::Rotation(rc::Vec3{0, 0, F.LeanZ}), RCConv::Position(0, F.LeanY, 0));

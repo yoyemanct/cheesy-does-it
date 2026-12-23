@@ -28,6 +28,8 @@ namespace rc
 		return {P.X + Q.W * TX + Q.Y * TZ - Q.Z * TY, P.Y + Q.W * TY + Q.Z * TX - Q.X * TZ, P.Z + Q.W * TZ + Q.X * TY - Q.Y * TX};
 	}
 
+	double WrapAngle(double A) { return std::atan2(std::sin(A), std::cos(A)); }
+
 	// ---------- ratón ----------
 	int MouseRig::Add(const std::string& Name, const std::string& Parent, const Vec3& Pos, const Vec3& Rot)
 	{
@@ -65,6 +67,14 @@ namespace rc
 				I ? Vec3{0, 0, 0.068} : Vec3{0, 0.06, 0.17});
 		Stars = Add("stars", "head", {0, 0.4, 0});
 		Joints[Stars].bVisible = false;
+		// boca de susto y gotas de sudor: esferas básicas, sin malla propia ni línea en mouse.json
+		Mouth = Add("mouth", "head", {0, -0.012, -0.26}); // al frente del hocico: más abajo colgaba en el aire de perfil
+		Joints[Mouth].bVisible = false;
+		for (int I = 0; I < 2; ++I)
+		{
+			Sweat[I] = Add(std::string("sweat") + Suffix[I], "head", {0, 0.3, 0.02});
+			Joints[Sweat[I]].bVisible = false;
+		}
 	}
 
 	int MouseRig::Find(const std::string& Name) const
@@ -83,56 +93,6 @@ namespace rc
 		Joints[I].Rot = Rot;
 	}
 
-	void MouseRig::Pose(const PoseInput& O, double Dt, double T)
-	{
-		Hug = Damp(Hug, O.Hug, 14, Dt);
-		const double H = Hug, S = 1 - H, Run = Clamp(std::fabs(O.Run) / 5, 0, 1);
-		Phase += O.Run * Dt * 3.1;
-		const double P = Phase;
-		Turn = Damp(Turn, O.bBack ? Pi : 0, 9, Dt);
-
-		Joint& JHip = Joints[Hip];
-		Joint& JBody = Joints[Body];
-		Joint& JHead = Joints[Head];
-		JHip.Pos.Y = Lerp(0.125 + std::fabs(std::sin(P)) * 0.025 * Run, 0.075, H);
-		JHip.Pos.Z = Lerp(0, 0.13, H);
-		JBody.Rot.X = Lerp(-0.06 - Run * 0.1, -1.32, H);
-		JBody.Rot.Z = O.Lean * 0.75 * S;
-		JHip.Rot.Z = O.Lean * 0.35 * S;
-		JBody.Scale = {1 + H * 0.08, 1 - H * 0.05, 1 - H * 0.12};
-		JHead.Rot.X = Lerp(0.08 + Run * 0.06, 1.02, H) + (O.bDazed ? std::sin(T * 3) * 0.12 : 0);
-		JHead.Rot.Z = O.Lean * 0.5 * S + (O.bDazed ? std::sin(T * 2.3) * 0.25 : 0);
-		JHead.Rot.Y = -O.Steer * 0.3;
-		for (int I = 0; I < 2; ++I)
-		{
-			const double K = I ? 1 : -1, Q = P + (I ? Pi : 0);
-			Joints[Legs[I]].Rot = {Lerp(-std::sin(Q) * 0.75 * Run, 0.35, H), 0, Lerp(0, K * 1.05, H)};
-			Joints[Legs[I]].Pos.Y = Lerp(0.03 + std::max(0.0, std::cos(Q)) * 0.05 * Run, 0.02, H);
-			const double Up = 0.95 + Clamp(-K * O.Lean * 2.4, -0.6, 1.1) + std::sin(T * 9 + I * 2) * 0.13 * std::min(1.0, std::fabs(O.Lean) * 3);
-			Joints[Arms[I]].Rot = {Lerp(std::sin(Q) * 0.35 * Run, 0.55, H), 0, Lerp(K * Up, K * 0.75, H)};
-			Joints[Ears[I]].Rot.X = -0.12 + Clamp(O.VY * -0.05, -0.4, 0.5) + std::sin(P * 2) * 0.05 * Run;
-			Joints[Eyes[I]].Scale.Y = O.bDazed ? 0.18 : std::fmod(T * 0.31, 1.0) < 0.03 ? 0.1 : H > 0.5 && O.bSqueeze ? 0.45 : 1;
-		}
-		for (int I = 0; I < 9; ++I)
-		{
-			Joints[Tail[I]].Rot.Y = std::sin(T * 3.2 - I * 0.55) * 0.13 - O.Lean * 0.12;
-			Joints[Tail[I]].Rot.X = (I == 0 ? Lerp(0.25, 1.25, H) : -0.16) - Clamp(O.VY * 0.02, -0.12, 0.12);
-		}
-		const double W = Clamp(O.Speed / 7, 0, 1);
-		for (int N = 0; N < 2; ++N)
-		{
-			const double Sd = N ? 1 : -1;
-			for (int I = 0; I < 4; ++I)
-			{
-				Vec3& R = Joints[Flap[N][I]].Rot;
-				R.X = (I ? 0 : -Lerp(0.12, 1.15, W)) - std::sin(T * (5 + W * 9) - I * 0.9 + Sd) * (0.05 + W * 0.2) + (I ? 0 : H * 1.1);
-				R.Z = I ? 0 : Sd * 0.14;
-			}
-		}
-		Joints[Stars].bVisible = O.bDazed;
-		Joints[Stars].Rot.Y = T * 3;
-	}
-
 	// ---------- jugador ----------
 	void PlayerRig::BeginFly(const Sim& S)
 	{
@@ -142,10 +102,30 @@ namespace rc
 		Frame.bMouseInWorld = true;
 		FlyVel = {S.VX * 0.5 + std::cos(S.Yaw) * S.Side * 1.7, 2.6, S.VZ * 0.5 + std::sin(S.Yaw) * S.Side * 1.7};
 		bFlying = true;
-		bRest = false;
+		bRest = bOnWheel = false;
 	}
 
-	void PlayerRig::Update(Sim& S, EWheel Wheel, double Dt, double T)
+	void PlayerRig::OnEvent(const Event& E, const Sim& S)
+	{
+		switch (E.Type)
+		{
+		case EEvent::Jump: Mouse.Alive.Cue(ECue::Jump, E.Value); break;
+		case EEvent::Land: Mouse.Alive.Cue(ECue::Land, E.Value, S.Phi); break;
+		case EEvent::Bump: Mouse.Alive.Cue(ECue::Bump); break;
+		case EEvent::Fall:
+			Mouse.Alive.Cue(ECue::Fly, 0, 0, S.Falls + FallShift);
+			BeginFly(S);
+			break;
+		case EEvent::Respawn:
+		case EEvent::GetUp:
+			Reset();
+			Mouse.Alive.Cue(ECue::Back);
+			break;
+		default: break;
+		}
+	}
+
+	void PlayerRig::Update(Sim& S, EWheel Wheel, double Dt)
 	{
 		RigFrame& F = Frame;
 		F.bMouseHit = false;
@@ -166,59 +146,71 @@ namespace rc
 		O.Hug = S.bCharging || (S.bJumped && !S.bGround) ? 1 : S.Air > 0.25 ? 0.6 : 0;
 		O.bSqueeze = S.bCharging;
 		O.Steer = S.YawR;
+		O.LeanV = S.DPhi;
+		O.Limit = S.LeanLimit();
+		O.bGround = S.bGround;
+		O.bJumped = S.bJumped;
+		O.Charge = S.Charge;
+		O.Beat = S.T * Life::Beat;
+		O.ToCamera = WrapAngle(S.Yaw - CameraYaw + Pi);
+		O.bDone = S.bDone;
+		O.bFar = Friend != nullptr;
+		if (Friend)
+		{
+			const double DX = Friend->X - S.X, DZ = Friend->Z - S.Z, Near = Clamp((Hypot(DX, DZ) - 2.5) / 2.5, 0, 1);
+			O.Look = WrapAngle(std::atan2(DX, -DZ) - S.Yaw);
+			O.LookW = 0.75 * (1 - Near * Near * (3 - 2 * Near));
+		}
 
 		if (bFlying)
 		{
 			Vec3& P = F.MousePos;
+			const double QX = S.X + std::cos(S.Yaw) * Radius * S.Side, QZ = S.Z + std::sin(S.Yaw) * Radius * S.Side; // centro del queso tumbado
 			if (!bRest)
 			{
 				FlyVel.Y -= Gravity * Dt;
 				P.X += FlyVel.X * Dt;
 				P.Y += FlyVel.Y * Dt;
 				P.Z += FlyVel.Z * Dt;
-				const double G = S.Support(P.X, P.Z, P.Y + 0.7);
+				double G = S.Support(P.X, P.Z, P.Y + 0.7);
+				const bool bOver = std::fabs(S.Phi) > 1.2 && Hypot(P.X - QX, P.Z - QZ) < Radius + 0.04;
+				if (bOver) G = std::max(G, S.Y + HW * 2); // cae sobre el queso, no dentro
 				if (FlyVel.Y < 0 && G > -1e8 && P.Y <= G)
 				{
 					P.Y = G;
 					bRest = true;
 					F.bMouseHit = true;
+					Mouse.Alive.Cue(ECue::Thud);
+					bOnWheel = bOver;
+					RestX = P.X - QX;
+					RestZ = P.Z - QZ;
 				}
 			}
-			O.Run = bRest ? 0 : 6;
-			O.bBack = false;
-			O.Lean = bRest ? std::sin(T * 2.5) * 0.12 : std::sin(T * 18) * 0.4;
-			O.VY = bRest ? 0 : FlyVel.Y;
-			O.Speed = 0;
-			O.Hug = 0;
-			O.bDazed = bRest;
-			O.Steer = 0;
-			Mouse.Pose(O, Dt, T);
-			F.MouseRotY = -S.Yaw + Pi * 0.8;
-			if (bRest)
+			if (bRest && bOnWheel) // si el queso resbala, va encima
 			{
-				Mouse.Joints[Mouse.Hip].Pos.Y = 0.07;
-				for (int I = 0; I < 2; ++I) Mouse.Joints[Mouse.Legs[I]].Rot = {1.35, 0, (I ? 1 : -1) * 0.35};
+				P.X = QX + RestX;
+				P.Z = QZ + RestZ;
 			}
+			O.Run = O.Lean = O.LeanV = O.Speed = O.Hug = O.Charge = O.Steer = 0;
+			O.bBack = O.bSqueeze = O.bDone = false;
+			O.VY = bRest ? 0 : FlyVel.Y;
+			O.bGround = O.bDazed = bRest;
+			O.bFlying = true;
+			Mouse.Pose(O, Dt);
+			F.MouseRotY = -S.Yaw + Pi * 0.8;
 			return;
 		}
-		if (S.bDone)
-		{
-			O.Run = 0;
-			F.MousePos = {0, Radius * 2 + std::fabs(std::sin(T * 6)) * 0.16, 0};
-			Mouse.Pose(O, Dt, T);
-			F.MouseRotY = Mouse.Turn;
-			for (int I = 0; I < 2; ++I) Mouse.Joints[Mouse.Arms[I]].Rot = {0, 0, (I ? 1 : -1) * (2.6 + std::sin(T * 12) * 0.25)};
-			return;
-		}
-		F.MousePos = {0, Radius * 2, 0};
-		Mouse.Pose(O, Dt, T);
-		F.MouseRotY = Mouse.Turn;
+		if (S.bDone) O.Run = O.Speed = O.Hug = 0;
+		Mouse.Pose(O, Dt);
+		F.MousePos = {0, Radius * 2 + Mouse.Alive.Lift, 0};
+		F.MouseRotY = Mouse.Alive.Turn;
 	}
 
 	// ---------- cámara ----------
 	void FollowCamera::UpdateMenu(const Sim& S, double T)
 	{
 		const double A = 0.62 + std::sin(T * 0.25) * MenuSway + MenuTurn + Drag, D = 4.5;
+		Facing = A + Pi; // la cámara está delante
 		View.Pos = {S.X + std::sin(A) * D, S.Y + 1.55, S.Z - std::cos(A) * D};
 		View.Look = {S.X, S.Y + 1.02, S.Z};
 		View.FovY = 36;
@@ -232,6 +224,7 @@ namespace rc
 		if (!S.bDone && std::fabs(S.V) > 0.5) Drag = Damp(Drag, 0, 1.4, Dt);
 		const double Orbit = S.bDone ? std::min(2.6, (ConfTime > 0 ? 2.2 - ConfTime : 2.2) * 1.2) : 0;
 		const double A = Yaw + Drag + Orbit;
+		Facing = A;
 		const Vec3 Want{S.X - std::sin(A) * D[0], S.Y + D[1], S.Z + std::cos(A) * D[0]};
 		const Vec3 Look{S.X + std::sin(A) * 1.1, S.Y + D[2], S.Z - std::cos(A) * 1.1};
 		if (S.State == EState::Void && bHas)

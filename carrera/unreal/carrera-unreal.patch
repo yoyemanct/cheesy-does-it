@@ -365,7 +365,7 @@ index ead51f9..3fdb5aa 100644
  	if (!Duel)
  	{
  		Sim.Reset(); // apunta al mundo del nivel que se va a borrar
-@@ -408,9 +421,115 @@ void ARCGameMode::FillDuel(rcui::DuelView& Out) const
+@@ -408,9 +421,117 @@ void ARCGameMode::FillDuel(rcui::DuelView& Out) const
  	}
  }
  
@@ -469,6 +469,8 @@ index ead51f9..3fdb5aa 100644
 +		Frame.bPaused = Mode == ERCMode::Pause;
 +		Frame.MaxSpeed = static_cast<float>(rc::GetWheel(rc::EWheel::Queso).V);
 +		if (Mode == ERCMode::Play) Frame.Speed = Race->TopSpeed();
++		Frame.Place = RCNames::LevelId(Save->LevelIndex); // música del lugar, al compás de la simulación
++		if (Mode == ERCMode::Play) Frame.Time = Race->WorldTime();
 +		Frame.bCharging = Charge >= 0;
 +		Frame.Charge = FMath::Max(0.f, Charge);
 +		Audio->Update(Frame, static_cast<float>(RealDt));

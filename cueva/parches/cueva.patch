@@ -1,0 +1,989 @@
+diff --git a/Content/Python/import_assets.py b/Content/Python/import_assets.py
+index bde7b99..41b5d98 100644
+--- a/Content/Python/import_assets.py
++++ b/Content/Python/import_assets.py
+@@ -179,7 +179,7 @@ def make_pipelines(name):
+     put(meshes, "build_nanite", False)  # decided per mesh in finish_mesh
+     put(common, "bake_meshes", True)
+     put(common, "recompute_normals", False)
+-    put(common, "use_full_precision_u_vs", name.endswith("_Static"))  # plank UVs run far outside 0..1
++    put(common, "use_full_precision_u_vs", name.endswith("_Static") or "_Cueva_" in name)  # plank UVs run far outside 0..1; the cave keeps material data in its UVs
+     # UNVERIFIED: Python spelling of the enum value
+     put(common, "vertex_color_import_option",
+         lambda: enum_value("InterchangeVertexColorImportOption", "IVCIO_REPLACE", "REPLACE"))
+diff --git a/Content/Python/import_audio.py b/Content/Python/import_audio.py
+index 064962e..d5212d8 100644
+--- a/Content/Python/import_audio.py
++++ b/Content/Python/import_audio.py
+@@ -37,9 +37,12 @@ def as_stereo(path, name):
+     return out
+ 
+ 
++AMBIENTS = ("S_Agua", "S_Viento", "S_Olas", "S_Cascada", "S_Lluvia", "S_Tetera")
++
++
+ def is_loop(name):
+     """En bucle, y siguen corriendo con volumen 0."""
+-    return name == "S_Rodar" or name.startswith("S_Musica")
++    return name == "S_Rodar" or name in AMBIENTS or name.startswith("S_Musica")
+ 
+ 
+ def settings(name):
+diff --git a/Source/CheesyDoesIt/RCCore/RCSim.cpp b/Source/CheesyDoesIt/RCCore/RCSim.cpp
+index 8d7069e..e32e208 100644
+--- a/Source/CheesyDoesIt/RCCore/RCSim.cpp
++++ b/Source/CheesyDoesIt/RCCore/RCSim.cpp
+@@ -106,6 +106,20 @@ namespace rc
+ 		return 0;
+ 	}
+ 
++	double CycleBeat(const Mover& M, double Time) { return Phase(Time, M.Beat, M.Ph, M.Cycle); }
++
++	double Glided(const Mover& M, double Time)
++	{
++		const double B = CycleBeat(M, Time);
++		return Smooth((B - M.Start) / M.Open) - Smooth((B - M.Start - M.Open - M.Hold) / M.Shut);
++	}
++
++	bool Leaving(const Mover& M, double Time, double Lead)
++	{
++		const double B = CycleBeat(M, Time), Go = M.Start + M.Open + M.Hold;
++		return B > Go - Lead && B < Go + M.Shut;
++	}
++
+ 	void Sim::MoveWorld(double Dt)
+ 	{
+ 		for (size_t I = 0; I < W->Movers.size(); ++I)
+@@ -126,7 +140,12 @@ namespace rc
+ 				continue;
+ 			}
+ 			const double Off = M.Kind == EMover::Sink ? -M.Amp * Sunk(M, T) : M.Kind == EMover::Bellows ? -M.Amp * Opened(M, T) : M.Amp * (1 - std::cos(T * M.W));
+-			const double A = M.Axis == 0 ? Off : 0, B = M.Axis == 1 ? Off : 0, D = M.Axis == 2 ? Off : 0;
++			double A = M.Axis == 0 ? Off : 0, B = M.Axis == 1 ? Off : 0, D = M.Axis == 2 ? Off : 0;
++			if (M.Kind == EMover::Glide)
++			{
++				const double Along = M.bBack ? 1 - Glided(M, T) : Glided(M, T);
++				A = M.X * Along; B = M.Y * Along; D = M.Z * Along;
++			}
+ 			const double DX = A - M.OX, DY = B - M.OY, DZ = D - M.OZ;
+ 			M.OX = A; M.OY = B; M.OZ = D;
+ 			for (Collider& C : W->Cols)
+@@ -668,7 +687,12 @@ namespace rc
+ 	{
+ 		const double FX = std::sin(Yaw), FZ = -std::cos(Yaw), Foot = Y;
+ 		// los discos que se hunden empujan primero: así lo fijo tiene la última palabra y no meten al ratón en un tejado
+-		const auto Sinks = [this](const Collider& C) { return C.Mover >= 0 && W->Movers[static_cast<size_t>(C.Mover)].Kind == EMover::Sink; };
++		const auto Sinks = [this](const Collider& C)
++		{
++			if (C.Mover < 0) return false;
++			const EMover Kind = W->Movers[static_cast<size_t>(C.Mover)].Kind;
++			return Kind == EMover::Sink || Kind == EMover::Glide; // un toldo que se recoge tampoco lo mete en la fachada
++		};
+ 		for (int Pass = 0; Pass < 2; ++Pass)
+ 		for (const Collider& C : W->Cols)
+ 		{
+diff --git a/Source/CheesyDoesIt/RCCore/RCSim.h b/Source/CheesyDoesIt/RCCore/RCSim.h
+index ca8e124..3f3d566 100644
+--- a/Source/CheesyDoesIt/RCCore/RCSim.h
++++ b/Source/CheesyDoesIt/RCCore/RCSim.h
+@@ -42,7 +42,7 @@ namespace rc
+ 
+ 	// Pulley y PulleyMate son las dos cestas de una polea: van seguidas en la lista (A y luego B).
+ 	// Los que van antes de Pulley solo dependen del reloj; de Pulley en adelante los mueve StepReactive.
+-	enum class EMover { Slide, Pendulum, Sink, Bellows, Pulley, PulleyMate, Balloon };
++	enum class EMover { Slide, Pendulum, Sink, Bellows, Glide, Pulley, PulleyMate, Balloon };
+ 
+ 	struct Mover
+ 	{
+@@ -54,6 +54,10 @@ namespace rc
+ 		double Beat = 1, Cycle = 4, Down = 1, Ramp = 0.16;
+ 		// placa de fuelle (Bellows): se aleja Amp metros hacia delante; abre en Open compases, espera Hold, cierra en Open y espera Shut
+ 		double Open = 1, Hold = 1, Shut = 1;
++		// pieza de ida y vuelta (Glide): en cada Cycle espera Start, avanza (X, Y, Z) en Open, se queda Hold y vuelve en Shut.
++		// Con bBack su sitio de los datos es el del final: empieza desplazada y llega a él, como un toldo que se abre
++		double Start = 0;
++		bool bBack = false;
+ 		// estado
+ 		double OX = 0, OY = 0, OZ = 0;           // desplazamiento actual
+ 		double Angle = 0;                        // péndulo: giro en Z
+@@ -70,6 +74,12 @@ namespace rc
+ 	double Sunk(const Mover& M, double Time);
+ 	// cuánto está abierta una placa de fuelle: 0 cerrada, 1 abierta
+ 	double Opened(const Mover& M, double Time);
++	// cuánto ha avanzado una pieza de ida y vuelta: 0 en espera, 1 al final
++	double Glided(const Mover& M, double Time);
++	// avisa desde Lead compases antes de volver hasta que termina
++	bool Leaving(const Mover& M, double Time, double Lead = 0.6);
++	// compases desde el comienzo del ciclo
++	double CycleBeat(const Mover& M, double Time);
+ 	// el disco avisa (luz azul) desde Lead compases antes de hundirse hasta que vuelve
+ 	bool Warned(const Mover& M, double Time, double Lead = 0.6);
+ 
+diff --git a/Source/CheesyDoesIt/RCCore/RCVals.cpp b/Source/CheesyDoesIt/RCCore/RCVals.cpp
+index c18aa12..a97bbb6 100644
+--- a/Source/CheesyDoesIt/RCCore/RCVals.cpp
++++ b/Source/CheesyDoesIt/RCCore/RCVals.cpp
+@@ -165,4 +165,44 @@ namespace rc
+ 	static double Quarter(double Progress) { return (45 + 15 * std::floor(Progress * 180) / 180) / 60; }
+ 	double MinuteHand(double Progress) { return -Quarter(Progress) * 2 * Pi; }
+ 	double HourHand(double Progress) { return -(11 + Quarter(Progress)) / 12 * 2 * Pi; }
++
++	// ---------- sonidos de cada lugar ----------
++	bool Passed(double Before, double Now, double Beat, double Cycle, double Phase, double At)
++	{
++		const auto Lap = [&](double T) { return std::floor((T / Beat - Phase - At) / Cycle); };
++		return Now > Before && Lap(Now) > Lap(Before);
++	}
++
++	// ---------- cueva ----------
++	Pose Boat(double Time)
++	{
++		const double A = Time * 0.035;
++		Pose Out;
++		Out.Pos = {-6 + std::cos(A) * 9, -28.05 + std::sin(Time * 0.8) * 0.06, -66 - std::sin(A) * 34};
++		Out.Rot = FromEuler({0, std::atan2(-std::sin(A) * 9, -std::cos(A) * 34) + Pi, std::sin(Time * 0.7) * 0.03});
++		return Out;
++	}
++
++	double CandleLight(const std::vector<Candle>& Candles, const Vec3& At, Vec3& Where)
++	{
++		constexpr double Reach = 8, Power = 3.85, Away = 2.5;
++		Vec3 Sum;
++		double Total = 0;
++		for (const Candle& C : Candles)
++		{
++			const double X = C.At.X - At.X, Y = C.At.Y - At.Y, Z = C.At.Z - At.Z, D2 = X * X + Y * Y + Z * Z;
++			if (D2 >= Reach * Reach) continue;
++			const double Edge = 1 - D2 * D2 / (Reach * Reach * Reach * Reach), D = std::sqrt(std::max(D2, 1e-6));
++			const double E = Power * C.I * Edge * Edge / std::max(D2, 0.5);
++			Total += E;
++			Sum.X += X / D * E;
++			Sum.Y += Y / D * E;
++			Sum.Z += Z / D * E;
++		}
++		// con velas a los dos lados se anulan entre sí: entonces alumbra desde arriba
++		Sum.Y += Total * 0.35 + 1e-6;
++		const double L = std::sqrt(Sum.X * Sum.X + Sum.Y * Sum.Y + Sum.Z * Sum.Z);
++		Where = {At.X + Sum.X / L * Away, At.Y + Sum.Y / L * Away, At.Z + Sum.Z / L * Away};
++		return Total * Away * Away;
++	}
+ }
+diff --git a/Source/CheesyDoesIt/RCCore/RCVals.h b/Source/CheesyDoesIt/RCCore/RCVals.h
+index 8a33ebd..9668648 100644
+--- a/Source/CheesyDoesIt/RCCore/RCVals.h
++++ b/Source/CheesyDoesIt/RCCore/RCVals.h
+@@ -75,4 +75,16 @@ namespace rc
+ 	// giro en Z de las agujas: salen a las 11:45 y llegan a medianoche
+ 	double MinuteHand(double Progress);
+ 	double HourHand(double Progress);
++
++	// ---------- sonidos de cada lugar ----------
++	// el ciclo de Cycle compases pasó por At entre los dos instantes. Phase como en Mover::Ph
++	bool Passed(double Before, double Now, double Beat, double Cycle, double Phase, double At);
++
++	// ---------- cueva ----------
++	// barca con farol que da vueltas por el lago
++	Pose Boat(double Time);
++	constexpr Vec3 BoatLamp{0, 3.2, -3.1};
++	struct Candle { Vec3 At; double I = 1; };
++	// Una sola luz que en At alumbra como todas las velas juntas: devuelve sus candelas y deja en Where dónde ponerla
++	double CandleLight(const std::vector<Candle>& Candles, const Vec3& At, Vec3& Where);
+ }
+diff --git a/Source/CheesyDoesIt/RCCore/RCWatch.cpp b/Source/CheesyDoesIt/RCCore/RCWatch.cpp
+index 1933eff..0538461 100644
+--- a/Source/CheesyDoesIt/RCCore/RCWatch.cpp
++++ b/Source/CheesyDoesIt/RCCore/RCWatch.cpp
+@@ -35,6 +35,7 @@ namespace rc
+ 		else Loose = 0;
+ 		if (S.Y < S.W->Floor - 1) { ++Sunk; Note("hundido", S, S.Y); }
+ 		if (S.State != EState::Play) return;
++		double Graze = 0;
+ 		for (const Collider& C : S.W->Cols)
+ 		{
+ 			double Depth = 0;
+@@ -56,10 +57,13 @@ namespace rc
+ 				if (Height <= S.Y + StepHeight + 0.02) continue;
+ 			}
+ 			if (Depth <= 0.05) continue;
++			// al caer por una rendija más angosta que él, como la del funicular del puerto, roza uno de los lados un par de pasos
++			if (!S.bGround && S.VY < 0 && Depth <= 0.1 && Wedged < 2) { Graze = Depth; continue; }
+ 			++Inside;
+ 			WorstDepth = std::max(WorstDepth, Depth);
+ 			Note("dentro de un solido", S, Depth);
+ 		}
++		Wedged = Graze > 0 ? Wedged + 1 : 0;
+ 	}
+ 
+ 	void Watch::Step(Sim& S, size_t FirstEvent, bool bPushed)
+diff --git a/Source/CheesyDoesIt/RCCore/RCWatch.h b/Source/CheesyDoesIt/RCCore/RCWatch.h
+index a3e57b0..57601e1 100644
+--- a/Source/CheesyDoesIt/RCCore/RCWatch.h
++++ b/Source/CheesyDoesIt/RCCore/RCWatch.h
+@@ -28,6 +28,7 @@ namespace rc
+ 		void Note(const char* What, const Sim& S, double Value);
+ 		bool bAir = false;
+ 		int Loose = 0;
++		int Wedged = 0;                 // pasos seguidos rozando un sólido al caer
+ 		double Top = 0, LastVY = 0;
+ 		std::vector<double> Last;
+ 	};
+diff --git a/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.cpp b/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.cpp
+index b8e5bb8..251155b 100644
+--- a/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.cpp
+@@ -120,6 +120,7 @@ void URCAudioSubsystem::Start()
+ void URCAudioSubsystem::SetMusic(const TCHAR* InPlace, double Time)
+ {
+ 	Place = InPlace ? InPlace : TEXT("");
++	if (Place == TEXT("relojero")) Place = TEXT("taller"); // así se llaman sus sonidos
+ 	FString Name = TEXT("S_Musica_") + Place;
+ 	if (Place.IsEmpty() || !Find(Name)) Name = TEXT("S_Musica");
+ 	if (Name == MusicName) return;
+@@ -211,7 +212,8 @@ void URCAudioSubsystem::Play(ERCSound Sound, float Strength)
+ {
+ 	const FString GoalName = TEXT("S_Meta_") + (Place.StartsWith(TEXT("cielo")) ? FString(TEXT("cielo")) : Place);
+ 	const bool bPlaceGoal = Sound == ERCSound::Goal && !Place.IsEmpty() && Find(GoalName);
+-	const float Volume = (bPlaceGoal ? 0.60f : Level(Sound, Strength)) * MasterVolume * SfxVolume;
++	const bool bLesson = Sound == ERCSound::Check && Place == TEXT("cueva") && Find(TEXT("S_Leccion")); // cada control de la cueva cierra una lección
++	const float Volume = (bPlaceGoal ? 0.60f : bLesson ? 0.35f : Level(Sound, Strength)) * MasterVolume * SfxVolume;
+ 	if (Volume <= 0.f) return;
+ 	// un mismo choque puede avisar por varios lados a la vez: suena uno solo
+ 	const double Now = FPlatformTime::Seconds();
+@@ -220,7 +222,7 @@ void URCAudioSubsystem::Play(ERCSound Sound, float Strength)
+ 	Last = Now;
+ 
+ 	const FRCSoundInfo Info = SoundInfo(Sound);
+-	FString Name = bPlaceGoal ? GoalName : FString(Info.Name);
++	FString Name = bPlaceGoal ? GoalName : bLesson ? FString(TEXT("S_Leccion")) : FString(Info.Name);
+ 	float Pitch = 1.f;
+ 	if (Sound == ERCSound::Strum) Name += FString::Printf(TEXT("_%d"), FMath::Clamp(FMath::RoundToInt32(Strength), 1, Info.Variants)); // cada jugador tiene el suyo
+ 	else if (Info.Variants > 0)
+@@ -243,6 +245,36 @@ void URCAudioSubsystem::Play(ERCSound Sound, float Strength)
+ 	else if (USoundBase* Asset = Find(Name)) UGameplayStatics::PlaySound2D(GetGameInstance(), Asset, Volume, Pitch);
+ }
+ 
++void URCAudioSubsystem::PlayNamed(const FString& InName, int32 Variants, float InVolume)
++{
++	const float Volume = InVolume * MasterVolume * SfxVolume;
++	if (Volume <= 0.001f) return;
++	FString Name = InName;
++	float Pitch = 1.f;
++	if (Variants > 0)
++	{
++		int32& Variant = LastNamed.FindOrAdd(InName, 0);
++		Variant = Variant == 0 || Variants == 1 ? Random.RandRange(1, Variants) : (Variant - 1 + Random.RandRange(1, Variants - 1)) % Variants + 1;
++		Name += FString::Printf(TEXT("_%d"), Variant);
++		Pitch = Random.FRandRange(0.96f, 1.04f);
++	}
++#if RC_PRUEBAS
++	if (Recorder) Recorder->Mark(FString::Printf(TEXT("%s %.3f"), *Name, Volume));
++#endif
++	if (USoundBase* Asset = Find(Name)) UGameplayStatics::PlaySound2D(GetGameInstance(), Asset, Volume, Pitch);
++}
++
++void URCAudioSubsystem::SetAmbient(const FString& Name, float Volume)
++{
++	if (Name != AmbientName)
++	{
++		if (IsValid(Ambient)) Ambient->FadeOut(0.3f, 0.f);
++		Ambient = Name.IsEmpty() ? nullptr : Spawn(Name, 0.f, true);
++		AmbientName = Name;
++	}
++	if (IsValid(Ambient)) Ambient->SetVolumeMultiplier(Volume * Duck * MasterVolume * SfxVolume);
++}
++
+ void URCAudioSubsystem::Update(const FRCAudioFrame& Frame, float RealDt)
+ {
+ 	if (Frame.bCharging && Frame.Charge >= 1.f && !bReadyPlayed)
+diff --git a/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.h b/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.h
+index c2e4495..10fd551 100644
+--- a/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.h
++++ b/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.h
+@@ -38,6 +38,10 @@ public:
+ 	void SetVolumes(float InMaster, float InMusic, float InSfx);
+ 	// Strength: velocidad del golpe en m/s, carga del salto de 0 a 1, número de jugador en Strum, o cercanía de 0 a 1 en las piezas del vals (Fold a Bellows)
+ 	void Play(ERCSound Sound, float Strength = 1.f);
++	// Sonido propio de un lugar, por su nombre. Variants > 0: uno al azar entre _1, _2...
++	void PlayNamed(const FString& Name, int32 Variants, float Volume);
++	// Sonido continuo del lugar; con volumen 0 calla. Un nombre vacío lo quita
++	void SetAmbient(const FString& Name, float Volume);
+ 	void Update(const FRCAudioFrame& Frame, float RealDt);
+ #if RC_PRUEBAS
+ 	FString MusicReport() const; // qué suena y cuánto se ha separado de la simulación
+@@ -59,6 +63,9 @@ private:
+ 	int32 MusicSeeks = 0;
+ 	bool bMusicFree = true; // la simulación estuvo detenida: hay que volver a buscar la posición
+ 	UPROPERTY() TObjectPtr<UAudioComponent> Roll;
++	UPROPERTY() TObjectPtr<UAudioComponent> Ambient;
++	FString AmbientName;
++	TMap<FString, int32> LastNamed;
+ 	UPROPERTY() TObjectPtr<UAudioComponent> Charge;
+ 	FRandomStream Random; // propio, para no alterar el azar de las partículas
+ 	TMap<ERCSound, double> LastPlayed;
+diff --git a/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp b/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp
+index 41194a6..a996f9b 100644
+--- a/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCEnvironment.cpp
+@@ -7,6 +7,7 @@
+ #include "Components/SkyAtmosphereComponent.h"
+ #include "Components/SkyLightComponent.h"
+ #include "Components/StaticMeshComponent.h"
++#include "Engine/BlendableInterface.h"
+ #include "Engine/StaticMesh.h"
+ #include "Components/VolumetricCloudComponent.h"
+ #include "Materials/MaterialInstanceDynamic.h"
+@@ -190,6 +191,7 @@ void ARCEnvironment::Apply(ERCAmbience Ambience)
+ {
+ 	SkyLight->SetLightColor(FLinearColor::White);
+ 	Sun->SetVisibility(true); // [taller] allí las luces las pone ARCVals
++	LeaveCave();
+ 	// Lo que solo cambia París se fija siempre aquí, para que al volver a otro nivel no quede nada suyo
+ 	const bool bParis = Ambience == ERCAmbience::Paris, bKitchen = Ambience == ERCAmbience::Kitchen;
+ 	Dome->SetVisibility(bParis);
+@@ -290,12 +292,62 @@ void ARCEnvironment::Apply(ERCAmbience Ambience)
+ 	S.ColorSaturation = FVector4(1.08, 1.08, 1.08, 1.0);
+ }
+ 
++// La cueva: el sol entra por ocho agujeros, el relleno va pintado en la piedra y la niebla se pone sobre la imagen
++void ARCEnvironment::ApplyCave()
++{
++	Atmosphere->SetVisibility(false);
++	Clouds->SetVisibility(false);
++	Fog->SetFogDensity(0.f);
++
++	Sun->SetWorldRotation((-RCConv::Position(-0.5, 0.72, 0.48).GetSafeNormal()).Rotation());
++	Sun->SetLightColor(FLinearColor(FColor::FromHex(TEXT("fff0d2"))));
++	Sun->SetIntensity(RCLight::Get(TEXT("csol"), 7.5f * 1.12f)); // M_RC_Cueva_Sol devuelve el recorte dividido por 1,12
++	Sun->LightingChannels.bChannel2 = true;
++	UMaterialInterface* Mask = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RC_Cueva_Sol.M_RC_Cueva_Sol"));
++	if (!Mask) UE_LOG(LogCheesyDoesIt, Error, TEXT("Falta M_RC_Cueva_Sol: ejecuta Content/Python/create_cave_materials.py."));
++	Sun->SetLightFunctionMaterial(Mask);
++	Sun->MarkRenderStateDirty();
++
++	// la cúpula M_RC_Cielo_cueva solo alumbra al ratón y a las piezas sueltas
++	SkyLight->SetIntensity(RCLight::Get(TEXT("crelleno"), 1.f));
++	SkyLight->bLowerHemisphereIsBlack = false;
++	SkyLight->MarkRenderStateDirty();
++
++	FPostProcessSettings& S = Post->Settings;
++	CaveFog = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RC_Cueva_Niebla.M_RC_Cueva_Niebla"));
++	if (CaveFog) S.AddBlendable(CaveFog.Get(), 1.f);
++	// sin Lumen: toda la luz rebotada está pintada
++	S.bOverride_DynamicGlobalIlluminationMethod = S.bOverride_ReflectionMethod = true;
++	S.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
++	S.ReflectionMethod = EReflectionMethod::None;
++	S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = true;
++	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
++	S.AutoExposureBias = RCLight::Get(TEXT("cexpo"), FMath::Log2(1.05f) + 0.46f);
++	S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
++}
++
++void ARCEnvironment::LeaveCave()
++{
++	FPostProcessSettings& S = Post->Settings;
++	if (CaveFog) S.RemoveBlendable(CaveFog.Get());
++	CaveFog = nullptr;
++	S.bOverride_DynamicGlobalIlluminationMethod = S.bOverride_ReflectionMethod = false;
++	Sun->LightingChannels.bChannel2 = false;
++	Sun->SetLightFunctionMaterial(nullptr);
++	Sun->MarkRenderStateDirty();
++}
++
+ // Los tres recorridos del vals traen su propio cielo (ARCVals): aquí van la luz, la niebla y la exposición que lo acompañan.
+ void ARCEnvironment::ApplySky(const FString& Kind)
+ {
+ 	FPostProcessSettings& S = Post->Settings;
+ 	if (Kind.IsEmpty() || Kind == TEXT("plaza")) return; // la Plaza se ilumina en ApplyMadrid; lo que cambia aquí lo vuelve a poner Apply en cada nivel
+ 
++	if (Kind == TEXT("cueva"))
++	{
++		ApplyCave();
++		return;
++	}
+ 	if (Kind == TEXT("taller"))
+ 	{
+ 		// [taller] cuarto cerrado de noche: el relleno y los reflejos salen de la cúpula M_RC_Cielo_taller
+diff --git a/Source/CheesyDoesIt/RCGame/RCEnvironment.h b/Source/CheesyDoesIt/RCGame/RCEnvironment.h
+index 64dfd90..498fbaf 100644
+--- a/Source/CheesyDoesIt/RCGame/RCEnvironment.h
++++ b/Source/CheesyDoesIt/RCGame/RCEnvironment.h
+@@ -10,6 +10,7 @@ class UPostProcessComponent;
+ class USceneComponent;
+ class USkyAtmosphereComponent;
+ class USkyLightComponent;
++class UMaterialInterface;
+ class UStaticMeshComponent;
+ class UVolumetricCloudComponent;
+ 
+@@ -47,8 +48,11 @@ private:
+ 	UPROPERTY() TObjectPtr<USkyLightComponent> SkyLight;
+ 	UPROPERTY() TObjectPtr<UExponentialHeightFogComponent> Fog;
+ 	UPROPERTY() TObjectPtr<UPostProcessComponent> Post;
++	UPROPERTY() TObjectPtr<UMaterialInterface> CaveFog; // niebla de la cueva: va sobre la imagen ya iluminada
+ 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Dome; // cielo pintado de París; los otros niveles usan la atmósfera
+ 
+ 	void ApplyParis();
+ 	void ApplyMadrid();
++	void ApplyCave();
++	void LeaveCave();
+ };
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+index bf8b4c8..50cdb85 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+@@ -43,7 +43,7 @@ namespace RCNames
+ {
+ 	const TCHAR* LevelId(int32 Index)
+ 	{
+-		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3"), TEXT("relojero")};
++		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3"), TEXT("relojero"), TEXT("cueva")};
+ 		return Ids[FMath::Clamp(Index, 0, LevelCount - 1)];
+ 	}
+ 
+@@ -78,6 +78,7 @@ namespace RCNames
+ 		if (Index == 4) return RCTEXT("LevelWaltz2", "El vals del cielo II");
+ 		if (Index == 5) return RCTEXT("LevelWaltz3", "El vals del cielo III");
+ 		if (Index == 6) return RCTEXT("LevelClock", "El relojero"); // [taller]
++		if (Index == 7) return RCTEXT("LevelCave", "La cueva"); // [cueva]
+ 		// [/vals]
+ 		if (Index == 2) return RCTEXT("LevelParis", "París sobre los tejados");
+ 		return Index == 1 ? RCTEXT("LevelKitchen", "La cocina") : RCTEXT("LevelClouds", "Sobre las nubes");
+@@ -90,6 +91,7 @@ namespace RCNames
+ 		if (Index == 4) return RCTEXT("LevelWaltz2Hint", "Botones que se hunden bajo la aurora");
+ 		if (Index == 5) return RCTEXT("LevelWaltz3Hint", "Solo para expertos: llega antes que el sol");
+ 		if (Index == 6) return RCTEXT("LevelClockHint", "Péndulos, engranajes y un vals a medianoche"); // [taller]
++		if (Index == 7) return RCTEXT("LevelCaveHint", "La casa de Miga: aprende a rodar y a saltar"); // [cueva]
+ 		if (Index == 2) return RCTEXT("LevelParisHint", "Un gato, un globo y un gramófono gigante");
+ 		// [/vals]
+ 		return Index == 1 ? RCTEXT("LevelKitchenHint", "Libros, ollas y una torta") : RCTEXT("LevelCloudsHint", "Tablones, saltos y péndulos");
+@@ -1613,6 +1615,9 @@ void ARCGameMode::Tick(float DeltaSeconds)
+ 	}
+ }
+ 
++FString ARCGameMode::Lesson() const { return Sim && !Sim->bDone && Vals ? Vals->LessonAt(-Sim->Z) : FString(); }
++bool ARCGameMode::HasLessons() const { return Vals && Vals->HasLessons(); }
++
+ bool ARCGameMode::ChargeRing(FVector2D& OutFraction, float& OutCharge) const
+ {
+ 	if (Mode != ERCMode::Play || !Sim || !Sim->bCharging || !Pawn) return false;
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.h b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+index 6cc7492..7ed21bd 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.h
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+@@ -26,7 +26,7 @@ enum class ERCMode : uint8 { Menu, Play, Pause, End };
+ // Identificadores internos (archivos y mallas) y textos visibles, por índice
+ namespace RCNames
+ {
+-	constexpr int32 LevelCount = 7, WheelCount = 4, MouseCount = 4;
++	constexpr int32 LevelCount = 8, WheelCount = 4, MouseCount = 4;
+ 	const TCHAR* LevelId(int32 Index);
+ 	const TCHAR* WheelId(int32 Index);
+ 	const TCHAR* MouseId(int32 Index);
+@@ -101,6 +101,9 @@ public:
+ 	float MessageOpacity() const { return static_cast<float>(FMath::Clamp(MessageTime * 4.0, 0.0, 1.0)); }
+ 	float FadeOpacity() const { return Fade; }
+ 	// Centro del anillo de carga como fracción de la pantalla; falso si no toca dibujarlo
++	// [cueva] lección que toca donde está el ratón; vacío si ninguna
++	FString Lesson() const;
++	bool HasLessons() const;
+ 	bool ChargeRing(FVector2D& OutFraction, float& OutCharge) const;
+ 	const ARCDuelActor* GetDuel() const { return Duel; } // nulo si se juega solo
+ 	// Dónde va el número de un jugador, como fracción de la pantalla
+diff --git a/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp b/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp
+index 7c0d909..1b5676b 100644
+--- a/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCLevelActor.cpp
+@@ -114,7 +114,7 @@ void ARCLevelActor::Load(const FString& LevelId)
+ 		SimWorld.Finish.R = 1.5;
+ 	}
+ 
+-	const FString StaticMesh = LevelId.StartsWith(TEXT("cielo")) ? *(TEXT("SM_Cielo") + LevelId.RightChop(5) + TEXT("_Static")) : LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : LevelId == TEXT("relojero") ? TEXT("SM_Taller_Static") : TEXT("SM_Nubes_Static");
++	const FString StaticMesh = LevelId.StartsWith(TEXT("cielo")) ? *(TEXT("SM_Cielo") + LevelId.RightChop(5) + TEXT("_Static")) : LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : LevelId == TEXT("relojero") ? TEXT("SM_Taller_Static") : LevelId == TEXT("cueva") ? TEXT("SM_Cueva_Static") : TEXT("SM_Nubes_Static");
+ 	if (SimWorld.Cols.size() > 1 && RCAssets::MeshExists(StaticMesh)) RCAssets::AddPart(this, Root, StaticMesh, FRCFallback());
+ 	else
+ 	{
+@@ -167,6 +167,11 @@ bool ARCLevelActor::ReadJson(const FString& LevelId)
+ 		SimWorld.Finish.Z = Num(Finish, TEXT("z"));
+ 		SimWorld.Finish.R = Num(Finish, TEXT("r"), 1.5);
+ 	}
++	if (const FObj Cup = Child(Json, TEXT("cup")); Cup.IsValid()) // copa del lugar: apartada de la meta y más grande
++	{
++		CupAt = {Num(Cup, TEXT("x")), Num(Cup, TEXT("y")), Num(Cup, TEXT("z"))};
++		CupSize = Num(Cup, TEXT("s"), 1);
++	}
+ 	bDuel = Str(Json, TEXT("mode")) == TEXT("duel");
+ 	for (const FObj& Item : List(Json, TEXT("starts"))) Starts.push_back(Spot(Item));
+ 	for (const FObj& Item : List(Json, TEXT("arches"))) Arches.push_back({Num(Item, TEXT("x")), Num(Item, TEXT("y")), Num(Item, TEXT("z")), Num(Item, TEXT("r"))});
+@@ -223,6 +228,21 @@ bool ARCLevelActor::ReadJson(const FString& LevelId)
+ 			Mover.Hold = FMath::Max(Num(Item, TEXT("hold"), 1), 0.0);
+ 			Mover.Shut = FMath::Max(Num(Item, TEXT("shut"), 1), 0.0);
+ 		}
++		else if (Str(Item, TEXT("kind")) == TEXT("glide"))
++		{
++			Mover.Kind = rc::EMover::Glide;
++			Mover.X = Num(Item, TEXT("x"));
++			Mover.Y = Num(Item, TEXT("y"));
++			Mover.Z = Num(Item, TEXT("z"));
++			Mover.Ph = Num(Item, TEXT("ph"));
++			Mover.Beat = FMath::Max(Num(Item, TEXT("beat"), 1), 0.01);
++			Mover.Cycle = FMath::Max(Num(Item, TEXT("cycle"), 4), 0.01);
++			Mover.Start = Num(Item, TEXT("start"));
++			Mover.Open = FMath::Max(Num(Item, TEXT("open"), 1), 0.01);
++			Mover.Hold = FMath::Max(Num(Item, TEXT("hold"), 1), 0.0);
++			Mover.Shut = FMath::Max(Num(Item, TEXT("shut"), 1), 0.01);
++			Item->TryGetBoolField(TEXT("back"), Mover.bBack);
++		}
+ 		else if (Str(Item, TEXT("kind")) == TEXT("pulleyMate")) Mover.Kind = rc::EMover::PulleyMate;
+ 		else
+ 		{
+@@ -386,7 +406,12 @@ void ARCLevelActor::UpdateVisuals(double Time)
+ 			RCConv::Position(Bit.X, Bit.Y + FMath::Sin(Time * 2.4 + Bit.Z) * 0.08, Bit.Z),
+ 			RCConv::Rotation(rc::Vec3{0, Time * 2 + Bit.X, 0}));
+ 	}
+-	if (CupPart)
++	if (CupPart && CupSize > 0)
++	{
++		CupPart->SetRelativeLocationAndRotation(RCConv::Position(CupAt.X, CupAt.Y + FMath::Sin(Time * 1.6) * 0.12, CupAt.Z), RCConv::Rotation(rc::Vec3{0, Time * 0.9, 0}));
++		CupPart->SetRelativeScale3D(FVector(CupSize));
++	}
++	else if (CupPart)
+ 	{
+ 		const rc::Goal& Goal = SimWorld.Finish;
+ 		CupPart->SetRelativeLocationAndRotation(
+diff --git a/Source/CheesyDoesIt/RCGame/RCLevelActor.h b/Source/CheesyDoesIt/RCGame/RCLevelActor.h
+index c170111..52d953b 100644
+--- a/Source/CheesyDoesIt/RCGame/RCLevelActor.h
++++ b/Source/CheesyDoesIt/RCGame/RCLevelActor.h
+@@ -55,6 +55,8 @@ private:
+ 	TArray<FSpinnerPart> SpinnerParts;
+ 	TArray<USceneComponent*> BitParts;
+ 	USceneComponent* CupPart = nullptr;
++	rc::Vec3 CupAt;
++	double CupSize = 0; // 0: la copa flota sobre la meta
+ 	struct FCablePart { USceneComponent* Part = nullptr; int32 Mover = 0; double Top = 0; rc::Vec3 Foot; };
+ 	TArray<FCablePart> Cables; // cuerda que se acorta al subir la cesta
+ 	USceneComponent* SackPart = nullptr;
+diff --git a/Source/CheesyDoesIt/RCGame/RCValsActor.cpp b/Source/CheesyDoesIt/RCGame/RCValsActor.cpp
+index cedf8f0..6effb2a 100644
+--- a/Source/CheesyDoesIt/RCGame/RCValsActor.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCValsActor.cpp
+@@ -17,6 +17,7 @@
+ #include "CheesyDoesIt.h"
+ #include "RCGame/RCAssets.h"
+ #include "RCGame/RCAudioSubsystem.h"
++#include "RCGame/RCEnvironment.h"
+ #include "RCGame/RCLevelActor.h"
+ #include "Serialization/JsonReader.h"
+ #include "Serialization/JsonSerializer.h"
+@@ -150,6 +151,12 @@ void ARCVals::Clear()
+ 	Record = Horn = Dome = Sea = nullptr;
+ 	Sky.Reset();
+ 	HeardAt = -1;
++	Lessons.Reset();
++	Candles.clear();
++	Cues.Reset();
++	CandleGlow = nullptr;
++	Boat = BoatFlame = nullptr;
++	if (URCAudioSubsystem* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<URCAudioSubsystem>() : nullptr) Audio->SetAmbient(FString(), 0.f);
+ 	TArray<USceneComponent*> Old;
+ 	GetComponents(Old);
+ 	for (USceneComponent* Component : Old)
+@@ -263,7 +270,8 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
+ 	}
+ 	Beat = FMath::Max(Num(Json, TEXT("compas"), 180.0 / 168.0), 0.01);
+ 	Sky = Str(Json, TEXT("cielo"));
+-	const bool bParis = Sky.IsEmpty(), bPlaza = Sky == TEXT("plaza"), bWorkshop = Sky == TEXT("taller");
++	const bool bParis = Sky.IsEmpty(), bPlaza = Sky == TEXT("plaza"), bWorkshop = Sky == TEXT("taller"), bCave = Sky == TEXT("cueva");
++	ReadCues(Json);
+ 	if (bParis)
+ 	{
+ 		Bulb = Light(Hex(TEXT("ffc36b")), 2.2f);
+@@ -271,6 +279,7 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
+ 	}
+ 	else if (bPlaza) PaintPlaza();
+ 	else if (bWorkshop) PaintWorkshop();
++	else if (bCave) PaintCave();
+ 	else Steady = Light(Hex(TEXT("ffc261")), 1.7f);
+ 
+ 	// luces de las mallas que ya puso el nivel
+@@ -436,9 +445,10 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
+ 		}
+ 	}
+ 	AddPieces(Json);
+-	if (bPlaza || bWorkshop)
++	if (bPlaza || bWorkshop || bCave)
+ 	{
+ 		if (bPlaza) DressPlaza(Json);
++		else if (bCave) DressCave(Json);
+ 		else DressWorkshop(Json);
+ 		return;
+ 	}
+@@ -752,6 +762,13 @@ void ARCVals::LightWorkshop()
+ void ARCVals::Follow(const rc::Sim& Runner, double Dt)
+ {
+ 	bRunnerDone = Runner.bDone;
++	if (CandleGlow)
++	{
++		rc::Vec3 Where;
++		const double Power = rc::CandleLight(Candles, {Runner.X, Runner.Y + 1.2, Runner.Z}, Where);
++		CandleGlow->SetWorldLocation(RCConv::Position(Where));
++		CandleGlow->SetIntensity(static_cast<float>(Power * RCLight::Get(TEXT("cvela"), 1.f)));
++	}
+ 	if (Route.size() < 2) return;
+ 	const double Forward = -Runner.Z, Goal = Runner.bDone ? 1.0 : FMath::Min(0.985, rc::RouteProgress(Route, Runner.X, Forward));
+ 	Progress += (Goal - Progress) * (1 - FMath::Exp(-3 * Dt));
+@@ -800,6 +817,151 @@ void ARCVals::UpdateWorkshop(double Time, double Beating)
+ 	}
+ }
+ 
++// ---------- cueva ----------
++void ARCVals::PaintCave()
++{
++	for (const TCHAR* Slot : {TEXT("M_cuPiedra"), TEXT("M_cuPieza"), TEXT("M_cuTecho"), TEXT("M_cuCartel")})
++	{
++		UMaterialInterface* Base = RCValsFile::Material(Slot);
++		if (Base) Paints.Add(Slot, UMaterialInstanceDynamic::Create(Base, this));
++	}
++}
++
++void ARCVals::Quiet(UStaticMeshComponent& Part)
++{
++	Part.bAffectDynamicIndirectLighting = false;
++	Part.bAffectDistanceFieldLighting = false;
++	Part.bVisibleInRayTracing = false;
++	Part.SetLightingChannels(false, false, true); // el sol da en los canales 0 y 2; la luz de las velas, solo en el 0
++	Part.MarkRenderStateDirty();
++}
++
++void ARCVals::DressCave(const TSharedPtr<FJsonObject>& Json)
++{
++	using namespace RCValsFile;
++	TArray<UStaticMeshComponent*> LevelParts;
++	LevelActor->GetComponents(LevelParts);
++	for (UStaticMeshComponent* Part : LevelParts)
++	{
++		for (const FName& Slot : Part->GetMaterialSlotNames())
++		{
++			if (!Slot.ToString().Contains(TEXT("M_cu"))) continue;
++			Quiet(*Part);
++			break;
++		}
++	}
++	// el techo y el fondo no hacen sombra: el sol entra recortado en haces (M_RC_Cueva_Sol)
++	for (const TCHAR* Name : {TEXT("SM_Cueva_Lejos"), TEXT("SM_Cueva_Techo"), TEXT("SM_Cueva_Carteles")})
++	{
++		UStaticMeshComponent* Part = AddMesh(Name);
++		if (!Part) continue;
++		Quiet(*Part);
++		Part->SetCastShadow(false);
++	}
++	Boat = AddMesh(TEXT("SM_Cueva_Barca"));
++	if (Boat) Quiet(*Boat);
++
++	for (const TCHAR* Name : {TEXT("Lago"), TEXT("Haces"), TEXT("Halo"), TEXT("Cascada"), TEXT("Motas")})
++	{
++		UMaterialInterface* Paint = Material(FString(TEXT("M_RC_Cueva_")) + Name);
++		UStaticMeshComponent* Part = Paint ? AddMesh(FString(TEXT("SM_Cueva_")) + Name, Paint) : nullptr;
++		if (!Part) continue;
++		Part->SetCastShadow(false);
++		if (FCString::Strcmp(Name, TEXT("Lago")) == 0) Part->SetTranslucentSortPriority(-10); // detrás de todas las luces
++		if (FCString::Strcmp(Name, TEXT("Motas")) == 0) Part->SetBoundsScale(1.1f);           // el material las mueve 80 cm
++	}
++
++	UStaticMesh* Ball = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
++	UMaterialInterface* Flame = Material(TEXT("M_RC_Cueva_Llama"));
++	constexpr double Glow = 2.4; // GLOW_SIZE en rc_cave_shaders.py
++	const auto Four = [&Json](const TCHAR* Key, auto&& Use)
++	{
++		const TArray<TSharedPtr<FJsonValue>>* Points = nullptr;
++		if (!Json->TryGetArrayField(Key, Points) || !Points) return;
++		for (const TSharedPtr<FJsonValue>& Value : *Points)
++		{
++			const TArray<TSharedPtr<FJsonValue>>& Item = Value->AsArray();
++			if (Item.Num() == 4) Use(rc::Vec3{Item[0]->AsNumber(), Item[1]->AsNumber(), Item[2]->AsNumber()}, Item[3]->AsNumber());
++		}
++	};
++	if (UInstancedStaticMeshComponent* Flames = AddInstances(Ball, Flame, 0))
++	{
++		Four(TEXT("halos_cueva"), [Flames](const rc::Vec3& At, double Size) { Flames->AddInstance(FTransform(FQuat::Identity, RCConv::Position(At), FVector(Size * Glow))); });
++	}
++	if (Flame && Boat)
++	{
++		BoatFlame = AddShape(Ball, Flame);
++		if (BoatFlame)
++		{
++			BoatFlame->SetCastShadow(false);
++			BoatFlame->SetRelativeScale3D(FVector(1.8 * Glow));
++		}
++	}
++
++	// En la piedra la luz de las velas va pintada. Al ratón se la da una sola luz que resume las que tiene cerca (Follow)
++	Four(TEXT("faroles"), [this](const rc::Vec3& At, double I) { Candles.push_back({At, I}); });
++	CandleGlow = AddLight<UPointLightComponent>(TEXT("ffffff"), 0.f);
++	CandleGlow->SetLightColor(FLinearColor(1.f, 0.56f, 0.22f));
++	CandleGlow->SetIntensityUnits(ELightUnits::Candelas);
++	CandleGlow->SetIntensity(0.f);
++	CandleGlow->SetAttenuationRadius(1500.f);
++
++	for (const FObj& Item : List(Json, TEXT("lecciones"))) Lessons.Add({Str(Item, TEXT("id")), Num(Item, TEXT("desde")), Num(Item, TEXT("hasta"))});
++}
++
++FString ARCVals::LessonAt(double Forward) const
++{
++	FString Found;
++	for (const FLesson& Lesson : Lessons)
++	{
++		if (Forward >= Lesson.From && Forward < Lesson.To) Found = Lesson.Id; // si dos se juntan, la última
++	}
++	return Found;
++}
++
++// ---------- sonidos propios del lugar ----------
++void ARCVals::ReadCues(const TSharedPtr<FJsonObject>& Json)
++{
++	using namespace RCValsFile;
++	for (const FObj& Item : List(Json, TEXT("sonidos")))
++	{
++		FCue Cue;
++		Cue.Name = Str(Item, TEXT("s"));
++		Cue.Variants = static_cast<int32>(Num(Item, TEXT("n")));
++		Cue.Volume = static_cast<float>(Num(Item, TEXT("vol")));
++		Cue.Where = {Num(Item, TEXT("x")), Num(Item, TEXT("y")), Num(Item, TEXT("z"))};
++		Cue.Cycle = Num(Item, TEXT("ciclo"));  // al compás: suena cuando el ciclo pasa por "pasa"
++		Cue.Phase = Num(Item, TEXT("fase"));
++		Cue.At = Num(Item, TEXT("pasa"));
++		Cue.Least = Num(Item, TEXT("cada"));   // suelto: al azar, entre "cada" y "hasta" segundos
++		Cue.Most = FMath::Max(Cue.Least, Num(Item, TEXT("hasta")));
++		Item->TryGetBoolField(TEXT("bucle"), Cue.bLoop);
++		if (!Cue.Name.IsEmpty()) Cues.Add(Cue);
++	}
++}
++
++void ARCVals::PlayCues(double Before, double Time, const FVector& Camera)
++{
++	URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>();
++	// lleno a 4 m de la cámara y nada a 25 m, como las demás piezas
++	const auto Near = [](double Distance) { return static_cast<float>(FMath::Clamp((2500 - Distance) / 2100, 0.0, 1.0)); };
++	for (FCue& Cue : Cues)
++	{
++		const float Loud = Cue.Volume * Near(FVector::Dist(RCConv::Position(Cue.Where), Camera));
++		if (Cue.bLoop) Audio->SetAmbient(Cue.Name, Loud);
++		else if (Cue.Cycle > 0)
++		{
++			if (rc::Passed(Before, Time, Beat, Cue.Cycle, Cue.Phase, Cue.At)) Audio->PlayNamed(Cue.Name, Cue.Variants, Loud);
++		}
++		else if (Cue.Least > 0 && (Time >= Cue.Next || Cue.Next > Time + Cue.Most)) // lo segundo: se empezó de nuevo
++		{
++			// una gota desde un punto cualquiera, a 6-15 m
++			if (Cue.Next >= 0 && Time >= Cue.Next) Audio->PlayNamed(Cue.Name, Cue.Variants, Cue.Volume * Near(FMath::FRandRange(600.0, 1500.0)));
++			Cue.Next = Time + FMath::FRandRange(Cue.Least, Cue.Most);
++		}
++	}
++}
++
+ // ---------- cada cuadro ----------
+ void ARCVals::Sounds(double Time, const FVector& Camera)
+ {
+@@ -808,6 +970,7 @@ void ARCVals::Sounds(double Time, const FVector& Camera)
+ 	URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>();
+ 	if (!Audio || Before < 0 || Time <= Before || Time - Before > 0.5) return; // recién cargado, en pausa o vuelto a empezar
+ 
++	PlayCues(Before, Time, Camera);
+ 	const rc::World& World = LevelActor->SimWorld;
+ 	float Near[4] = {}; // la más cercana de cada clase: pliega, abre, tecla o botón, fuelle
+ 	for (const rc::Collider& Box : World.Cols)
+@@ -841,6 +1004,10 @@ void ARCVals::Update(double Time, const FVector& Camera, bool bSounds)
+ 	const rc::World& World = LevelActor->SimWorld;
+ 	for (FRCSinkDisc& Disc : Discs) Disc.Update(World.Movers[Disc.Mover], Time);
+ 	if (bSounds) Sounds(Time, Camera);
++	else if (const FCue* Loop = Cues.FindByPredicate([](const FCue& Cue) { return Cue.bLoop; })) // en el menú y en pausa, callado
++	{
++		if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->SetAmbient(Loop->Name, 0.f);
++	}
+ 
+ 	const double Beating = rc::Pulse(Time, Beat);
+ 	if (Bulb) Bulb->SetScalarParameterValue(StrengthName, static_cast<float>(1.8 + 0.7 * Beating));
+@@ -875,6 +1042,12 @@ void ARCVals::Update(double Time, const FVector& Camera, bool bSounds)
+ 	for (const FPiece& Item : Pieces) Put(Item.Part, rc::PieceAt(Item.What, Time, bRunnerDone));
+ 	if (Strings.Num() > 0) UpdatePlaza(Time, Beating);
+ 	if (Route.size() > 1) UpdateWorkshop(Time, Beating);
++	if (Boat)
++	{
++		const rc::Pose Pose = rc::Boat(Time);
++		Put(Boat, Pose);
++		if (BoatFlame) BoatFlame->SetRelativeLocation(RCConv::Position(rc::Attach(Pose, rc::BoatLamp, {}).Pos));
++	}
+ 
+ 	// el cielo y el mar de nubes acompañan a la cámara
+ 	if (Dome) Dome->SetWorldLocation(Camera);
+diff --git a/Source/CheesyDoesIt/RCGame/RCValsActor.h b/Source/CheesyDoesIt/RCGame/RCValsActor.h
+index b7a8763..9209caa 100644
+--- a/Source/CheesyDoesIt/RCGame/RCValsActor.h
++++ b/Source/CheesyDoesIt/RCGame/RCValsActor.h
+@@ -46,8 +46,11 @@ public:
+ 	void Update(double Time, const FVector& Camera, bool bSounds);
+ 	// Lo que mira al jugador: luz principal y agujas del taller. Se llama antes de Update
+ 	void Follow(const rc::Sim& Runner, double Dt);
+-	// "noche", "aurora", "alba", "plaza" o "taller" si el nivel trae cielo propio; vacío si no
++	// "noche", "aurora", "alba", "plaza", "taller" o "cueva" si el nivel trae cielo propio; vacío si no
+ 	const FString& SkyName() const { return Sky; }
++	// Lección que toca a este avance ("rodar", "saltar"...), o vacío. Solo la cueva las trae
++	FString LessonAt(double Forward) const;
++	bool HasLessons() const { return Lessons.Num() > 0; }
+ 
+ private:
+ 	struct FCloth { UStaticMeshComponent* Part = nullptr; int32 Back = 0, Front = 0; double X = 0, Y = 0; };
+@@ -94,6 +97,23 @@ private:
+ 	rc::Vec3 KeyAt;
+ 	bool bKeySet = false, bRunnerDone = false;
+ 
++	// ---------- cueva ----------
++	void PaintCave();
++	void DressCave(const TSharedPtr<FJsonObject>& Json);
++	static void Quiet(UStaticMeshComponent& Part); // su relleno ya va pintado: fuera de Lumen y de la luz de las velas
++	struct FLesson { FString Id; double From = 0, To = 0; };
++	TArray<FLesson> Lessons;
++	std::vector<rc::Candle> Candles;
++	UPointLightComponent* CandleGlow = nullptr; // alumbra solo al ratón, con lo que dan las velas de alrededor
++	UStaticMeshComponent* Boat = nullptr;
++	UStaticMeshComponent* BoatFlame = nullptr;
++
++	// ---------- sonidos propios del lugar ("sonidos" en <nivel>_extra.json) ----------
++	struct FCue { FString Name; int32 Variants = 0; float Volume = 0; rc::Vec3 Where; double Cycle = 0, Phase = 0, At = 0; double Least = 0, Most = 0, Next = -1; bool bLoop = false; };
++	void ReadCues(const TSharedPtr<FJsonObject>& Json);
++	void PlayCues(double Before, double Time, const FVector& Camera);
++	TArray<FCue> Cues;
++
+ 	// ---------- Plaza Mayor ----------
+ 	struct FStringPart { UStaticMeshComponent* Part = nullptr; UMaterialInstanceDynamic* Paint = nullptr; };
+ 	struct FArchGlow { UStaticMeshComponent* Parts[3] = {}; };
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+index 1c84980..4fd6fac 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+@@ -991,6 +991,24 @@ namespace rcui
+ 			bLeaning = false;
+ 			++LeanTips;
+ 		}
++		if (M.bLessons)
++		{
++			struct Lesson { const char* Id; std::string Key, Pad; EText Text; };
++			const Lesson All[] = {
++				{"rodar", "W", "RT", EText::TipRoll},
++				{"girar", "A D", "L", EText::TipTurn},
++				{"equilibrio", "Q E", "LB RB", EText::LessonLean},
++				{"frenar", "S", "LT", EText::LessonBrake},
++				{"saltar", T(EText::KeySpace), "A", EText::LessonJump},
++				{"cargar", T(EText::KeySpace), "A", EText::LessonCharge},
++				{"todo", T(EText::KeySpace), "A", EText::LessonAll},
++			};
++			for (const Lesson& Each : All)
++			{
++				if (M.Lesson == Each.Id) Show(Each.Key, Each.Pad, T(Each.Text));
++			}
++			return;
++		}
+ 		for (const Level& L : M.Levels)
+ 		{
+ 			if (L.Best >= 0) return; // ya terminó algún lugar: sabe moverse
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.h b/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
+index bfe978b..11f568b 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
+@@ -119,6 +119,8 @@ namespace rcui
+ 		bool bMeter = false;                    // el ratón está sobre la rueda y se puede proyectar
+ 		Vec2 Mouse{0.5f, 0.62f}, Ring;          // fracciones de la pantalla
+ 		double Charge = -1;                     // negativo = sin anillo
++		bool bLessons = false;                  // el lugar enseña a jugar: sus avisos sustituyen a los generales
++		std::string Lesson;                     // "rodar", "girar", "equilibrio", "frenar", "saltar", "cargar", "todo" o vacío
+ 		std::string Message;
+ 		double MessageOpacity = 0, Fade = 0;
+ 		// catálogo y guardado
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl b/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
+index 0e137bd..f1b3eba 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
+@@ -124,6 +124,11 @@ RCT(KeyTab, "Tab")
+ RCT(TipRoll, "Rueda hacia delante")
+ RCT(TipTurn, "Gira")
+ RCT(TipJump, "Mantén, y suelta en la zona blanca para saltar más alto")
++RCT(LessonLean, "No te caigas de lado")
++RCT(LessonBrake, "Frena y espera")
++RCT(LessonJump, "Toca y suelta para saltar")
++RCT(LessonCharge, "Mantén y suelta: más carga, más lejos")
++RCT(LessonAll, "¡El último! Toma vuelo y salta largo")
+ RCT(TipRight, "Te vas a la derecha: endereza")
+ RCT(TipLeft, "Te vas a la izquierda: endereza")
+ RCT(FriendsRules, "Plaza Mayor, Madrid. Siempre hay un arco menos que ratones. Gana quien llega a {0}.")
+diff --git a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
+index 7f39b50..c8776af 100644
+--- a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
++++ b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
+@@ -362,6 +362,8 @@ void SRCRoot::FillRun()
+ 	Model.bRolling = FMath::Abs(Sim->V) > 2;
+ 	Model.bTurning = FMath::Abs(Sim->YawR) > 0.4;
+ 	Model.bJumped = Sim->bJumped;
++	Model.bLessons = Game->HasLessons();
++	Model.Lesson = TCHAR_TO_UTF8(*Game->Lesson());
+ 
+ 	if (Sim->W->Finish.bValid)
+ 	{
+diff --git a/Tests/mundo.h b/Tests/mundo.h
+index 331933b..c6485bf 100644
+--- a/Tests/mundo.h
++++ b/Tests/mundo.h
+@@ -25,6 +25,7 @@ inline World LoadWorld(const std::string& File)
+ 		else if (K == "pulley") { M.Kind = EMover::Pulley; S >> M.Range >> M.VMax >> M.Acc >> M.Wait >> M.bSack; W.Movers.push_back(M); }
+ 		else if (K == "sink") { M.Kind = EMover::Sink; M.Axis = 1; S >> M.Amp >> M.Ph >> M.Beat >> M.Cycle >> M.Down >> M.Ramp; W.Movers.push_back(M); }
+ 		else if (K == "bellows") { M.Kind = EMover::Bellows; M.Axis = 2; S >> M.Amp >> M.Ph >> M.Beat >> M.Open >> M.Hold >> M.Shut; W.Movers.push_back(M); }
++		else if (K == "glide") { M.Kind = EMover::Glide; S >> M.X >> M.Y >> M.Z >> M.Ph >> M.Beat >> M.Cycle >> M.Start >> M.Open >> M.Hold >> M.Shut >> M.bBack; W.Movers.push_back(M); }
+ 		else if (K == "mate") { M.Kind = EMover::PulleyMate; W.Movers.push_back(M); }
+ 		else if (K == "balloon") { M.Kind = EMover::Balloon; S >> M.Range >> M.VMax >> M.Acc >> M.Wait; W.Movers.push_back(M); }
+ 		else if (K == "check") { Respawn R; S >> R.X >> R.Y >> R.Z >> R.Yaw >> R.R; W.Checks.push_back(R); }
+diff --git a/Tests/parity.cpp b/Tests/parity.cpp
+index 0ffda97..a1a60d7 100644
+--- a/Tests/parity.cpp
++++ b/Tests/parity.cpp
+@@ -24,6 +24,7 @@ static World Load(const std::string& File)
+ 		else if (K == "slide") { S >> M.Axis >> M.Amp >> M.W; W.Movers.push_back(M); }
+ 		else if (K == "pend") { M.Kind = EMover::Pendulum; S >> M.X >> M.Y >> M.Z >> M.L >> M.Amp >> M.W >> M.Ph; W.Movers.push_back(M); }
+ 		else if (K == "pulley") { M.Kind = EMover::Pulley; S >> M.Range >> M.VMax >> M.Acc >> M.Wait >> M.bSack; W.Movers.push_back(M); }
++		else if (K == "glide") { M.Kind = EMover::Glide; S >> M.X >> M.Y >> M.Z >> M.Ph >> M.Beat >> M.Cycle >> M.Start >> M.Open >> M.Hold >> M.Shut >> M.bBack; W.Movers.push_back(M); }
+ 		else if (K == "sink") { M.Kind = EMover::Sink; M.Axis = 1; S >> M.Amp >> M.Ph >> M.Beat >> M.Cycle >> M.Down >> M.Ramp; W.Movers.push_back(M); }
+ 		else if (K == "bellows") { M.Kind = EMover::Bellows; M.Axis = 2; S >> M.Amp >> M.Ph >> M.Beat >> M.Open >> M.Hold >> M.Shut; W.Movers.push_back(M); }
+ 		else if (K == "mate") { M.Kind = EMover::PulleyMate; W.Movers.push_back(M); }
+diff --git a/Tests/simular.ps1 b/Tests/simular.ps1
+index de6e2b8..a80c91f 100644
+--- a/Tests/simular.ps1
++++ b/Tests/simular.ps1
+@@ -2,10 +2,10 @@
+ param([string]$Filtro='*')
+ $raiz=Split-Path $PSScriptRoot; $o="$raiz\Saved\Guiones"; New-Item -ItemType Directory -Force "$o\fuera","$o\obj" | Out-Null
+ $inv=[Globalization.CultureInfo]::InvariantCulture; function N($x){ ([double]$x).ToString('R',$inv) }
+-foreach($id in 'nubes','cocina','paris','cielo1','cielo2','cielo3','relojero'){ $J=Get-Content "$raiz\Content\Data\$id.json" -Raw | ConvertFrom-Json; $s=$J.start; $g=$J.goal
++foreach($id in 'nubes','cocina','paris','cielo1','cielo2','cielo3','relojero','cueva'){ $J=Get-Content "$raiz\Content\Data\$id.json" -Raw | ConvertFrom-Json; $s=$J.start; $g=$J.goal
+  $l=@("floor $(N $J.floor) $(N $J.drop)","start $(N $s.x) $(N $s.y) $(N $s.z) $(N $s.yaw)","goal $(N $g.x) $(N $g.y) $(N $g.z) $(N $g.r)")
+  $l+=foreach($c in $J.cols){ switch($c.t){ 'b'{"box $(N $c.x0) $(N $c.x1) $(N $c.z0) $(N $c.z1) $(N $c.y0) $(N $c.y1) $(N $c.bot) $([int]$c.lost) $($c.mover)"} 'c'{"cyl $(N $c.cx) $(N $c.cz) $(N $c.r) $(N $c.y0) $(N $c.y1) $(N $c.bot) $([int]$c.lost) $($c.mover)"} 's'{"sph $(N $c.cx) $(N $c.cy) $(N $c.cz) $(N $c.r) $($c.mover)"} } }
+- $l+=foreach($m in $J.movers){ switch($m.kind){ 'slide'{"slide $('xyz'.IndexOf($m.axis)) $(N $m.amp) $(N $m.w)"} 'pendulum'{"pend $(N $m.x) $(N $m.y) $(N $m.z) $(N $m.L) $(N $m.amp) $(N $m.w) $(N $m.ph)"} 'pulley'{"pulley $(N $m.range) $(N $m.vmax) $(N $m.acc) $(N $m.wait) $([int]$m.sack)"} 'sink'{"sink $(N $m.amp) $(N $m.ph) $(N $m.beat) $(N $m.cycle) $(N $m.down) $(N $m.ramp)"} 'bellows'{"bellows $(N $m.amp) $(N $m.ph) $(N $m.beat) $(N $m.open) $(N $m.hold) $(N $m.shut)"} 'pulleyMate'{'mate'} 'balloon'{"balloon $(N $m.range) $(N $m.vmax) $(N $m.acc) $(N $m.wait)"} default{throw "pieza desconocida: $($m.kind)"} } }
++ $l+=foreach($m in $J.movers){ switch($m.kind){ 'slide'{"slide $('xyz'.IndexOf($m.axis)) $(N $m.amp) $(N $m.w)"} 'pendulum'{"pend $(N $m.x) $(N $m.y) $(N $m.z) $(N $m.L) $(N $m.amp) $(N $m.w) $(N $m.ph)"} 'pulley'{"pulley $(N $m.range) $(N $m.vmax) $(N $m.acc) $(N $m.wait) $([int]$m.sack)"} 'sink'{"sink $(N $m.amp) $(N $m.ph) $(N $m.beat) $(N $m.cycle) $(N $m.down) $(N $m.ramp)"} 'bellows'{"bellows $(N $m.amp) $(N $m.ph) $(N $m.beat) $(N $m.open) $(N $m.hold) $(N $m.shut)"} 'glide'{"glide $(N $m.x) $(N $m.y) $(N $m.z) $(N $m.ph) $(N $m.beat) $(N $m.cycle) $(N $m.start) $(N $m.open) $(N $m.hold) $(N $m.shut) $([int]$m.back)"} 'pulleyMate'{'mate'} 'balloon'{"balloon $(N $m.range) $(N $m.vmax) $(N $m.acc) $(N $m.wait)"} default{throw "pieza desconocida: $($m.kind)"} } }
+  $l+=foreach($c in $J.checks){"check $(N $c.x) $(N $c.y) $(N $c.z) $(N $c.yaw) $(N $c.r)"}; $l+=foreach($b in $J.bits){"bit $(N $b.x) $(N $b.y) $(N $b.z)"}
+  $l | Out-File "$o\obj\$id.txt" -Encoding ascii }
+ $vc=(Get-Item 'F:\DevTools\BuildTools\VC\Tools\MSVC\14.50*' | Select-Object -Last 1).FullName; $k='F:\Windows Kits\10'; $v=(Get-ChildItem "$k\Include" | Select-Object -Last 1).Name
+diff --git a/Tests/vigilar.cpp b/Tests/vigilar.cpp
+index 30aeef8..dbae51d 100644
+--- a/Tests/vigilar.cpp
++++ b/Tests/vigilar.cpp
+@@ -151,11 +151,11 @@ int main(int Argc, char** Argv)
+ 	const std::string Tests = Argv[2];
+ 	for (int I = 3; I < Argc; ++I) Route(Argv[I]);
+ 	std::printf(" %d rutas\n", Argc - 3);
+-	for (const char* Level : {"nubes", "cocina", "paris", "cielo1", "cielo2", "cielo3", "relojero"}) Monkey(Level);
++	for (const char* Level : {"nubes", "cocina", "paris", "cielo1", "cielo2", "cielo3", "relojero", "cueva"}) Monkey(Level);
+ 	for (int Count = 1; Count <= 4; ++Count)
+ 	{
+ 		Shared(Tests + "/guiones_vistas/paris_compartido.txt", Tests + "/guiones_vistas/paris_atajo_compartido.txt", Count, 4);
+-		for (const char* Level : {"cielo1", "cielo2", "cielo3", "relojero"}) Mixed(Tests + "/guiones/" + Level + ".txt", Count);
++		for (const char* Level : {"cielo1", "cielo2", "cielo3", "relojero", "cueva"}) Mixed(Tests + "/guiones/" + Level + ".txt", Count);
+ 	}
+ 	for (int Count = 2; Count <= 4; ++Count) Games(Count, 60);
+ 	std::printf("%s\n", Failed ? "HAY FALLOS" : "TODO BIEN");

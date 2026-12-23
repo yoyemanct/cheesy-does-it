@@ -1,0 +1,5 @@
+# salto rodando por la pista
+t 0.5 2.2 rodar
+t 2.17 2.2 saltar
+t 3.45 4.4 frenar
+fin 5

@@ -1,0 +1,3 @@
+# Compila el editor y muestra solo errores y el resultado
+$j=Split-Path $PSScriptRoot; $env:TEMP=$env:TMP='F:\DevTools\tmp'; Set-Item 'env:UE-LocalDataCachePath' 'F:\DevTools\UE_DDC'; Set-Item 'env:UE-ZenDataPath' 'F:\DevTools\UE_Zen'
+& F:\UE_5.9\Engine\Build\BatchFiles\Build.bat CheesyDoesItEditor Win64 Development "-Project=$j\CheesyDoesIt.uproject" -WaitMutex -NoHotReload | Select-String 'error|Result:' | ForEach-Object Line | Select-Object -Unique -First 20

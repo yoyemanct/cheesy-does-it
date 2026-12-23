@@ -1,0 +1,3 @@
+# rodar recto sin saltar: cae en el primer hueco y reaparece
+t 0.5 4.5 rodar
+fin 8

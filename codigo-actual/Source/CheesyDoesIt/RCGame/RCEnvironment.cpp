@@ -1,0 +1,283 @@
+#include "RCGame/RCEnvironment.h"
+
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/PostProcessComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Components/VolumetricCloudComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "CheesyDoesIt.h"
+#include "RCGame/RCAssets.h"
+#include "UObject/ConstructorHelpers.h"
+
+#if RC_PRUEBAS
+namespace RCLight
+{
+	static TMap<FString, float> Changed;
+	static bool bRead = false;
+
+	void Set(const FString& Pairs)
+	{
+		bRead = true;
+		Changed.Reset();
+		TArray<FString> Items;
+		Pairs.ParseIntoArray(Items, TEXT(","));
+		for (const FString& Item : Items)
+		{
+			FString Key, Value;
+			if (Item.Split(TEXT("="), &Key, &Value)) Changed.Add(Key.TrimStartAndEnd(), FCString::Atof(*Value));
+		}
+	}
+
+	float Get(const TCHAR* Key, float Default)
+	{
+		if (!bRead)
+		{
+			FString Text;
+			FParse::Value(FCommandLine::Get(), TEXT("RCLight="), Text, false);
+			Set(Text);
+		}
+		const float* Found = Changed.Find(Key);
+		return Found ? *Found : Default;
+	}
+}
+#endif
+
+ARCEnvironment::ARCEnvironment()
+{
+	PrimaryActorTick.bCanEverTick = false;
+
+	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	Root->SetMobility(EComponentMobility::Movable);
+	RootComponent = Root;
+
+	Sun = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("Sun"));
+	Sun->SetupAttachment(Root);
+	Sun->SetMobility(EComponentMobility::Movable);
+	Sun->bAtmosphereSunLight = true;
+
+	// El "suelo" del planeta queda 3 km abajo: así la capa de nubes pasa por debajo del juego.
+	Atmosphere = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("Atmosphere"));
+	Atmosphere->SetupAttachment(Root);
+	Atmosphere->TransformMode = ESkyAtmosphereTransformMode::PlanetTopAtComponentTransform;
+	Atmosphere->SetRelativeLocation(FVector(0, 0, -300000));
+
+	Clouds = CreateDefaultSubobject<UVolumetricCloudComponent>(TEXT("Clouds"));
+	Clouds->SetupAttachment(Root);
+	Clouds->LayerBottomAltitude = 1.6f;
+	Clouds->LayerHeight = 1.3f; // km: el techo queda unos 100 m bajo la pista
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> CloudMaterial(TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"));
+	if (CloudMaterial.Succeeded()) Clouds->Material = CloudMaterial.Object;
+
+	SkyLight = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyLight"));
+	SkyLight->SetupAttachment(Root);
+	SkyLight->SetMobility(EComponentMobility::Movable);
+	SkyLight->bRealTimeCapture = true;
+
+	Fog = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("Fog"));
+	Fog->SetupAttachment(Root);
+
+	Dome = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Dome"));
+	Dome->SetupAttachment(Root);
+	Dome->SetMobility(EComponentMobility::Movable);
+	Dome->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Dome->SetCastShadow(false);
+	Dome->bAffectDynamicIndirectLighting = false;
+	Dome->bAffectDistanceFieldLighting = false;
+	Dome->bVisibleInRayTracing = false;
+	Dome->SetRelativeScale3D(FVector(10000.0)); // 5 km de radio
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Ball(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	if (Ball.Succeeded()) Dome->SetStaticMesh(Ball.Object);
+	Dome->SetVisibility(false);
+
+	Post = CreateDefaultSubobject<UPostProcessComponent>(TEXT("Post"));
+	Post->SetupAttachment(Root);
+	Post->bUnbound = true;
+	FPostProcessSettings& S = Post->Settings;
+	S.bOverride_BloomIntensity = true;
+	S.BloomIntensity = 0.5f;
+	S.bOverride_VignetteIntensity = true;
+	S.VignetteIntensity = 0.3f;
+	S.bOverride_MotionBlurAmount = true;
+	S.MotionBlurAmount = 0.f;
+	S.bOverride_AutoExposureSpeedUp = true;
+	S.AutoExposureSpeedUp = 8.f;
+	S.bOverride_AutoExposureSpeedDown = true;
+	S.AutoExposureSpeedDown = 8.f;
+}
+
+void ARCEnvironment::ApplyParis()
+{
+	// Atardecer: el disco se ve bajo, delante a la izquierda; la luz cae desde algo más arriba para que las sombras no crucen toda la pista
+	const FVector Disc = RCConv::Position(-0.50, RCLight::Get(TEXT("disco"), 0.15f), -1).GetSafeNormal();
+	const FVector ToSun = RCConv::Position(-0.62, RCLight::Get(TEXT("alto"), 0.42f), -1).GetSafeNormal();
+	Sun->SetWorldRotation((-ToSun).Rotation());
+	Sun->SetIntensity(RCLight::Get(TEXT("sol"), 5.f));
+	Sun->SetLightColor(FLinearColor(1.f, RCLight::Get(TEXT("solv"), 0.62f), RCLight::Get(TEXT("sola"), 0.34f)));
+	SkyLight->SetIntensity(RCLight::Get(TEXT("relleno"), 10.f));
+	// el cielo violeta teñía de rosa lo blanco: el relleno se corrige hacia el azul
+	SkyLight->SetLightColor(FLinearColor(RCLight::Get(TEXT("rr"), 0.48f), RCLight::Get(TEXT("rg"), 1.f), RCLight::Get(TEXT("rb"), 0.64f)));
+	const float Below = RCLight::Get(TEXT("abajo"), 0.35f);
+	SkyLight->bLowerHemisphereIsBlack = Below <= 0.f;
+	SkyLight->SetLowerHemisphereColor(FLinearColor(1.f, 0.72f, 0.72f) * Below);
+	SkyLight->MarkRenderStateDirty();
+
+	UMaterialInstanceDynamic* Paint = Cast<UMaterialInstanceDynamic>(Dome->GetMaterial(0));
+	if (!Paint)
+	{
+		if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RCSunset.M_RCSunset")))
+		{
+			Paint = UMaterialInstanceDynamic::Create(Base, this);
+			Dome->SetMaterial(0, Paint);
+		}
+		else UE_LOG(LogCheesyDoesIt, Error, TEXT("Falta M_RCSunset: ejecuta Content/Python/make_paris_materials.py."));
+	}
+	if (Paint)
+	{
+		Paint->SetVectorParameterValue(TEXT("Sun"), FLinearColor(Disc));
+		Paint->SetScalarParameterValue(TEXT("Gain"), RCLight::Get(TEXT("cielo"), 1.f));
+	}
+
+	Fog->SetWorldLocation(FVector::ZeroVector);
+	Fog->SetFogDensity(RCLight::Get(TEXT("niebla"), 0.008f));
+	Fog->SetFogHeightFalloff(0.01f);
+	Fog->SetStartDistance(12000.f);
+	Fog->SetFogInscatteringColor(FLinearColor(0.42f, 0.17f, 0.21f));
+
+	// Exposición fija: el globo rojo y las sombras largas harían bombear a la automática
+	FPostProcessSettings& S = Post->Settings;
+	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
+	S.AutoExposureBias = RCLight::Get(TEXT("expo"), 0.38f);
+	S.ColorSaturation = FVector4(1.05, 1.05, 1.05, 1.0);
+}
+
+// Mañana en la plaza. La cámara no se mueve y apenas ve el cielo: sin nubes volumétricas y con la exposición fija.
+void ARCEnvironment::ApplyMadrid()
+{
+	const FVector ToSun = RCConv::Position(-0.372, 0.785, 0.496).GetSafeNormal();
+	Sun->SetWorldRotation((-ToSun).Rotation());
+	Sun->SetIntensity(RCLight::Get(TEXT("sol"), 3.f));
+	Sun->SetLightColor(FLinearColor(1.f, RCLight::Get(TEXT("solv"), 0.9f), RCLight::Get(TEXT("sola"), 0.75f)));
+	SkyLight->SetIntensity(RCLight::Get(TEXT("relleno"), 15.f));
+	SkyLight->SetLightColor(FLinearColor(RCLight::Get(TEXT("rr"), 1.f), RCLight::Get(TEXT("rg"), 1.f), RCLight::Get(TEXT("rb"), 1.f)));
+	SkyLight->bLowerHemisphereIsBlack = false;
+	SkyLight->SetLowerHemisphereColor(FLinearColor(1.f, 0.9f, 0.8f) * RCLight::Get(TEXT("abajo"), 0.3f));
+	SkyLight->MarkRenderStateDirty();
+	Atmosphere->SetSkyLuminanceFactor(FLinearColor(1.f, 1.f, 1.f));
+	Atmosphere->SetMultiScatteringFactor(1.f);
+	Fog->SetFogDensity(0.f);
+	FPostProcessSettings& S = Post->Settings;
+	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
+	S.AutoExposureBias = RCLight::Get(TEXT("expo"), 0.f);
+	S.ColorSaturation = FVector4(1.05, 1.05, 1.05, 1.0);
+}
+
+void ARCEnvironment::Apply(ERCAmbience Ambience)
+{
+	SkyLight->SetLightColor(FLinearColor::White);
+	// Lo que solo cambia París se fija siempre aquí, para que al volver a otro nivel no quede nada suyo
+	const bool bParis = Ambience == ERCAmbience::Paris, bKitchen = Ambience == ERCAmbience::Kitchen;
+	Dome->SetVisibility(bParis);
+	Fog->SetFogCutoffDistance(bParis ? 300000.f : 0.f); // la niebla no debe tapar el cielo pintado, que está a 5 km
+	Atmosphere->SetVisibility(!bParis);
+	Clouds->SetVisibility(Ambience == ERCAmbience::Clouds);
+	FPostProcessSettings& Exposure = Post->Settings;
+	Exposure.bOverride_AutoExposureMinBrightness = Exposure.bOverride_AutoExposureMaxBrightness = bParis || Ambience == ERCAmbience::Madrid;
+	Exposure.bOverride_AutoExposureBias = Exposure.bOverride_ColorSaturation = true;
+	if (bParis)
+	{
+		ApplyParis();
+		return;
+	}
+	if (Ambience == ERCAmbience::Madrid)
+	{
+		ApplyMadrid();
+		return;
+	}
+
+	// Dirección hacia el sol, en los ejes del prototipo
+	const FVector ToSun = (bKitchen ? RCConv::Position(0.55, 0.95, -0.42) : RCConv::Position(-0.62, 0.5, 0.36)).GetSafeNormal();
+	Sun->SetWorldRotation((-ToSun).Rotation());
+	Sun->SetIntensity(RCLight::Get(TEXT("sol"), bKitchen ? 6.f : 8.f));
+	Sun->SetLightColor(bKitchen ? FLinearColor(1.f, 0.86f, 0.65f) : FLinearColor(1.f, RCLight::Get(TEXT("solv"), 0.88f), RCLight::Get(TEXT("sola"), 0.74f)));
+	SkyLight->SetIntensity(RCLight::Get(TEXT("relleno"), bKitchen ? 4.f : 3.f));
+	// luz que sube desde abajo: por defecto Unreal la deja en negro
+	const float Below = RCLight::Get(TEXT("abajo"), bKitchen ? 0.7f : 0.6f);
+	SkyLight->bLowerHemisphereIsBlack = Below <= 0.f;
+	SkyLight->SetLowerHemisphereColor(FLinearColor(1.f, 0.82f, 0.62f) * Below);
+	SkyLight->MarkRenderStateDirty();
+	const float Glow = RCLight::Get(TEXT("cielo"), bKitchen ? 1.f : 1.2f), Warm = RCLight::Get(TEXT("calido"), bKitchen ? 0.f : 0.08f);
+	Atmosphere->SetSkyLuminanceFactor(FLinearColor(1.f + Warm, 1.f + Warm * 0.45f, 1.f) * Glow);
+	Atmosphere->SetMultiScatteringFactor(RCLight::Get(TEXT("multi"), bKitchen ? 1.f : 2.f));
+	Clouds->SetSkyLightCloudBottomOcclusion(RCLight::Get(TEXT("nubeocc"), 0.f));
+
+	Fog->SetWorldLocation(FVector(0, 0, bKitchen ? -1400 : -1600));
+	// Sobre las nubes va sin niebla: con ella el mar de nubes queda tapado por una pared gris
+	Fog->SetFogDensity(bKitchen ? 0.004f : 0.f);
+	Fog->SetFogHeightFalloff(bKitchen ? 0.2f : 1.6f);
+	Fog->SetStartDistance(bKitchen ? 6000.f : 1500.f);
+	Fog->SetFogInscatteringColor(bKitchen ? FLinearColor(0.35f, 0.27f, 0.16f) : FLinearColor(0.45f, 0.4f, 0.42f));
+
+	// El material del motor trae muy pocas nubes (cobertura -0.2): aquí hace falta un mar de nubes
+	double Coverage = 0.0, Density = 0.08, Layer = 1.35, Scale = 30;
+#if RC_PRUEBAS
+	// Para comparar sin recompilar: -RCClouds=cobertura/densidad/alto de la capa en km/escala del dibujo en km
+	FString CloudText;
+	TArray<FString> CloudPart;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RCClouds="), CloudText) && CloudText.ParseIntoArray(CloudPart, TEXT("/")) == 4)
+	{
+		Coverage = FCString::Atod(*CloudPart[0]);
+		Density = FCString::Atod(*CloudPart[1]);
+		Layer = FCString::Atod(*CloudPart[2]);
+		Scale = FCString::Atod(*CloudPart[3]);
+	}
+#endif
+	if (UMaterialInterface* Base = bKitchen ? nullptr : Clouds->GetMaterial())
+	{
+		UMaterialInstanceDynamic* Sea = Cast<UMaterialInstanceDynamic>(Base);
+		if (!Sea) Sea = UMaterialInstanceDynamic::Create(Base, this);
+		Sea->SetScalarParameterValue(TEXT("Cloud_GlobalCoverage"), static_cast<float>(Coverage));
+		Sea->SetScalarParameterValue(TEXT("Cloud_GlobalDensity"), RCLight::Get(TEXT("dens"), static_cast<float>(Density)));
+		const float Scatter = RCLight::Get(TEXT("disp"), 0.85f); // cuánto se aclara la nube por dentro
+		Sea->SetVectorParameterValue(TEXT("Multiscatter_Controls"), FLinearColor(Scatter, 0.25f, 0.18f, 1.f));
+		Sea->SetScalarParameterValue(TEXT("Layout_CloudGlobalScale"), static_cast<float>(Scale));
+#if RC_PRUEBAS
+		static bool bListed = false;
+		if (!bListed)
+		{
+			bListed = true;
+			TArray<FMaterialParameterInfo> Infos;
+			TArray<FGuid> Ids;
+			Sea->GetAllScalarParameterInfo(Infos, Ids);
+			for (const FMaterialParameterInfo& Info : Infos) UE_LOG(LogCheesyDoesIt, Display, TEXT("[Nubes] %s = %.4f"), *Info.Name.ToString(), Sea->K2_GetScalarParameterValueByInfo(Info));
+			Sea->GetAllVectorParameterInfo(Infos, Ids);
+			for (const FMaterialParameterInfo& Info : Infos) UE_LOG(LogCheesyDoesIt, Display, TEXT("[Nubes] %s = %s"), *Info.Name.ToString(), *Sea->K2_GetVectorParameterValueByInfo(Info).ToString());
+		}
+#endif
+		Clouds->SetMaterial(Sea);
+		Clouds->SetLayerHeight(static_cast<float>(Layer));
+	}
+#if RC_PRUEBAS
+	// Para comparar nieblas sin recompilar: -RCFog=densidad/caida/altura en m/inicio en m
+	FString Text;
+	TArray<FString> Part;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RCFog="), Text) && Text.ParseIntoArray(Part, TEXT("/")) == 4)
+	{
+		Fog->SetFogDensity(FCString::Atof(*Part[0]));
+		Fog->SetFogHeightFalloff(FCString::Atof(*Part[1]));
+		Fog->SetWorldLocation(FVector(0, 0, FCString::Atof(*Part[2]) * 100.f));
+		Fog->SetStartDistance(FCString::Atof(*Part[3]) * 100.f);
+	}
+#endif
+
+	FPostProcessSettings& S = Post->Settings;
+	S.AutoExposureBias = RCLight::Get(TEXT("expo"), bKitchen ? 0.5f : 1.05f);
+	S.ColorSaturation = FVector4(1.08, 1.08, 1.08, 1.0);
+}

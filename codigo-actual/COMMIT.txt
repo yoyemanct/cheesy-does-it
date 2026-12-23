@@ -1,0 +1,2 @@
+﻿aa1a725c48aefb4638d067ee48d7a8fc7ccb3cac
+Rama main, 22-12-2026. Compila (editor, Desarrollo). Incluye Source, Content\Data, Content\Python, Tests y SourceAssets\manifest.json (con las mallas de Madrid).

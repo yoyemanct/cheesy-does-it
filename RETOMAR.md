@@ -25,6 +25,7 @@ Todo está compilado, con commit y en GitHub (`main`). Medido en el motor, a 108
 - Paquete de pruebas del mismo código (con piloto), a 1080p: los seis lugares nuevos llegan a la meta sin caídas y con vigilante 0. Fps (1 % peor): cueva 131 (122), Japón 94 (89), China 91 (85), puerto 91 (79), abuela 76 (63), taller 74 (69). Una carrera en París con 4 vistas: llegan los cuatro, 86 (52), vigilante 0. Los tirones de unos 0,3 s del registro coinciden con las fotos que toma la prueba. Queda uno sin foto: abuela a los 1,49 s, 0,16 s, probablemente por la lista de shaders vieja.
 - No se repitieron en este paquete: París, los cielos y la Plaza en solitario, ni el recorrido de menús.
 ## Primer paso al volver
+0. Integrar `revision-1` de la rama `entrada` (LEEME.md) antes de rehacer la lista de shaders: así esa lista y el paquete ya salen con ella.
 1. `git status` en `F:\CheesyDoesIt\Juego` (debe salir limpio) y `Tests\un_unreal.ps1`.
 2. `Tests\grabar_shaders.ps1`: hace un paquete de pruebas, juega todos los lugares y rehace la lista de shaders. La lista actual solo conoce las partes 1 a 7, así que la primera vez que se entre a un lugar nuevo puede haber tirones. Los guiones de los seis lugares nuevos ya están en `Tests\guiones_shaders`. El script espera 400 s por prueba: con doce guiones no alcanza, hay que subirlo a unos 900.
 3. Paquete final con `Tests\empaquetar.ps1 -Destino <carpeta nueva>`, probarlo y recién entonces cambiarlo por `PaqueteFinal`, sin borrar el anterior.
@@ -33,7 +34,7 @@ Todo está compilado, con commit y en GitHub (`main`). Medido en el motor, a 108
 - Tirón de 0,11 a 0,17 s en el atajo de París (t=27,5 s, z=-93,5), solo en el paquete y casi siempre una vez. Descartados: sonido, texturas, shaders y carga en segundo plano. Falta mirar las páginas de sombra virtual.
 - Pausa de 0,2 s cuando sale la pantalla final de la Plaza.
 - Taller y París con 3 o 4 vistas: la luz se retocó (`trellenosin` 0,7 y `rellenosin` 7) ; París se vio bien en el paquete y falta mirar el taller.
-- La demo de Steam no está empezada.
+- La demo de Steam está preparada en `entrada/demo` (parte 18), sin compilar.
 - Medir y fotografiar Baja, Media y Épica. En Baja no hay Lumen: mirar la cocina y el taller, y la niebla de la cueva.
 - Aurora: el ruido ya cierra en círculo. En la foto de comparación no se ve costura; falta mirar el cielo hacia atrás.
 

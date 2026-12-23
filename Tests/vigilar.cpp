@@ -151,11 +151,11 @@ int main(int Argc, char** Argv)
 	const std::string Tests = Argv[2];
 	for (int I = 3; I < Argc; ++I) Route(Argv[I]);
 	std::printf(" %d rutas\n", Argc - 3);
-	for (const char* Level : {"nubes", "cocina", "paris", "cielo1", "cielo2", "cielo3"}) Monkey(Level);
+	for (const char* Level : {"nubes", "cocina", "paris", "cielo1", "cielo2", "cielo3", "relojero"}) Monkey(Level);
 	for (int Count = 1; Count <= 4; ++Count)
 	{
 		Shared(Tests + "/guiones_vistas/paris_compartido.txt", Tests + "/guiones_vistas/paris_atajo_compartido.txt", Count, 4);
-		for (const char* Level : {"cielo1", "cielo2", "cielo3"}) Mixed(Tests + "/guiones/" + Level + ".txt", Count);
+		for (const char* Level : {"cielo1", "cielo2", "cielo3", "relojero"}) Mixed(Tests + "/guiones/" + Level + ".txt", Count);
 	}
 	for (int Count = 2; Count <= 4; ++Count) Games(Count, 60);
 	std::printf("%s\n", Failed ? "HAY FALLOS" : "TODO BIEN");

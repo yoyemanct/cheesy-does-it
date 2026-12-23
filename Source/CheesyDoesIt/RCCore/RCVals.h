@@ -55,4 +55,24 @@ namespace rc
 	Pose PlazaNote(int Index, const Vec3& Guitar, double Time, double Beat);
 	// plato de la caja de música (0) y caballito (1)
 	std::vector<Pose> Carousel(const Vec3& Box, double Time, double Beat);
+
+	// ---------- piezas sueltas que se mueven solas (cualquier nivel) ----------
+	enum class EPiece { Turn, Swing, Escape, Bell };
+	struct Piece
+	{
+		Pose Base;
+		EPiece Kind = EPiece::Turn;
+		double A = 0, W = 0, Phase = 0;          // Turn: giro A + W·t. Swing y Bell: A·sen(W·t + Phase). Escape: un diente por medio vaivén
+	};
+	// el giro va sobre el eje Z de la pieza; bDone sacude la campana de la meta
+	Pose PieceAt(const Piece& What, double Time, bool bDone);
+
+	// ---------- taller del relojero ----------
+	// pareja que cruza una repisa en arco de A por B metros con centro en Where, de una puerta a la otra en Lap compases
+	Pose Dancer(int Index, int Count, const Place& Where, double A, double B, double Lap, double Time, double Beat);
+	// avance de 0 a 1 por un camino de tramos rectos (x, avance)
+	double RouteProgress(const std::vector<Vec3>& Route, double X, double Forward);
+	// giro en Z de las agujas: salen a las 11:45 y llegan a medianoche
+	double MinuteHand(double Progress);
+	double HourHand(double Progress);
 }

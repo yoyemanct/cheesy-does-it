@@ -26,7 +26,7 @@ enum class ERCMode : uint8 { Menu, Play, Pause, End };
 // Identificadores internos (archivos y mallas) y textos visibles, por índice
 namespace RCNames
 {
-	constexpr int32 LevelCount = 6, WheelCount = 4, MouseCount = 4;
+	constexpr int32 LevelCount = 7, WheelCount = 4, MouseCount = 4;
 	const TCHAR* LevelId(int32 Index);
 	const TCHAR* WheelId(int32 Index);
 	const TCHAR* MouseId(int32 Index);
@@ -123,6 +123,7 @@ private:
 	void HandleEvents();
 	void MouseSounds(double RealDt);
 	void UpdateAudio(double RealDt);
+	void TuneGraphics();
 	void DuelTick(double RealDt);
 	void RaceTick(double RealDt);
 	void BeginRace(); // también la revancha: repite lugar y reparto

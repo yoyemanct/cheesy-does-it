@@ -118,4 +118,51 @@ namespace rc
 		Plate.Rot = FromEuler({0, Time * 2 * Pi / (4 * Beat), 0});
 		return {Plate, Attach(Plate, {0, 0.05 + 0.13 * std::fabs(std::sin(Time / Beat * Pi)), 0}, {})};
 	}
+
+	Pose PieceAt(const Piece& What, double Time, bool bDone)
+	{
+		double Angle = What.A + What.W * Time;
+		if (What.Kind == EPiece::Swing) Angle = What.A * std::sin(What.W * Time + What.Phase);
+		if (What.Kind == EPiece::Bell) Angle = bDone ? 0.55 * std::sin(Time * 13) : What.A * std::sin(What.W * Time + What.Phase);
+		if (What.Kind == EPiece::Escape)
+		{
+			const double Q = What.W * Time + What.Phase;
+			Angle = std::floor(Q / Pi + 0.5) * 2 * Pi / 24 + 0.05 * std::sin(Q);
+		}
+		Pose Out = What.Base;
+		Out.Rot = Mul(What.Base.Rot, FromEuler({0, 0, Angle}));
+		return Out;
+	}
+
+	Pose Dancer(int Index, int Count, const Place& Where, double A, double B, double Lap, double Time, double Beat)
+	{
+		const double K = Frac(Time / (Lap * Beat) + static_cast<double>(Index) / Count), Turn = Pi * (1 - K);
+		const double S = Where.S * std::max(0.001, std::min({1.0, K * 14, (1 - K) * 14}));
+		Pose Out;
+		Out.Pos = {Where.X + std::cos(Turn) * A, Where.Y + 0.1 + 0.28 * std::fabs(std::sin(Time / Beat * Pi * 1.5)), Where.Z + std::sin(Turn) * B};
+		Out.Rot = FromEuler({0, -Time * Pi / Beat, 0});
+		Out.Scale = {S, S, S};
+		return Out;
+	}
+
+	double RouteProgress(const std::vector<Vec3>& Route, double X, double Forward)
+	{
+		double Total = 0, Best = 1e9, At = 0, Before = 0;
+		for (size_t I = 1; I < Route.size(); ++I) Total += std::hypot(Route[I].X - Route[I - 1].X, Route[I].Z - Route[I - 1].Z);
+		for (size_t I = 1; I < Route.size(); ++I)
+		{
+			const double DX = Route[I].X - Route[I - 1].X, DZ = Route[I].Z - Route[I - 1].Z, L = std::hypot(DX, DZ);
+			if (L <= 0) continue;
+			const double K = std::clamp(((X - Route[I - 1].X) * DX + (Forward - Route[I - 1].Z) * DZ) / (L * L), 0.0, 1.0);
+			const double Away = std::hypot(X - Route[I - 1].X - DX * K, Forward - Route[I - 1].Z - DZ * K);
+			if (Away < Best - 0.01) { Best = Away; At = (Before + K * L) / Total; }
+			Before += L;
+		}
+		return At;
+	}
+
+	// la aguja avanza a saltitos, como un reloj de verdad
+	static double Quarter(double Progress) { return (45 + 15 * std::floor(Progress * 180) / 180) / 60; }
+	double MinuteHand(double Progress) { return -Quarter(Progress) * 2 * Pi; }
+	double HourHand(double Progress) { return -(11 + Quarter(Progress)) / 12 * 2 * Pi; }
 }

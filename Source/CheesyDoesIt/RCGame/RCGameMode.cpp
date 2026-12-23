@@ -7,6 +7,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
+#include "GameFramework/GameUserSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Kismet/GameplayStatics.h"
@@ -42,7 +43,7 @@ namespace RCNames
 {
 	const TCHAR* LevelId(int32 Index)
 	{
-		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3")};
+		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3"), TEXT("relojero")};
 		return Ids[FMath::Clamp(Index, 0, LevelCount - 1)];
 	}
 
@@ -76,6 +77,7 @@ namespace RCNames
 		if (Index == 3) return RCTEXT("LevelWaltz1", "El vals del cielo");
 		if (Index == 4) return RCTEXT("LevelWaltz2", "El vals del cielo II");
 		if (Index == 5) return RCTEXT("LevelWaltz3", "El vals del cielo III");
+		if (Index == 6) return RCTEXT("LevelClock", "El relojero"); // [taller]
 		// [/vals]
 		if (Index == 2) return RCTEXT("LevelParis", "París sobre los tejados");
 		return Index == 1 ? RCTEXT("LevelKitchen", "La cocina") : RCTEXT("LevelClouds", "Sobre las nubes");
@@ -87,6 +89,7 @@ namespace RCNames
 		if (Index == 3) return RCTEXT("LevelWaltz1Hint", "Rueda sobre un acordeón gigante");
 		if (Index == 4) return RCTEXT("LevelWaltz2Hint", "Botones que se hunden bajo la aurora");
 		if (Index == 5) return RCTEXT("LevelWaltz3Hint", "Solo para expertos: llega antes que el sol");
+		if (Index == 6) return RCTEXT("LevelClockHint", "Péndulos, engranajes y un vals a medianoche"); // [taller]
 		if (Index == 2) return RCTEXT("LevelParisHint", "Un gato, un globo y un gramófono gigante");
 		// [/vals]
 		return Index == 1 ? RCTEXT("LevelKitchenHint", "Libros, ollas y una torta") : RCTEXT("LevelCloudsHint", "Tablones, saltos y péndulos");
@@ -265,6 +268,7 @@ bool ARCGameMode::Prepare()
 		ChangeVolume(2, -2);
 	}
 #endif
+	TuneGraphics();
 	LoadLevel();
 	BuildRig();
 	NewRun();
@@ -310,6 +314,24 @@ void ARCGameMode::OnAppActive(bool bActive)
 }
 
 // ---------- partida ----------
+// La primera vez que se abre: Unreal mide el PC (cerca de un segundo) y se parte en la calidad que aguanta. Después manda lo que se elija en Opciones
+void ARCGameMode::TuneGraphics()
+{
+	UGameUserSettings* User = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	if (GIsEditor || !User || Save->bTuned) return;
+#if RC_PRUEBAS
+	if (bUnattended && !FParse::Param(FCommandLine::Get(), TEXT("RCMedirPC"))) return; // las pruebas fijan su calidad
+#endif
+	User->RunHardwareBenchmark();
+	// un solo nivel para todo, como en Opciones: el del apartado más justo de los que dependen de la tarjeta gráfica
+	const int32 Level = FMath::Clamp(FMath::Min3(User->GetShadowQuality(), User->GetGlobalIlluminationQuality(), User->GetPostProcessingQuality()), 0, 2); // Épica solo a mano: aquí baja París de 88 a 66 fps
+	User->SetOverallScalabilityLevel(Level);
+	User->ApplySettings(false);
+	Save->bTuned = true;
+	SaveNow();
+	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Imagen] calidad inicial %d (procesador %.0f, tarjeta %.0f)"), Level, User->GetLastCPUBenchmarkResult(), User->GetLastGPUBenchmarkResult());
+}
+
 void ARCGameMode::LoadLevel()
 {
 	Sim.Reset(); // apunta al mundo del nivel que se va a borrar
@@ -1690,6 +1712,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
 	LevelActor->UpdateVisuals(Clock);
 	if (MenuStage()) MenuScene->Update(Sim->T);
 	Pawn->UpdateCamera(*Sim, Mode == ERCMode::Menu, Dt, Clock, ConfettiTime, Interface.IsValid() ? Interface->MenuFraction() : 0.0);
+	Vals->Follow(*Sim, Dt); // [taller]
 	Vals->Update(Sim->T, Pawn->EyeLocation(), Mode == ERCMode::Play); // [vals] con el reloj de la física, no con Clock
 #if RC_PRUEBAS
 	if (Script) SplitFrame(Dt);

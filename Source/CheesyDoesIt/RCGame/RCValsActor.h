@@ -13,6 +13,9 @@ class UMaterialInterface;
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UDirectionalLightComponent;
+class UPointLightComponent;
+class USpotLightComponent;
 
 // Disco que se hunde a compás: sombrilla de París, tecla y botón del acordeón. La física ya lo mueve (rc::EMover::Sink);
 // aquí van la luz del borde, que pasa de cálida a azul antes de hundirse, y el pliegue de la sombrilla.
@@ -41,6 +44,8 @@ public:
 	void Load(const FString& LevelId, ARCLevelActor& Level);
 	// Time es Sim->T: con otro reloj la luz de aviso y el vals se separan de los choques
 	void Update(double Time, const FVector& Camera, bool bSounds);
+	// Lo que mira al jugador: luz principal y agujas del taller. Se llama antes de Update
+	void Follow(const rc::Sim& Runner, double Dt);
 	// "noche", "aurora", "alba" o "plaza" si el nivel trae cielo propio; vacío si no
 	const FString& SkyName() const { return Sky; }
 
@@ -65,6 +70,29 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Bulb;      // bombillas y faroles de París
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Bulb2;     // bombillas del borde y notas de París
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Windows;
+
+	// ---------- piezas sueltas y taller del relojero ----------
+	struct FPiece { UStaticMeshComponent* Part = nullptr; rc::Piece What; };
+	void AddPieces(const TSharedPtr<FJsonObject>& Json);
+	void PaintWorkshop();
+	void DressWorkshop(const TSharedPtr<FJsonObject>& Json);
+	void LightWorkshop();
+	void UpdateWorkshop(double Time, double Beating);
+	template <class T> T* AddLight(const TCHAR* Color, float Intensity);
+	TArray<FPiece> Pieces;
+	TArray<UStaticMeshComponent*> Dancers;
+	UStaticMeshComponent* Hands[2] = {};
+	rc::Vec3 HandsAt[2];
+	UInstancedStaticMeshComponent* Dust = nullptr;
+	USpotLightComponent* Key = nullptr;      // sigue al jugador y da la única sombra
+	UPointLightComponent* DialLight = nullptr;
+	UDirectionalLightComponent* Moon = nullptr;
+	std::vector<rc::Vec3> Route;
+	rc::Place Stage;
+	double StageA = 0, StageB = 0, StageLap = 20;
+	double Progress = 0, Chime = 0, KeyYaw = 0;
+	rc::Vec3 KeyAt;
+	bool bKeySet = false, bRunnerDone = false;
 
 	// ---------- Plaza Mayor ----------
 	struct FStringPart { UStaticMeshComponent* Part = nullptr; UMaterialInstanceDynamic* Paint = nullptr; };

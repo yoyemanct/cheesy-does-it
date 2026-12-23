@@ -1,4 +1,4 @@
-"""Cheesy Does It: crea en /Game/Materials los materiales del vals (París 2, los tres recorridos del cielo y la Plaza Mayor). Unreal 5.9.
+"""Cheesy Does It: crea en /Game/Materials los materiales del vals (París 2, los tres recorridos del cielo, la Plaza Mayor y el taller). Unreal 5.9.
 
 Ejecutar en el editor:  Tools > Execute Python Script...   o en el Output Log (Cmd):  py create_vals_materials.py
 Se puede repetir: vuelve a escribir los nodos de cada material sin borrar el asset.
@@ -193,11 +193,65 @@ def plaza():
     g.done()
 
 
+def workshop():
+    g = Graph("M_RC_Cielo_taller", two_sided=True, is_sky=True)
+    view = g.custom("return -float3(V.y, V.z, -V.x);", OUT.CMOT_FLOAT3, V=(g.node("MaterialExpressionCameraVectorWS"), ""))
+    g.to(g.custom(shaders.workshop(), OUT.CMOT_FLOAT3, V=(view, "")), "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+def workshop_light(name, code, strength):
+    """Manchas y rayos de luz pintados: suman luz y la niebla no los toca."""
+    g = Graph("M_RC_Taller_" + name, blend_mode=unreal.BlendMode.BLEND_ADDITIVE, two_sided=True, use_translucency_vertex_fog=False)
+    made = g.custom(code, OUT.CMOT_FLOAT3, UV=(g.node("MaterialExpressionTextureCoordinate"), ""), F=(g.scalar("Fuerza", strength), ""))
+    g.to(made, "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+def workshop_shadow():
+    g = Graph("M_RC_Taller_Blob", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT)
+    g.to(g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(0.0006, 0.0012, 0.0037, 1.0)), "", MP.MP_EMISSIVE_COLOR)
+    g.to(g.custom(shaders.blob(), OUT.CMOT_FLOAT1, UV=(g.node("MaterialExpressionTextureCoordinate"), "")), "", MP.MP_OPACITY)
+    # dos centímetros más arriba, para que no parpadee contra la mesa
+    g.to(g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(0.0, 0.0, 2.0, 0.0)), "", MP.MP_WORLD_POSITION_OFFSET)
+    g.done()
+
+
+def workshop_glass(name, color, opacity):
+    g = Graph("M_RC_Taller_" + name, shading_model=unreal.MaterialShadingModel.MSM_DEFAULT_LIT, blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True)
+    attempt("luz del vidrio", lambda: g.mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING))
+    g.to(g.node("MaterialExpressionConstant3Vector", constant=unreal.LinearColor(*shaders.linear(color), 1.0)), "", MP.MP_BASE_COLOR)
+    g.to(g.scalar("Aspereza", 0.04), "", MP.MP_ROUGHNESS)
+    g.to(g.scalar("Alfa", opacity), "", MP.MP_OPACITY)
+    g.done()
+
+
+def workshop_drawing(name):
+    """Gran esfera y ventana: dibujo importado con luz propia, sin que la niebla lo apague."""
+    found = [p for p in EAL.list_assets("/Game/Meshes", recursive=True) if ("rl" + name + "_BC") in p]
+    texture = EAL.load_asset(found[0]) if found else None
+    if not isinstance(texture, unreal.Texture2D):
+        raise RuntimeError("no está la textura T_rl%s_BC en /Game/Meshes: importar primero las mallas del taller" % name)
+    g = Graph("M_RC_Taller_" + name, used_with_nanite=True)
+    picture = g.node("MaterialExpressionTextureSample", texture=texture)
+    far = g.node("MaterialExpressionPixelDepth")
+    made = g.custom(shaders.clear(), OUT.CMOT_FLOAT3, C=(picture, "RGB"), F=(g.scalar("Fuerza", 1.0), ""), D=(far, ""))
+    g.to(made, "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
 def main():
     EAL.make_directory(FOLDER)
     jobs = [("luz", light), ("halo", halo), ("bruma", haze), ("brillo", glossy), ("cuerda", string), ("haz", beam), ("brasa", ember), ("cielo plaza", plaza)]
     for hour in shaders.HOURS:
         jobs += [("cielo " + hour, lambda q=hour: sky(q)), ("nubes " + hour, lambda q=hour: sea(q))]
+    # el taller usa dibujos de sus mallas: si todavía no se importaron, se salta
+    if EAL.does_asset_exist("/Game/Meshes/SM_Taller_Static"):
+        jobs += [("cielo taller", workshop), ("taller sombra", workshop_shadow),
+                 ("taller vidrio", lambda: workshop_glass("Glass", "#cfe2ff", .13)), ("taller lente", lambda: workshop_glass("Lens", "#bcd8ff", .22)),
+                 ("taller rayo", lambda: workshop_light("Beam", shaders.moonbeam(), .8)), ("taller cono", lambda: workshop_light("Cone", shaders.lampcone(), .3))]
+        jobs += [("taller " + q, lambda n=q: workshop_light(n, shaders.glow(n), .5 if n == "Halo" else 1.0)) for q in shaders.GLOWS]
+        jobs += [("taller " + q, lambda n=q: workshop_drawing(n)) for q in ("Opal", "Glow", "Night")]
     for name, job in jobs:
         try:
             job()
@@ -215,7 +269,7 @@ def main():
                 break
     if errors:
         raise RuntimeError("Materiales del vals con %d errores:\n  %s" % (len(errors), "\n  ".join(errors)))
-    unreal.log("[RC] 14 materiales listos")
+    unreal.log("[RC] %d materiales listos" % len(jobs))
 
 
 if __name__ == "__main__":

@@ -206,6 +206,94 @@ def plaza():
     return "return max(%s - %s * V.z, 0.0);" % tuple(vec(q) for q in PLAZA)
 
 
+# ---------- taller del relojero ----------
+def linear(text, power=1.0):
+    """'#rrggbb' -> color lineal, que es como lo usan los dos motores."""
+    out = []
+    for i in (1, 3, 5):
+        c = int(text[i:i + 2], 16) / 255
+        out.append((c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4) * power)
+    return tuple(out)
+
+
+# sala de reflejos del prototipo: color, ancho, alto, fondo, centro y fuerza de cada caja, vista desde el origen
+WORKSHOP_BOXES = (("#1a2b50", 60, 40, 80, 0, 8, 0, 1), ("#3a2716", 56, 1, 78, 0, -7, 0, .8), ("#8fb4ff", 12, 20, .5, -15, 9, -38, 4.2),
+                  ("#ffb14e", 14, 14, .5, 14, 7, -38, 3.4), ("#ffd9a0", 9, .5, 9, 12, 24, 12, 9), ("#ffcf94", 34, 14, .5, 4, 13, 38, 1.7),
+                  ("#d9b98a", 30, .5, 22, 2, 25, -20, 1.15), ("#ffc27a", .5, 8, 20, -28, 7, 6, 1.6), ("#6f93e0", .5, 16, 20, 29, 8, -6, 1.1))
+WORKSHOP_FOG = ("#203a78", 26.0, 0.085)  # color, metros hasta donde empieza y densidad: los mismos que ARCEnvironment::ApplySky
+# El navegador suma estas luces sobre la imagen ya terminada y Unreal antes del tono: el exponente 1.5 (2.2 en la sombra) acerca una cosa a la otra.
+# Manchas redondas: color y opacidad en el centro, en el 35 % del radio; en el borde se borran
+GLOWS = {"Halo": ((255, 190, 100, .34), (255, 150, 50, .2)), "Pool": ((255, 200, 120, .75), (255, 165, 80, .35)),
+         "MoonP": ((120, 165, 255, .3), (90, 135, 255, .16))}
+SRGB = "float3 lin(float3 c) { return lerp(c / 12.92, pow((c + 0.055) / 1.055, float3(2.4, 2.4, 2.4)), step(0.04045, c)); }"
+
+
+def workshop():
+    """Cúpula del taller: no se ve desde dentro, da el relleno y los reflejos. Entradas: V (dirección, ejes del prototipo)."""
+    sky_half, ground_half = linear("#7f9ff0", .3), linear("#3a2a3c", .3)
+    even = tuple((s + g) / math.pi for s, g in zip(sky_half, ground_half))
+    up = tuple(1.5 * (s - g) / math.pi for s, g in zip(sky_half, ground_half))
+    boxes = "".join("    caja(v, %s, %s, %s, cerca, c);\n" % (vec((x, y, z)), vec((w / 2, h / 2, d / 2)), vec(linear(color, power * .72)))
+                    for color, w, h, d, x, y, z, power in WORKSHOP_BOXES)
+    return _wrap("""
+void caja(float3 v, float3 centro, float3 medio, float3 color, inout float cerca, inout float3 c)
+{
+    float3 k = 1.0 / v, a = (centro - medio) * k, b = (centro + medio) * k, lo = min(a, b), hi = max(a, b);
+    float entra = max(max(lo.x, lo.y), lo.z), sale = min(min(hi.x, hi.y), hi.z), t = entra > 0.0 ? entra : sale;
+    if (sale > max(entra, 0.0) && t < cerca) { cerca = t; c = color; }
+}
+float3 todo(float3 v)
+{
+    float cerca = 1000000.0;
+    float3 c = float3(0.0, 0.0, 0.0);
+    v = normalize(v + float3(0.00001, 0.00002, 0.00003));
+%s    return c + max(%s + %s * v.y, 0.0);
+}
+""" % (boxes, vec(even), vec(up)), "return f.todo(V);")
+
+
+def glow(name):
+    """Mancha de luz redonda. Entradas: UV, F."""
+    a, b = GLOWS[name]
+    return _wrap(SRGB + """
+float3 mancha(float2 uv, float fuerza)
+{
+    float r = length(uv - 0.5) * 2.0, k = saturate(r / 0.35);
+    float alfa = r < 0.35 ? lerp(%.4f, %.4f, k) : %.4f * saturate((1.0 - r) / 0.65);
+    return lin(lerp(%s, %s, k)) * pow(alfa * fuerza, 1.5);
+}
+""" % (a[3], b[3], b[3], vec([q / 255 for q in a[:3]]), vec([q / 255 for q in b[:3]])), "return f.mancha(UV, F);")
+
+
+def moonbeam():
+    """Rayo de luna: fuerte arriba y suave en los costados. Entradas: UV (V = 1 arriba), F."""
+    return "return %s * pow(0.55 * saturate(UV.y) * saturate(1.0 - abs(UV.x * 2.0 - 1.0)) * F, 1.5);" % vec(linear("#96b9ff"))
+
+
+def lampcone():
+    """Luz que baja de una lámpara. Entradas: UV (V = 1 arriba), F."""
+    return _wrap(SRGB + """
+float3 cono(float2 uv, float fuerza)
+{
+    float k = saturate(1.0 - uv.y);
+    return lin(lerp(%s, %s, k)) * pow(0.5 * (1.0 - k) * fuerza, 1.5);
+}
+""" % (vec([1, 200 / 255, 120 / 255]), vec([1, 180 / 255, 90 / 255])), "return f.cono(UV, F);")
+
+
+def blob():
+    """Opacidad de la sombra redonda pintada bajo las cosas. Entradas: UV."""
+    return """float k = saturate((length(UV - 0.5) * 2.0 - 0.234375) / 0.765625);
+return 1.0 - pow(1.0 - (k < 0.5 ? lerp(0.85, 0.5, k * 2.0) : 1.0 - k), 2.2);"""
+
+
+def clear():
+    """Dibujo con luz propia que la niebla no debe apagar: se le quita por adelantado lo que la niebla le hará. Entradas: C (dibujo), F, D (cm a la cámara)."""
+    color, start, density = WORKSHOP_FOG
+    return """float paso = exp2(-max(D * 0.01 - %.2f, 0.0) * %.5f);
+return max((C * F - %s * (1.0 - paso)) / paso, 0.0);""" % (start, density / 10, vec(linear(color)))
+
+
 if __name__ == "__main__":  # para Tests/ver_cielo.cjs
     import json
     print(json.dumps({"cielo": {q: sky(q) for q in HOURS}, "nubes": {q: sea_color(q) for q in HOURS}, "alto": sea_height(), "bruma": haze()}))

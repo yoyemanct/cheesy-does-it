@@ -227,6 +227,8 @@ DuelWin	¡Gana el {0}!	Player {0} wins!				{0} = número de jugador
 LevelWaltz1	El vals del cielo	Sky Waltz				
 LevelWaltz2	El vals del cielo II	Sky Waltz II				
 LevelWaltz3	El vals del cielo III	Sky Waltz III				
+LevelClock	El relojero	The Clockmaker				
 LevelWaltz1Hint	Rueda sobre un acordeón gigante	Roll across a giant accordion				
 LevelWaltz2Hint	Botones que se hunden bajo la aurora	Buttons that sink under the northern lights				
 LevelWaltz3Hint	Solo para expertos: llega antes que el sol	Experts only: get there before the sun does				
+LevelClockHint	Péndulos, engranajes y un vals a medianoche	Pendulums, gears and a midnight waltz				

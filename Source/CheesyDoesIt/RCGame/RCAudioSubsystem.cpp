@@ -100,8 +100,8 @@ void URCAudioSubsystem::Start()
 		if (Info.Variants == 0) Find(Info.Name);
 		for (int32 Variant = 1; Variant <= Info.Variants; ++Variant) Find(FString::Printf(TEXT("%s_%d"), Info.Name, Variant));
 	}
-	for (const TCHAR* Id : {TEXT("paris"), TEXT("madrid"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3")}) Find(FString(TEXT("S_Musica_")) + Id);
-	for (const TCHAR* Id : {TEXT("paris"), TEXT("madrid"), TEXT("cielo")}) Find(FString(TEXT("S_Meta_")) + Id);
+	for (const TCHAR* Id : {TEXT("paris"), TEXT("madrid"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3"), TEXT("taller")}) Find(FString(TEXT("S_Musica_")) + Id);
+	for (const TCHAR* Id : {TEXT("paris"), TEXT("madrid"), TEXT("cielo"), TEXT("taller")}) Find(FString(TEXT("S_Meta_")) + Id);
 #if RC_PRUEBAS
 	bRollMax = FParse::Param(FCommandLine::Get(), TEXT("RCRollMax"));
 	FString Text;
@@ -119,7 +119,7 @@ void URCAudioSubsystem::Start()
 
 void URCAudioSubsystem::SetMusic(const TCHAR* InPlace, double Time)
 {
-	Place = InPlace ? InPlace : TEXT("");
+	Place = InPlace ? InPlace : TEXT(""); if (Place == TEXT("relojero")) Place = TEXT("taller"); // sus sonidos se llaman como el sitio
 	FString Name = TEXT("S_Musica_") + Place;
 	if (Place.IsEmpty() || !Find(Name)) Name = TEXT("S_Musica");
 	if (Name == MusicName) return;

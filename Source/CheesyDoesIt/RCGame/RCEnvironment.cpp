@@ -189,6 +189,7 @@ void ARCEnvironment::ApplyMadrid()
 void ARCEnvironment::Apply(ERCAmbience Ambience)
 {
 	SkyLight->SetLightColor(FLinearColor::White);
+	Sun->SetVisibility(true); // [taller] allí las luces las pone ARCVals
 	// Lo que solo cambia París se fija siempre aquí, para que al volver a otro nivel no quede nada suyo
 	const bool bParis = Ambience == ERCAmbience::Paris, bKitchen = Ambience == ERCAmbience::Kitchen;
 	Dome->SetVisibility(bParis);
@@ -294,6 +295,29 @@ void ARCEnvironment::ApplySky(const FString& Kind)
 {
 	FPostProcessSettings& S = Post->Settings;
 	if (Kind.IsEmpty() || Kind == TEXT("plaza")) return; // la Plaza se ilumina en ApplyMadrid; lo que cambia aquí lo vuelve a poner Apply en cada nivel
+
+	if (Kind == TEXT("taller"))
+	{
+		// [taller] cuarto cerrado de noche: el relleno y los reflejos salen de la cúpula M_RC_Cielo_taller
+		Atmosphere->SetVisibility(false);
+		Clouds->SetVisibility(false);
+		Sun->SetVisibility(false);
+		SkyLight->SetIntensity(RCLight::Get(TEXT("trelleno"), 1.f));
+		SkyLight->bLowerHemisphereIsBlack = false;
+		SkyLight->MarkRenderStateDirty();
+		// la niebla recta del prototipo va de 26 a 215 m; esta es algo más suave porque Unreal la mezcla antes del tono. Si cambia, cambiar WORKSHOP_FOG en rc_vals_shaders.py
+		Fog->SetWorldLocation(FVector::ZeroVector);
+		Fog->SetFogDensity(RCLight::Get(TEXT("tniebla"), 0.085f));
+		Fog->SetFogHeightFalloff(0.001f);
+		Fog->SetStartDistance(2600.f);
+		Fog->SetFogCutoffDistance(60000.f);
+		Fog->SetFogInscatteringColor(FLinearColor(FColor::FromHex(TEXT("203a78"))));
+		S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = true;
+		S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
+		S.AutoExposureBias = RCLight::Get(TEXT("texpo"), FMath::Log2(1.05f) + 0.46f);
+		S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
+		return;
+	}
 
 	struct FHour { FVector ToSun; const TCHAR* Sun; float SunPower; const TCHAR* Fog; float FogStart; float Exposure; };
 	const FHour Hour = Kind == TEXT("aurora") ? FHour{RCConv::Position(0.45, 0.8, 0.4), TEXT("fff0dc"), 2.8f, TEXT("3f7390"), 7000.f, 1.05f}

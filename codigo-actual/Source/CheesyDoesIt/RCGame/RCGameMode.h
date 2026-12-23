@@ -6,12 +6,14 @@
 #include "RCCore/RCScript.h"
 #include "RCCore/RCSim.h"
 #include "RCGame/RCAudioSubsystem.h"
+#include "RCUI/Core/RCUICore.h"
 #include "RCGameMode.generated.h"
 
 class ARCBurst;
 class ARCDuelActor;
 class ARCEnvironment;
 class ARCLevelActor;
+class ARCMenuScene;
 class ARCPawn;
 class FRCDuelInput;
 class SRCRoot;
@@ -22,10 +24,11 @@ enum class ERCMode : uint8 { Menu, Play, Pause, End };
 // Identificadores internos (archivos y mallas) y textos visibles, por índice
 namespace RCNames
 {
-	constexpr int32 LevelCount = 3, WheelCount = 4, MouseCount = 3;
+	constexpr int32 LevelCount = 3, WheelCount = 4, MouseCount = 4;
 	const TCHAR* LevelId(int32 Index);
 	const TCHAR* WheelId(int32 Index);
 	const TCHAR* MouseId(int32 Index);
+	bool LevelShown(int32 Index); // INTERFAZ: sale en el menú
 	FText LevelName(int32 Index);
 	FText LevelHint(int32 Index);
 	FText WheelName(int32 Index);
@@ -66,6 +69,16 @@ public:
 	void ChangeVolume(int32 Which, int32 Steps); // 0 general, 1 música, 2 efectos; pasos de 10 %
 	void TurnMenuCamera(double Amount);
 	void ButtonSound();
+	// INTERFAZ: ayudas
+	void ChooseMeter(int32 Value);
+	void ChooseShake(bool bOn);
+	void ChooseHints(bool bOn);
+	// INTERFAZ: «Con amigos», en la Plaza Mayor
+	bool HasFriends() const { return true; }
+	bool HasBots() const { return true; } // la máquina ocupa los puestos vacíos
+	void StartFriends(const std::vector<rcui::Seat>& Line); // en orden de jugador; State Free = máquina
+	void Rematch() { StartRun(); }
+	void FillDuel(rcui::DuelView& Out) const; // bActive = true durante la partida, su pausa y su final
 
 	// --- lo que lee la interfaz ---
 	ERCMode GetMode() const { return Mode; }
@@ -104,6 +117,7 @@ private:
 	void UpdateAudio(double RealDt);
 	void DuelTick(double RealDt);
 	void DuelStartButton();
+	bool MenuStage() const; // INTERFAZ: el ratón está en la azotea del menú y no en la salida del nivel
 	void Finish();
 	void UpdateLost(double Dt);
 	void SaveNow();
@@ -117,6 +131,8 @@ private:
 	UPROPERTY() TObjectPtr<ARCPawn> Pawn;
 	UPROPERTY() TObjectPtr<URCSaveGame> Save;
 	UPROPERTY() TObjectPtr<ARCDuelActor> Duel;
+	UPROPERTY() TObjectPtr<ARCMenuScene> MenuScene;
+	TArray<int32> DuelMice, DuelDevices; // INTERFAZ: ratón y control de cada lugar, según la sala; vacíos = reparto automático
 	// Referencias duras para que el empaquetado incluya las formas básicas del motor
 	UPROPERTY() TArray<TObjectPtr<UObject>> CookReferences;
 
@@ -172,6 +188,12 @@ private:
 	// Partidas solas: -RCDuel=2..4 [-RCDuelGames=3] [-RCSpeed=1] [-RCDuelShots=5/12] ; -RCDuelKeys prueba teclado, mandos simulados, pausa y revancha
 	void DuelTest(double RealDt);
 	void DuelKeys(double RealDt);
+	// Recorre la interfaz por el camino real de las teclas: -RCUi=archivo [-RCCaptureDir=carpeta]. Una orden por línea:
+	// 'espera s', 'foto nombre', 'tecla Nombre', 'baja Nombre', 'sube Nombre', 'mando 1|2 Nombre', 'palanca 1|2 x y', 'estado texto', 'meta', 'gana jugador'
+	void UiTest(double RealDt);
+	TArray<FString> UiLines;
+	int32 UiIndex = 0;
+	double UiWait = 4;
 	int32 DuelPlayers = 0, DuelGames = 1, DuelPlayed = 0, DuelStage = -1;
 	double DuelTime = 0, DuelSettle = 0, DuelAfter = 0;
 	rc::Respawn DuelFrom[4]; // solo para comparar posiciones

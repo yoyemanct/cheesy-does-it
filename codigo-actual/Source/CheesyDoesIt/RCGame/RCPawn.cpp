@@ -244,13 +244,9 @@ void ARCPawn::PlaceCamera(bool bMenu, double MenuPanel)
 	const double HalfWidth = FMath::Tan(FMath::DegreesToRadians(Follow.View.FovY) / 2) * Aspect;
 
 	FVector Location = RCConv::Position(Follow.View.Pos);
-	const FRotator Rotation = (RCConv::Position(Follow.View.Look) - Location).Rotation();
-	if (bMenu)
-	{
-		// corre la cámara a la izquierda para que el ratón quede centrado en el hueco libre
-		const double Distance = FVector::Distance(RCConv::Position(Follow.View.Look), Location);
-		Location -= FRotationMatrix(Rotation).GetScaledAxis(EAxis::Y) * (Distance * HalfWidth * MenuPanel);
-	}
+	FRotator Rotation = (RCConv::Position(Follow.View.Look) - Location).Rotation();
+	// INTERFAZ: gira la cámara (antes la corría) para dejar al ratón en el hueco libre sin salirse de la escena del menú
+	if (bMenu) Rotation.Yaw -= FMath::RadiansToDegrees(FMath::Atan(HalfWidth * MenuPanel));
 	Camera->SetWorldLocationAndRotation(Location, Rotation);
 	const float Fill = RCLight::Get(TEXT("menu"), 15.f);
 	if (MenuLight->IsVisible() != (bMenu && Fill > 0.f)) MenuLight->SetVisibility(bMenu && Fill > 0.f);

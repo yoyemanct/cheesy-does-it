@@ -17,6 +17,7 @@
 #include "RCGame/RCDuelInput.h"
 #include "RCGame/RCEnvironment.h"
 #include "RCGame/RCLevelActor.h"
+#include "RCGame/RCMenuScene.h"
 #include "RCGame/RCPawn.h"
 #include "RCGame/RCSaveGame.h"
 #include "RCUI/SRCRoot.h"
@@ -50,8 +51,20 @@ namespace RCNames
 
 	const TCHAR* MouseId(int32 Index)
 	{
-		static const TCHAR* const Ids[] = {TEXT("blanco"), TEXT("canela"), TEXT("gris")};
+		static const TCHAR* const Ids[] = {TEXT("blanco"), TEXT("canela"), TEXT("gris"), TEXT("cacao")};
 		return Ids[FMath::Clamp(Index, 0, MouseCount - 1)];
+	}
+
+	// Los dos recorridos de prueba se parecen al video de referencia: solo salen con -RCTodos
+	bool LevelShown(int32 Index)
+	{
+		const FString Id = LevelId(Index);
+		if (Id != TEXT("nubes") && Id != TEXT("cocina")) return true;
+#if !UE_BUILD_SHIPPING
+		return FParse::Param(FCommandLine::Get(), TEXT("RCTodos"));
+#else
+		return false;
+#endif
 	}
 
 	FText LevelName(int32 Index)
@@ -94,6 +107,7 @@ namespace RCNames
 		{
 		case 1: return NSLOCTEXT("CheesyDoesIt", "MouseCinnamon", "Canela");
 		case 2: return NSLOCTEXT("CheesyDoesIt", "MouseSmoke", "Humo");
+		case 3: return NSLOCTEXT("CheesyDoesIt", "MouseCocoa", "Cacao");
 		default: return NSLOCTEXT("CheesyDoesIt", "MouseCrumb", "Miga");
 		}
 	}
@@ -129,6 +143,10 @@ bool ARCGameMode::Prepare()
 	Save = Cast<URCSaveGame>(UGameplayStatics::LoadGameFromSlot(SaveSlot(), 0));
 	if (!Save) Save = Cast<URCSaveGame>(UGameplayStatics::CreateSaveGameObject(URCSaveGame::StaticClass()));
 	Save->LevelIndex = FMath::Clamp(Save->LevelIndex, 0, RCNames::LevelCount - 1);
+	for (int32 Index = 0; Index < RCNames::LevelCount && !RCNames::LevelShown(Save->LevelIndex); ++Index)
+	{
+		if (RCNames::LevelShown(Index)) Save->LevelIndex = Index;
+	}
 	Save->WheelIndex = FMath::Clamp(Save->WheelIndex, 0, RCNames::WheelCount - 1);
 	Save->MouseIndex = FMath::Clamp(Save->MouseIndex, 0, RCNames::MouseCount - 1);
 
@@ -184,6 +202,12 @@ bool ARCGameMode::Prepare()
 		FString Lights;
 		if (FParse::Value(FCommandLine::Get(), TEXT("RCDuelLights="), Lights) && FFileHelper::LoadFileToStringArray(DuelLights, *Lights) && DuelLights.Num() > 0) RCLight::Set(DuelLights[0]);
 	}
+	FString UiFile;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RCUi="), UiFile) && FFileHelper::LoadFileToStringArray(UiLines, *UiFile))
+	{
+		bUnattended = true;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("RCCaptureDir="), CaptureDir)) CaptureDir = FPaths::ProjectSavedDir() / TEXT("Capturas");
+	}
 	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guardado] volumenes %.1f/%.1f/%.1f"), Save->MasterVolume, Save->MusicVolume, Save->SfxVolume);
 #endif
 
@@ -192,6 +216,7 @@ bool ARCGameMode::Prepare()
 	LevelActor = World->SpawnActor<ARCLevelActor>(ARCLevelActor::StaticClass(), FTransform::Identity, Spawn);
 	Environment = World->SpawnActor<ARCEnvironment>(ARCEnvironment::StaticClass(), FTransform::Identity, Spawn);
 	Burst = World->SpawnActor<ARCBurst>(ARCBurst::StaticClass(), FTransform::Identity, Spawn);
+	MenuScene = World->SpawnActor<ARCMenuScene>(ARCMenuScene::StaticClass(), FTransform::Identity, Spawn);
 	if (!LevelActor || !Environment || !Burst)
 	{
 		UE_LOG(LogCheesyDoesIt, Error, TEXT("No se pudieron crear los actores del juego."));
@@ -333,8 +358,48 @@ void ARCGameMode::StartDuel(int32 Players)
 	Accumulator = 0;
 	FinishIn = -1;
 	FadeTarget = 0.f;
-	Duel->Begin(this, LevelActor, Burst, DuelInput, Players);
+	Duel->Begin(this, LevelActor, Burst, DuelInput, Players, DuelMice);
+	if (DuelDevices.Num() > 0 && DuelInput.IsValid()) DuelInput->Assign(DuelDevices);
 	SetMode(ERCMode::Play);
+}
+
+// INTERFAZ: la sala ya decidió quién juega, con qué control y con qué ratón. La revancha repite el mismo reparto.
+void ARCGameMode::StartFriends(const std::vector<rcui::Seat>& Line)
+{
+	DuelMice.Reset();
+	DuelDevices.Reset();
+	for (const rcui::Seat& Seat : Line)
+	{
+		DuelMice.Add(Seat.Mouse);
+		DuelDevices.Add(Seat.State == rcui::Seat::EState::Free ? FRCDuelInput::Machine : Seat.Device);
+	}
+	StartDuel(DuelMice.Num());
+}
+
+void ARCGameMode::FillDuel(rcui::DuelView& Out) const
+{
+	if (!Duel || Duel->Count() == 0) return;
+	const rc::Duel* Rules = Duel->Rules();
+	Out.bActive = true;
+	Out.bDone = Duel->IsDone();
+	Out.Target = Rules ? Rules->Rules.Target : 5;
+	Out.Winner = Rules ? Rules->Winner : -1;
+	for (int32 Player = 0; Player < Duel->Count(); ++Player)
+	{
+		rcui::DuelPlayer Item;
+		Item.Name = TCHAR_TO_UTF8(*RCNames::MouseName(DuelMice.IsValidIndex(Player) ? DuelMice[Player] : Player).ToString());
+		Item.Points = Duel->Points(Player);
+		Item.bDouble = Duel->IsDouble(Player);
+		FVector2D At;
+		Item.bPin = DuelTag(Player, At);
+		if (Item.bPin) Item.Pin = {static_cast<float>(At.X), static_cast<float>(At.Y)};
+		Out.Players.push_back(Item);
+	}
+}
+
+bool ARCGameMode::MenuStage() const
+{
+	return Mode == ERCMode::Menu && !Duel && MenuScene && MenuScene->IsReady() && FCString::Strcmp(RCNames::LevelId(Save->LevelIndex), TEXT("paris")) == 0;
 }
 
 void ARCGameMode::DuelStartButton()
@@ -508,6 +573,24 @@ void ARCGameMode::TurnMenuCamera(double Amount)
 	if (Pawn && Mode == ERCMode::Menu) Pawn->Follow.Drag = rc::Clamp(Pawn->Follow.Drag + Amount, -2.6, 2.6);
 }
 
+void ARCGameMode::ChooseMeter(int32 Value)
+{
+	Save->MeterMode = Value;
+	SaveNow();
+}
+
+void ARCGameMode::ChooseShake(bool bOn)
+{
+	Save->bShake = bOn;
+	SaveNow();
+}
+
+void ARCGameMode::ChooseHints(bool bOn)
+{
+	Save->bHints = bOn;
+	SaveNow();
+}
+
 void ARCGameMode::ButtonSound()
 {
 	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->Play(ERCSound::Button);
@@ -563,11 +646,11 @@ void ARCGameMode::Finish()
 {
 	OldBest = BestTime(Save->LevelIndex);
 	bRecord = OldBest < 0 || Sim->Time < OldBest;
-	if (bRecord)
-	{
-		Save->BestTimes.Add(BestKey(Save->LevelIndex), Sim->Time);
-		SaveNow();
-	}
+	if (bRecord) Save->BestTimes.Add(BestKey(Save->LevelIndex), Sim->Time);
+	int32& Bits = Save->BestBits.FindOrAdd(FString(RCNames::LevelId(Save->LevelIndex)));
+	Bits = FMath::Max(Bits, BitsTaken());
+	Save->LevelBits.Add(FString(RCNames::LevelId(Save->LevelIndex)), BitsTotal());
+	SaveNow();
 	SetMode(ERCMode::End);
 }
 
@@ -600,13 +683,13 @@ void ARCGameMode::HandleEvents()
 			Dust.Speed = 1 + Event.Value * 0.12;
 			Dust.Up = 0.9;
 			Burst->Emit(FMath::Min(16, static_cast<int32>(Event.Value * 1.6)), S.X, S.Y + 0.05, S.Z, Dust);
-			Pawn->Follow.Shake = FMath::Min(0.12, Event.Value * 0.01);
+			Pawn->Follow.Shake = Save->bShake ? FMath::Min(0.12, Event.Value * 0.01) : 0.0;
 			Notify(ERCSound::Land, Event.Value, Here);
 			break;
 		}
 		case rc::EEvent::Bump:
 			Burst->Emit(6, S.X, S.Y + 0.5, S.Z, FRCBurstParams());
-			Pawn->Follow.Shake = 0.08;
+			Pawn->Follow.Shake = Save->bShake ? 0.08 : 0.0;
 			Notify(ERCSound::Bump, Event.Value, Here);
 			break;
 		case rc::EEvent::Fall:
@@ -723,6 +806,12 @@ void ARCGameMode::UpdateAudio(double RealDt)
 }
 
 #if RC_PRUEBAS
+// Shipping no escribe registro: cada resultado queda también en resumen.txt
+static void TellTest(const FString& Dir, const FString& Text)
+{
+	FFileHelper::SaveStringToFile(Text + LINE_TERMINATOR, *(Dir / TEXT("resumen.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+}
+
 void ARCGameMode::CaptureShot(const FString& Name)
 {
 	double Total = 0, Worst = 0;
@@ -777,8 +866,7 @@ void ARCGameMode::ScriptEnd()
 	const FString Result = FString::Printf(TEXT("%s t=%.2f meta=%d caidas=%d quesitos=%d fps=%.1f fps1%%=%.1f fpsmin=%.1f cuadros=%d guardado=%d vistas=%d"), *Name, ScriptStep * rc::FixedDt, Sim->bDone ? 1 : 0, Sim->Falls,
 		BitsTaken(), Total > 0 ? Count / Total : 0.0, Count > 0 ? 1.0 / CaptureFrames[FMath::Min(Count - 1, Count * 99 / 100)] : 0.0, Count > 0 ? 1.0 / CaptureFrames.Last() : 0.0, Count, bSaved ? 1 : 0, 1 + Others.Num());
 	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guion] %s"), *Result);
-	// Shipping no escribe registro: el resultado queda también en un archivo
-	FFileHelper::SaveStringToFile(Result + LINE_TERMINATOR, *(ScriptOut / TEXT("resumen.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+	TellTest(ScriptOut, Result);
 	SplitEnd();
 	Script.Reset();
 }
@@ -862,7 +950,9 @@ void ARCGameMode::SplitEnd()
 	for (int32 Mouse = 0; Mouse <= Others.Num(); ++Mouse)
 	{
 		const rc::Sim& S = Mouse ? *Others[Mouse - 1].Sim : *Sim;
-		UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guion] vigilancia raton %d en z=%.0f, %d caidas: %s"), Mouse + 1, S.Z, S.Falls, UTF8_TO_TCHAR(Watches[Mouse].Report().c_str()));
+		const FString Watched = FString::Printf(TEXT("vigilancia raton %d en z=%.0f, %d caidas: %s"), Mouse + 1, S.Z, S.Falls, UTF8_TO_TCHAR(Watches[Mouse].Report().c_str()));
+		UE_LOG(LogCheesyDoesIt, Display, TEXT("[Guion] %s"), *Watched);
+		TellTest(ScriptOut, Watched);
 	}
 	LevelActor->SimWorld.Sims.clear();
 }
@@ -969,14 +1059,94 @@ void ARCGameMode::DuelTest(double RealDt)
 	for (double Frame : CaptureFrames) Total += Frame;
 	CaptureFrames.Sort();
 	const int32 Count = CaptureFrames.Num();
-	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] partida %d jugadores=%d gana=%d puntos=%s rondas=%d t=%.1f caidas=%d fps=%.1f fps1%%=%.1f fpsmin=%.1f"), ++DuelPlayed, Duel->Count(), Duel->Rules()->Winner + 1, *Score,
+	const FString Result = FString::Printf(TEXT("partida %d jugadores=%d gana=%d puntos=%s rondas=%d t=%.1f caidas=%d fps=%.1f fps1%%=%.1f fpsmin=%.1f"), ++DuelPlayed, Duel->Count(), Duel->Rules()->Winner + 1, *Score,
 		Duel->Rules()->Round, Duel->Rules()->T, Falls, Total > 0 ? Count / Total : 0.0, Count > 0 ? 1.0 / CaptureFrames[FMath::Min(Count - 1, Count * 99 / 100)] : 0.0, Count > 0 ? 1.0 / CaptureFrames.Last() : 0.0);
-	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] vigilancia partida %d: %s"), DuelPlayed, *Duel->WatchReport());
+	const FString Watched = FString::Printf(TEXT("vigilancia partida %d: %s"), DuelPlayed, *Duel->WatchReport());
+	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] %s"), *Result);
+	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] %s"), *Watched);
+	TellTest(CaptureDir, Result);
+	TellTest(CaptureDir, Watched);
 	CaptureFrames.Reset();
 	DuelTime = 0;
 	if (DuelPlayed < DuelGames) { StartRun(); return; }
 	DuelPlayers = 0;
 	UKismetSystemLibrary::QuitGame(this, GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
+}
+
+void ARCGameMode::UiTest(double RealDt)
+{
+#if WITH_EDITOR
+	if (UiIndex == 0 && GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) return;
+#endif
+	if ((UiWait -= RealDt) > 0) return;
+	UiWait = 0.12; // cada orden en su cuadro, con tiempo para que la pantalla cambie
+	if (UiIndex >= UiLines.Num())
+	{
+		UiLines.Reset();
+		UKismetSystemLibrary::QuitGame(this, GetWorld()->GetFirstPlayerController(), EQuitPreference::Quit, false);
+		return;
+	}
+	FSlateApplication& App = FSlateApplication::Get();
+	TArray<FString> Part;
+	UiLines[UiIndex++].ParseIntoArrayWS(Part);
+	if (Part.Num() == 0 || Part[0].StartsWith(TEXT("#"))) return;
+	const FString Arg = Part.IsValidIndex(1) ? Part[1] : FString();
+	const auto Send = [&App](const FString& Name, bool bDown, bool bUp)
+	{
+		const FKey Key(*Name);
+		if (!Key.IsValid()) UE_LOG(LogCheesyDoesIt, Error, TEXT("[Interfaz] tecla desconocida: %s"), *Name);
+		const FKeyEvent Event(Key, FModifierKeysState(), 0, false, 0, 0);
+		if (bDown) App.ProcessKeyDownEvent(Event);
+		if (bUp) App.ProcessKeyUpEvent(Event);
+	};
+	if (Part[0] == TEXT("espera")) UiWait = FCString::Atod(*Arg);
+	else if (Part[0] == TEXT("foto"))
+	{
+		FScreenshotRequest::RequestScreenshot(CaptureDir / Arg + TEXT(".png"), true, false);
+		UiWait = 0.6;
+	}
+	else if (Part[0] == TEXT("tecla")) Send(Arg, true, true);
+	else if (Part[0] == TEXT("baja")) Send(Arg, true, false);
+	else if (Part[0] == TEXT("sube")) Send(Arg, false, true);
+	else if ((Part[0] == TEXT("mando") || Part[0] == TEXT("palanca")) && Part.Num() > 2)
+	{
+		const int32 Id = FCString::Atoi(*Arg);
+		const FInputDeviceId Device = FInputDeviceId::CreateFromInternalId(Id);
+		const FPlatformUserId User = FPlatformUserId::CreateFromInternalId(Id);
+		IPlatformInputDeviceMapper::Get().Internal_MapInputDeviceToUser(Device, User, EInputDeviceConnectionState::Connected);
+		if (Part[0] == TEXT("mando"))
+		{
+			App.OnControllerButtonPressed(FName(*Part[2]), User, Device, false);
+			App.OnControllerButtonReleased(FName(*Part[2]), User, Device, false);
+		}
+		else
+		{
+			App.OnControllerAnalog(EKeys::Gamepad_LeftX.GetFName(), User, Device, FCString::Atof(*Part[2]));
+			App.OnControllerAnalog(EKeys::Gamepad_LeftY.GetFName(), User, Device, Part.IsValidIndex(3) ? FCString::Atof(*Part[3]) : 0.f);
+		}
+	}
+	else if (Part[0] == TEXT("meta") && Sim)
+	{
+		Sim->Time = 71.5;
+		Finish();
+	}
+	else if (Part[0] == TEXT("gana") && Duel) Duel->TestWin(FCString::Atoi(*Arg) - 1);
+	else if (Part[0] == TEXT("estado"))
+	{
+		static const TCHAR* const Names[] = {TEXT("menu"), TEXT("juego"), TEXT("pausa"), TEXT("final")};
+		FString Text = FString::Printf(TEXT("%s: modo=%s nivel=%s"), *Arg, Names[static_cast<int32>(Mode)], RCNames::LevelId(Save->LevelIndex));
+		if (Duel)
+		{
+			for (int32 Player = 0; Player < Duel->Count(); ++Player)
+			{
+				const rc::Sim& S = *Duel->Rules()->Sims[Player];
+				Text += FString::Printf(TEXT(" | J%d %s %s puntos=%d x=%.2f z=%.2f"), Player + 1, RCNames::MouseId(DuelMice.IsValidIndex(Player) ? DuelMice[Player] : Player), Duel->IsBot(Player) ? TEXT("maquina") : TEXT("persona"), Duel->Points(Player), S.X, S.Z);
+			}
+		}
+		else if (Sim) Text += FString::Printf(TEXT(" t=%.2f z=%.2f"), Sim->Time, Sim->Z);
+		UE_LOG(LogCheesyDoesIt, Display, TEXT("[Captura] %s"), *Text);
+		TellTest(CaptureDir, Text);
+	}
 }
 
 // Pulsa por el mismo camino que el sistema: dos jugadores en el teclado, dos mandos simulados, pausa con Start y vuelta al menú
@@ -1175,7 +1345,9 @@ void ARCGameMode::Tick(float DeltaSeconds)
 	PauseTest(DeltaSeconds);
 	if (SweepLines.Num() > 0) LightSweep(DeltaSeconds);
 	if (DuelPlayers > 0) DuelTest(DeltaSeconds);
+	if (UiLines.Num() > 0) UiTest(DeltaSeconds);
 #endif
+	if (MenuScene) MenuScene->SetActorHiddenInGame(!MenuStage()); // sus casas ocupan el sitio del recorrido
 	if (Duel)
 	{
 		DuelTick(DeltaSeconds);
@@ -1231,6 +1403,17 @@ void ARCGameMode::Tick(float DeltaSeconds)
 		Sim->MoveWorld(Dt);
 		Sim->Phi = FMath::Sin(Clock * 1.3) * 0.05;
 		Sim->Yaw = -0.12 + FMath::Sin(Clock * 0.5) * 0.1;
+		// INTERFAZ: al empezar a jugar, NewRun vuelve a poner al ratón en la salida
+		if (MenuStage())
+		{
+			const rc::Vec3& Spot = MenuScene->Spot();
+			Sim->X = Spot.X;
+			Sim->Y = Spot.Y;
+			Sim->Z = Spot.Z;
+			Sim->Yaw += MenuScene->Turn();
+		}
+		Pawn->Follow.MenuTurn = MenuStage() ? MenuScene->Turn() : 0.0;
+		Pawn->Follow.MenuSway = MenuStage() ? MenuScene->Sway() : 0.28;
 	}
 	else Dt = 0;
 
@@ -1259,6 +1442,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
 	}
 	Burst->Update(Dt);
 	LevelActor->UpdateVisuals(Clock);
+	if (MenuStage()) MenuScene->Update(Sim->T);
 	Pawn->UpdateCamera(*Sim, Mode == ERCMode::Menu, Dt, Clock, ConfettiTime, Interface.IsValid() ? Interface->MenuFraction() : 0.0);
 #if RC_PRUEBAS
 	if (Script) SplitFrame(Dt);

@@ -3146,6 +3146,108 @@
    "fixedNormals": 0,
    "bytes": 28832,
    "nanite": false
+  },
+  {
+   "name": "SM_Menu_Tejados",
+   "triangles": 14718,
+   "min": [
+    -82.83200073242188,
+    -64,
+    -105.08799743652344
+   ],
+   "max": [
+    21.959999084472656,
+    19.360000610351562,
+    216.10000610351562
+   ],
+   "materials": [
+    "M_tjFac_e6cda6",
+    "M_tjFac_f1dfbd",
+    "M_tjFac_ead3ac",
+    "M_tjFac_f5e7cc",
+    "M_tjFac_eedab8",
+    "M_tjZincL_9bafc0",
+    "M_tjZincL_8fa4b8",
+    "M_tjZincL_768da6",
+    "M_tjPiedra_e6cda6",
+    "M_tjPiedra_3a3550",
+    "M_tjPiedra_9bafc0",
+    "M_tjPiedra_ffc271",
+    "M_tjPiedra_a98468",
+    "M_tjPiedra_b5552f",
+    "M_tjPiedra_f1dfbd",
+    "M_tjPiedra_ead3ac",
+    "M_tjPiedra_f5e7cc",
+    "M_tjPiedra_8fa4b8",
+    "M_tjPiedra_eedab8",
+    "M_tjPiedra_768da6",
+    "M_tjChalk",
+    "M_tjZinc",
+    "M_tjGlass",
+    "M_tjCream",
+    "M_tjIron",
+    "M_tjZincN_c3d2e2",
+    "M_tjFacN_f1dfbd",
+    "M_tjMedianera",
+    "M_tjTecho",
+    "M_tjCoral",
+    "M_menuVentana",
+    "M_tjBrick",
+    "M_tjPot",
+    "M_tjWire",
+    "M_tjBulb",
+    "M_tjBird",
+    "M_tjBird2",
+    "M_tjBill",
+    "M_1a1514",
+    "M_tjBulb2"
+   ],
+   "bytes": 4431720,
+   "vertices": 44154,
+   "nanite": false,
+   "file": "SM_Menu_Tejados.glb"
+  },
+  {
+   "name": "SM_Menu_Paloma",
+   "triangles": 428,
+   "min": [
+    -0.30000001192092896,
+    -0.2549999952316284,
+    -0.8799999952316284
+   ],
+   "max": [
+    0.30000001192092896,
+    0.3400000035762787,
+    1.25
+   ],
+   "materials": [
+    "M_menuPaloma"
+   ],
+   "bytes": 42252,
+   "vertices": 1284,
+   "nanite": false,
+   "file": "SM_Menu_Paloma.glb"
+  },
+  {
+   "name": "SM_Menu_Ala",
+   "triangles": 23,
+   "min": [
+    0,
+    0.07999999821186066,
+    -0.3400000035762787
+   ],
+   "max": [
+    1.7000000476837158,
+    0.07999999821186066,
+    0.3338888883590698
+   ],
+   "materials": [
+    "M_menuPaloma"
+   ],
+   "bytes": 3440,
+   "vertices": 69,
+   "nanite": false,
+   "file": "SM_Menu_Ala.glb"
   }
  ]
 }

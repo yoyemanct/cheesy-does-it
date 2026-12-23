@@ -27,3 +27,11 @@ Problema: Unreal bajaba los sonidos mono 6 dB más que la música. Opciones: mul
 - En el primer arranque el juego gasta 84 s de procesador (12 núcleos ocupados), y 21 s en el repetido. Encaja con preparar efectos gráficos, pero no lo demuestra.
 - El precacheo de PSO ya viene activado en 5.9 (`GPSOPrecaching = 1`), así que no había nada que activar. Se probaron tres ajustes (precacheo apagado, sin shaders globales, modo 1), una vez cada uno. No vale para decidir: el control solo ya varía de 7 a 18 s y no se comprobó que el ajuste llegara al juego. Se deja el valor por defecto.
 - No usar `-clearPSODriverCache` para medir: borra la caché gráfica de otros juegos del PC.
+
+## París con sus mallas finales (22-12-2026)
+- Mallas rojas: Interchange rellena de rojo los colores de vértice que faltan cuando solo algunas piezas los traen. `whiten()` en import_assets.py los pone en blanco.
+- Ratón rosado y sombras moradas: 12 variantes medidas contra referencia_arte.jpg. Ganó corregir el color del relleno del cielo (0,48 / 1 / 0,64) y no el del sol, que habría cambiado las luces buenas.
+- Halos y humo: esferas instanciadas sin luces. El agua calcula el reflejo del cielo por fórmula.
+- Caída al faldón: vuelve sola a los 0,77 s y cuenta una caída. Se detecta por la pieza tocada (`lost`), no por la altura.
+- Ruta completa a 1920x1080: 87,7 fps de media y 63,9 en el 1 % peor. Cuadros lentos solo en el primer segundo tras cargar.
+- Paquete: `Tests/empaquetar.ps1` y `Tests/probar_paquete.ps1` (lo abre, pulsa el menú y fotografía).

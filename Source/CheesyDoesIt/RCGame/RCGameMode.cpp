@@ -57,7 +57,7 @@ namespace RCNames
 
 	FText LevelHint(int32 Index)
 	{
-		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParisHint", "Dos cestas, un globo y un gato");
+		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParisHint", "Un globo y un gato dormido");
 		return Index == 1 ? NSLOCTEXT("CheesyDoesIt", "LevelKitchenHint", "Libros, ollas y una torta") : NSLOCTEXT("CheesyDoesIt", "LevelCloudsHint", "Tablones, saltos y péndulos");
 	}
 

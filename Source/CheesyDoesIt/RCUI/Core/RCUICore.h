@@ -119,11 +119,14 @@ namespace rcui
 		bool bMeter = false;                    // el ratón está sobre la rueda y se puede proyectar
 		Vec2 Mouse{0.5f, 0.62f}, Ring;          // fracciones de la pantalla
 		double Charge = -1;                     // negativo = sin anillo
+		bool bLessons = false;                  // el lugar enseña a jugar: sus avisos sustituyen a los generales
+		std::string Lesson;                     // "rodar", "girar", "equilibrio", "frenar", "saltar", "cargar", "todo" o vacío
 		std::string Message;
 		double MessageOpacity = 0, Fade = 0;
 		// catálogo y guardado
 		std::vector<Level> Levels;
 		int LevelIndex = 0, WheelIndex = 0, MouseIndex = 0; // LevelIndex es posición en Levels
+		bool bNewcomer = false;                 // nunca terminó un lugar: «Jugar» va derecho a Levels[LevelIndex]
 		std::vector<Wheel> Wheels;
 		std::vector<std::string> Mice;
 		bool bEasy = true, bShake = true, bHints = true;

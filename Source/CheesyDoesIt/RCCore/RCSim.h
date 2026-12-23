@@ -42,7 +42,7 @@ namespace rc
 
 	// Pulley y PulleyMate son las dos cestas de una polea: van seguidas en la lista (A y luego B).
 	// Los que van antes de Pulley solo dependen del reloj; de Pulley en adelante los mueve StepReactive.
-	enum class EMover { Slide, Pendulum, Sink, Bellows, Pulley, PulleyMate, Balloon };
+	enum class EMover { Slide, Pendulum, Sink, Bellows, Glide, Pulley, PulleyMate, Balloon };
 
 	struct Mover
 	{
@@ -54,6 +54,10 @@ namespace rc
 		double Beat = 1, Cycle = 4, Down = 1, Ramp = 0.16;
 		// placa de fuelle (Bellows): se aleja Amp metros hacia delante; abre en Open compases, espera Hold, cierra en Open y espera Shut
 		double Open = 1, Hold = 1, Shut = 1;
+		// pieza de ida y vuelta (Glide): en cada Cycle espera Start, avanza (X, Y, Z) en Open, se queda Hold y vuelve en Shut.
+		// Con bBack su sitio de los datos es el del final: empieza desplazada y llega a él, como un toldo que se abre
+		double Start = 0;
+		bool bBack = false;
 		// estado
 		double OX = 0, OY = 0, OZ = 0;           // desplazamiento actual
 		double Angle = 0;                        // péndulo: giro en Z
@@ -70,6 +74,12 @@ namespace rc
 	double Sunk(const Mover& M, double Time);
 	// cuánto está abierta una placa de fuelle: 0 cerrada, 1 abierta
 	double Opened(const Mover& M, double Time);
+	// cuánto ha avanzado una pieza de ida y vuelta: 0 en espera, 1 al final
+	double Glided(const Mover& M, double Time);
+	// avisa desde Lead compases antes de volver hasta que termina
+	bool Leaving(const Mover& M, double Time, double Lead = 0.6);
+	// compases desde el comienzo del ciclo
+	double CycleBeat(const Mover& M, double Time);
 	// el disco avisa (luz azul) desde Lead compases antes de hundirse hasta que vuelve
 	bool Warned(const Mover& M, double Time, double Lead = 0.6);
 

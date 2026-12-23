@@ -149,16 +149,8 @@ float3 nubes(float2 p, float2 o, float t)
 """ % (vec(k["luz"]), vec(k["n0"]), vec(k["n1"]), vec(k["v"])), "return f.nubes(P, O, T);")
 
 
-def haze():
-    """Bruma de París. Entradas: P (x, z del mundo), O (x, z de la cámara), T, Alfa, Escala. Devuelve float4 (color y opacidad)."""
-    return _wrap(NOISE + """
-float bl(float2 p)
-{
-    float a = 0.5, s = 0.0;
-    for (int i = 0; i < 4; i++) { s += a * n(p); p = turn(p); a *= 0.5; }
-    return s;
-}
-float3 ocaso(float3 v)
+SUNSET = unit(-.40, .05, -.9)  # hacia el sol que se ve en París y en el puerto
+DUSK = """float3 ocaso(float3 v)
 {
     float3 sol = %s;
     float y = max(v.y, 0.0), a = dot(normalize(v.xz + 0.00001), normalize(sol.xz));
@@ -169,7 +161,19 @@ float3 ocaso(float3 v)
     float k = max(dot(v, sol), 0.0);
     return c * 0.62 + float3(1.0, 0.31, 0.06) * (pow(k, 60.0) * 0.5 + pow(k, 9.0) * 0.12);
 }
-float4 bruma(float2 w, float2 o, float t, float alfa, float escala)
+""" % vec(SUNSET)
+
+
+def haze():
+    """Bruma de París. Entradas: P (x, z del mundo), O (x, z de la cámara), T, Alfa, Escala. Devuelve float4 (color y opacidad)."""
+    return _wrap(NOISE + """
+float bl(float2 p)
+{
+    float a = 0.5, s = 0.0;
+    for (int i = 0; i < 4; i++) { s += a * n(p); p = turn(p); a *= 0.5; }
+    return s;
+}
+""" + DUSK + """float4 bruma(float2 w, float2 o, float t, float alfa, float escala)
 {
     float2 e = w - o, p = w * escala + float2(t * 0.012, 0.0);
     float d = length(e), a = bl(p), b = bl(p + float2(0.22, 0.12)), l = clamp((a - b) * 3.0 + 0.5, 0.0, 1.0);
@@ -177,7 +181,7 @@ float4 bruma(float2 w, float2 o, float t, float alfa, float escala)
     c = lerp(c, ocaso(normalize(float3(e.x, d * 0.05, e.y))) * 0.9, smoothstep(250.0, 1100.0, d) * 0.7);
     return float4(c, smoothstep(0.22, 0.62, a + 0.12) * alfa * (1.0 - smoothstep(700.0, 1500.0, d)));
 }
-""" % vec(unit(-.40, .05, -.9)), "return f.bruma(P, O, T, Alfa, Escala);")
+""", "return f.bruma(P, O, T, Alfa, Escala);")
 
 
 def halo():
@@ -287,11 +291,115 @@ def blob():
 return 1.0 - pow(1.0 - (k < 0.5 ? lerp(0.85, 0.5, k * 2.0) : 1.0 - k), 2.2);"""
 
 
-def clear():
+def clear(fog=None):
     """Dibujo con luz propia que la niebla no debe apagar: se le quita por adelantado lo que la niebla le hará. Entradas: C (dibujo), F, D (cm a la cámara)."""
-    color, start, density = WORKSHOP_FOG
+    color, start, density = fog or WORKSHOP_FOG
     return """float paso = exp2(-max(D * 0.01 - %.2f, 0.0) * %.5f);
-return max((C * F - %s * (1.0 - paso)) / paso, 0.0);""" % (start, density / 10, vec(linear(color)))
+return max((C * F - %s * (1.0 - paso)) / paso, 0.0);""" % (start, density / 10, vec(color if isinstance(color, tuple) else linear(color)))
+
+
+# ---------- puerto de los cerros ----------
+# color medio del cielo a ras del mar, metros hasta donde empieza y densidad: los mismos que ARCEnvironment::ApplySky
+
+
+def harbor_sky():
+    """Cielo del puerto (tjSky): ocaso, nubes, estrellas, sol y luna. Entradas: V (dirección, ejes del prototipo), T."""
+    return _wrap(NOISE + DUSK + """
+float fb(float2 p)
+{
+    float a = 0.5, s = 0.0;
+    for (int i = 0; i < 5; i++) { s += a * n(p); p = turn(p); a *= 0.5; }
+    return s;
+}
+float3 todo(float3 v, float t)
+{
+    float3 sol = %s, c = ocaso(v);
+    float y = v.y;
+    c += float3(3.4, 1.15, 0.22) * smoothstep(0.99945, 0.99965, dot(v, sol)) * step(-0.01, y);
+    if (y <= 0.0) return c;
+    float a = dot(normalize(v.xz), normalize(sol.xz));
+    float2 q = v.xz / (y + 0.09), p = float2(q.x * 0.55 + q.y * 0.25, q.y * 1.5) + float2(t * 0.006, 3.0);
+    float s = fb(p), s2 = fb(p + float2(-0.12, 0.16));
+    float den = smoothstep(0.50, 0.74, s) * smoothstep(0.015, 0.09, y) * (1.0 - smoothstep(0.45, 0.85, y));
+    float lit = clamp((s - s2) * 6.0 + 0.45, 0.0, 1.0);
+    float3 cl = lerp(float3(0.10, 0.05, 0.17), lerp(float3(0.42, 0.12, 0.24), float3(1.25, 0.38, 0.12), smoothstep(0.2, 1.0, a)), lit * (1.0 - smoothstep(0.1, 0.6, y) * 0.55));
+    c = lerp(c, cl, den * 0.8);
+    float2 g = float2(atan2(v.x, v.z) * 90.0, y * 110.0), id = floor(g);
+    float r = h(id);
+    float2 o = float2(h(id + 7.0), h(id + 13.0)) * 0.6 + 0.2;
+    c += float3(0.9, 0.85, 1.0) * (1.0 - smoothstep(0.0, 0.10, length(frac(g) - o))) * step(0.93, r) * smoothstep(0.2, 0.45, y) * (1.0 - den) * (0.6 + 0.4 * sin(t * 2.0 + r * 400.0));
+    float3 mo = normalize(float3(0.62, 0.36, -0.75));
+    float md = distance(v, mo), mc = distance(v, normalize(mo + float3(-0.016, 0.008, 0.0)));
+    return c + float3(1.3, 1.15, 0.95) * (1.0 - smoothstep(0.0262, 0.0275, md)) * smoothstep(0.0235, 0.0255, mc) + float3(0.25, 0.2, 0.35) * exp(-md * 18.0) * 0.35;
+}
+""" % vec(SUNSET), "return f.todo(normalize(V), T);")
+
+
+def harbor_sea(lights):
+    """Mar del puerto (tjWater): refleja el ocaso y las luces del muelle, los barcos y el faro.
+    Entradas: P (punto del mar), O (cámara), en metros y ejes del prototipo; T. lights: lista de [x, y, z]."""
+    each = "".join("    c += luz(%s, w, o, a, pl, g.x, brillo);\n" % vec(q) for q in lights)
+    return _wrap(NOISE + DUSK + """
+float3 luz(float3 q, float3 w, float3 o, float2 a, float pl, float gx, float brillo)
+{
+    float2 e = q.xz - o.xz;
+    float ql = length(e);
+    float2 b = e / ql;
+    float off = abs(a.x * b.y - a.y * b.x) * pl + gx * 3.0;
+    float along = (1.0 - smoothstep(ql - 6.0, ql + 2.0, pl)) * exp(-max(0.0, ql - pl) / (18.0 + (q.y - w.y) * 2.2));
+    return float3(1.0, 0.55, 0.2) * exp(-off * off * 0.10) * along * brillo;
+}
+float3 mar(float3 w, float3 o, float t)
+{
+    float3 e = w - o, sol = SOL;
+    float d = length(e), fd = 1.0 / (1.0 + d * 0.0016);
+    float3 v = e / d;
+    float2 p = w.xz;
+    float2 g = float2(n(p * float2(0.035, 0.13) + t * 0.25) - 0.5, n(p * float2(0.05, 0.17) + 9.0 - t * 0.3) - 0.5)
+        + 0.6 * float2(n(p * float2(0.12, 0.45) + t * 0.6) - 0.5, n(p * float2(0.14, 0.5) + 4.0 - t * 0.7) - 0.5);
+    float3 N = normalize(float3(g.x * 0.16 * fd, 1.0, g.y * 0.34 * fd)), r = reflect(v, N);
+    r.y = abs(r.y) + 0.015;
+    float fr = 0.16 + 0.84 * pow(1.0 - max(dot(-v, N), 0.0), 3.0);
+    float3 c = lerp(float3(0.018, 0.028, 0.075), ocaso(normalize(r)), clamp(fr, 0.0, 1.0) * 0.82);
+    c += float3(2.6, 1.0, 0.32) * pow(max(dot(normalize(r), normalize(float3(sol.x, 0.07, sol.z))), 0.0), 420.0) * 1.1;
+    float2 a = normalize(v.xz);
+    float pl = length(e.xz), brillo = 0.35 + 1.1 * n(p * float2(0.1, 0.8) + t);
+LUCES
+    // el material no lleva la niebla de Unreal: la distancia ya va aquí
+    return lerp(c, ocaso(normalize(float3(v.x, 0.03, v.z))) * 0.75, (1.0 - exp(-max(d - 500.0, 0.0) / 1500.0)) * 0.85);
+}
+""".replace("LUCES\n", each).replace("SOL;", vec(SUNSET) + ";"), "return f.mar(P, O, T);")
+
+
+def harbor_beam():
+    """Haz del faro. Entradas: N, V, UV (V = 1 en la punta, a 620 m), F."""
+    return """float e = pow(abs(dot(normalize(N), normalize(V))), 1.6);
+return float3(1.0, 0.48, 0.24) * e * pow(saturate(1.0 - UV.y), 2.4) * smoothstep(0.0, 0.02, UV.y) * F;"""
+
+
+FLAG = (6.0, 4.0)  # ancho y alto en metros
+
+
+def harbor_flag():
+    """Tela de la bandera: cuánto se mueve cada punto, en metros (ancho, alto, fondo). Entradas: UV (V = 1 arriba), S (fase)."""
+    return _wrap("""
+float3 punto(float2 uv, float s)
+{
+    float v = (uv.y - 0.5) * %.1f, e = pow(max(uv.x, 0.00001), 0.8), w = uv.x * 7.2 - s * 2.0 + v * 0.22;
+    return float3(-0.035 * uv.x * %.1f * e, -0.08 * uv.x * uv.x * %.1f + 0.05 * sin(w * 0.9) * e, e * (0.42 * sin(w) + 0.16 * sin(w * 2.1 + 1.0)));
+}
+""" % (FLAG[1], FLAG[0], FLAG[1]), "return f.punto(UV, S);")
+
+
+def harbor_flag_normal():
+    """Hacia dónde mira la tela, en ejes del prototipo. Entradas: UV, S."""
+    width, high = FLAG
+    code = harbor_flag()
+    head = code[:code.rindex("return ")]
+    return head + """float2 q = float2(clamp(UV.x, 0.01, 0.99), UV.y);
+float3 du = (f.punto(q + float2(0.01, 0.0), S) - f.punto(q - float2(0.01, 0.0), S)) / 0.02 + float3(%.1f, 0.0, 0.0);
+float3 dv = (f.punto(q + float2(0.0, 0.01), S) - f.punto(q - float2(0.0, 0.01), S)) / 0.02 + float3(0.0, %.1f, 0.0);
+return normalize(cross(du, dv));""" % (width, high)
 
 
 if __name__ == "__main__":  # para Tests/ver_cielo.cjs

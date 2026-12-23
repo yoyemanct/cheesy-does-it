@@ -179,7 +179,7 @@ def make_pipelines(name):
     put(meshes, "build_nanite", False)  # decided per mesh in finish_mesh
     put(common, "bake_meshes", True)
     put(common, "recompute_normals", False)
-    put(common, "use_full_precision_u_vs", name.endswith("_Static"))  # plank UVs run far outside 0..1
+    put(common, "use_full_precision_u_vs", name.endswith("_Static") or "_Cueva_" in name)  # plank UVs run far outside 0..1; the cave keeps material data in its UVs
     # UNVERIFIED: Python spelling of the enum value
     put(common, "vertex_color_import_option",
         lambda: enum_value("InterchangeVertexColorImportOption", "IVCIO_REPLACE", "REPLACE"))

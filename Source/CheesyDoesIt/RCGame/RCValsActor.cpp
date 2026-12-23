@@ -17,6 +17,7 @@
 #include "CheesyDoesIt.h"
 #include "RCGame/RCAssets.h"
 #include "RCGame/RCAudioSubsystem.h"
+#include "RCGame/RCEnvironment.h"
 #include "RCGame/RCLevelActor.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -86,6 +87,7 @@ namespace RCValsFile
 		return Found;
 	}
 
+	constexpr int32 HarborPuffs = 8; // bocanadas por chimenea
 	static const TCHAR* const ColorName = TEXT("Color");
 	static const TCHAR* const StrengthName = TEXT("Fuerza");
 	static const TCHAR* const WindowName = TEXT("EmissiveStrength"); // parámetro de los materiales que crea Interchange desde glTF
@@ -142,6 +144,16 @@ void ARCVals::Clear()
 	Key = nullptr;
 	DialLight = nullptr;
 	Moon = nullptr;
+	WarnEdges.Reset();
+	Awnings.Reset();
+	Riders.Reset();
+	CableWheels.Reset();
+	Birds.Reset();
+	Boats.Reset();
+	Chimneys.Reset();
+	Smoke = Flash = nullptr;
+	Beam = Cat = FarCars[0] = FarCars[1] = nullptr;
+	Flag = nullptr;
 	Route.clear();
 	Progress = Chime = 0;
 	bKeySet = bRunnerDone = false;
@@ -150,6 +162,12 @@ void ARCVals::Clear()
 	Record = Horn = Dome = Sea = nullptr;
 	Sky.Reset();
 	HeardAt = -1;
+	Lessons.Reset();
+	Candles.clear();
+	Cues.Reset();
+	CandleGlow = nullptr;
+	Boat = BoatFlame = nullptr;
+	if (URCAudioSubsystem* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<URCAudioSubsystem>() : nullptr) Audio->SetAmbient(FString(), 0.f);
 	TArray<USceneComponent*> Old;
 	GetComponents(Old);
 	for (USceneComponent* Component : Old)
@@ -223,16 +241,16 @@ void ARCVals::LightSlots(UStaticMeshComponent& Part)
 		if (Name.Contains(TEXT("M_ciLuz")) && Steady) Part.SetMaterial(Index, Steady);
 		else if (Name.Contains(TEXT("M_tjBulb2")) && Bulb2) Part.SetMaterial(Index, Bulb2);
 		else if (Name.Contains(TEXT("M_tjBulb")) && Bulb) Part.SetMaterial(Index, Bulb);
-		else if (Name.Contains(TEXT("M_tjFac")) || Name.Contains(TEXT("M_mdTapa")))
+		else if ((Name.Contains(TEXT("M_tjFac")) && Sky != TEXT("puerto")) || Name.Contains(TEXT("M_puFac")) || Name.Contains(TEXT("M_mdTapa")))
 		{
-			// fachadas de París y tapa de la guitarra: solo late la fuerza de la ventana, el dibujo sigue siendo el importado
+			// fachadas de París y del puerto, y tapa de la guitarra: solo late la fuerza de la ventana, el dibujo sigue siendo el importado
 			UMaterialInstanceDynamic* Window = Part.CreateDynamicMaterialInstance(Index);
 			float Base = 0;
 			if (!Window) continue;
 			if (Window->GetScalarParameterValue(FHashedMaterialParameterInfo(RCValsFile::WindowName), Base) && Base > 0)
 			{
 				Windows.Add(Window);
-				WindowBeat.Add(Name.Contains(TEXT("M_mdTapa")) ? FVector2f(0.867f, 0.467f) * Base : FVector2f(0.85f, 0.4f) * Base);
+				WindowBeat.Add(Name.Contains(TEXT("M_mdTapa")) ? FVector2f(0.867f, 0.467f) * Base : FVector2f(0.85f, Name.Contains(TEXT("M_puFac")) ? 0.25f : 0.4f) * Base);
 			}
 			else UE_LOG(LogCheesyDoesIt, Warning, TEXT("%s no tiene el parámetro %s: sus ventanas no laten."), *Name, RCValsFile::WindowName);
 		}
@@ -263,7 +281,8 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
 	}
 	Beat = FMath::Max(Num(Json, TEXT("compas"), 180.0 / 168.0), 0.01);
 	Sky = Str(Json, TEXT("cielo"));
-	const bool bParis = Sky.IsEmpty(), bPlaza = Sky == TEXT("plaza"), bWorkshop = Sky == TEXT("taller");
+	const bool bParis = Sky.IsEmpty(), bPlaza = Sky == TEXT("plaza"), bWorkshop = Sky == TEXT("taller"), bCave = Sky == TEXT("cueva"), bHarbor = Sky == TEXT("puerto");
+	ReadCues(Json);
 	if (bParis)
 	{
 		Bulb = Light(Hex(TEXT("ffc36b")), 2.2f);
@@ -271,6 +290,8 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
 	}
 	else if (bPlaza) PaintPlaza();
 	else if (bWorkshop) PaintWorkshop();
+	else if (bCave) PaintCave();
+	else if (bHarbor) PaintHarbor();
 	else Steady = Light(Hex(TEXT("ffc261")), 1.7f);
 
 	// luces de las mallas que ya puso el nivel
@@ -306,17 +327,7 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
 
 	UStaticMesh* Ball = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	// halos: esferas aditivas que se apagan hacia el borde. Los de París ya los pone ARCLevelActor::DressParis
-	if (UInstancedStaticMeshComponent* Halos = bParis ? nullptr : AddInstances(Ball, Material(TEXT("M_RC_Halo")), 3))
-	{
-		for (const FObj& Item : List(Json, TEXT("halos")))
-		{
-			const FLinearColor Color = Hex(*Str(Item, TEXT("c"))) * static_cast<float>(Num(Item, TEXT("a"), 1));
-			const int32 Index = Halos->AddInstance(FTransform(FQuat::Identity, RCConv::Position(Num(Item, TEXT("x")), Num(Item, TEXT("y")), Num(Item, TEXT("z"))), FVector(Num(Item, TEXT("r"), 1))));
-			Halos->SetCustomDataValue(Index, 0, Color.R);
-			Halos->SetCustomDataValue(Index, 1, Color.G);
-			Halos->SetCustomDataValue(Index, 2, Color.B, true);
-		}
-	}
+	if (!bParis) AddHalos(Json);
 
 	if (bParis)
 	{
@@ -428,7 +439,7 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
 		Dome = AddShape(Ball, Paint);
 		if (Dome)
 		{
-			Dome->SetRelativeScale3D(FVector(1800)); // 900 m de radio
+			Dome->SetRelativeScale3D(FVector(bHarbor ? 6000 : 1800)); // 900 m de radio; en el puerto, 3 km, detrás de los cerros
 			Dome->SetCastShadow(false);
 			Dome->bAffectDynamicIndirectLighting = false;
 			Dome->bAffectDistanceFieldLighting = false;
@@ -436,9 +447,11 @@ void ARCVals::Load(const FString& LevelId, ARCLevelActor& Level)
 		}
 	}
 	AddPieces(Json);
-	if (bPlaza || bWorkshop)
+	if (bPlaza || bWorkshop || bCave || bHarbor)
 	{
 		if (bPlaza) DressPlaza(Json);
+		else if (bCave) DressCave(Json);
+		else if (bHarbor) DressHarbor(Json, Level);
 		else DressWorkshop(Json);
 		return;
 	}
@@ -525,8 +538,8 @@ void ARCVals::DressPlaza(const TSharedPtr<FJsonObject>& Json)
 	}
 
 	// luz de los arcos encendidos: haz, aro y brasa sobre la tarima
-	UMaterialInterface* Beam = Material(TEXT("M_RC_Haz"));
-	UMaterialInstanceDynamic* BeamPaint = Beam ? UMaterialInstanceDynamic::Create(Beam, this) : nullptr;
+	UMaterialInterface* BeamBase = Material(TEXT("M_RC_Haz"));
+	UMaterialInstanceDynamic* BeamPaint = BeamBase ? UMaterialInstanceDynamic::Create(BeamBase, this) : nullptr;
 	UMaterialInstanceDynamic* RingPaint = Light(Hex(TEXT("ffb43a")), 1.f);
 	ArchPaints.Add(BeamPaint);
 	ArchPaints.Add(RingPaint);
@@ -738,11 +751,11 @@ void ARCVals::LightWorkshop()
 	Key->SetOuterConeAngle(35.5f);
 	Key->SetCastShadows(true);
 	// en el prototipo estas dos caen con la distancia algo más despacio que en la realidad: se compensa a la distancia del camino
-	UPointLightComponent* Lamp = AddLight<UPointLightComponent>(TEXT("ffb765"), 1.f);
-	Lamp->SetIntensityUnits(ELightUnits::Candelas);
-	Lamp->SetIntensity(1050.f);
-	Lamp->SetAttenuationRadius(6000.f);
-	Lamp->SetRelativeLocation(RCConv::Position(-25, 8.5, -63));
+	UPointLightComponent* Warm = AddLight<UPointLightComponent>(TEXT("ffb765"), 1.f);
+	Warm->SetIntensityUnits(ELightUnits::Candelas);
+	Warm->SetIntensity(1050.f);
+	Warm->SetAttenuationRadius(6000.f);
+	Warm->SetRelativeLocation(RCConv::Position(-25, 8.5, -63));
 	DialLight = AddLight<UPointLightComponent>(TEXT("ffb04a"), 1.f);
 	DialLight->SetIntensityUnits(ELightUnits::Candelas);
 	DialLight->SetAttenuationRadius(7500.f);
@@ -752,6 +765,13 @@ void ARCVals::LightWorkshop()
 void ARCVals::Follow(const rc::Sim& Runner, double Dt)
 {
 	bRunnerDone = Runner.bDone;
+	if (CandleGlow)
+	{
+		rc::Vec3 Where;
+		const double Power = rc::CandleLight(Candles, {Runner.X, Runner.Y + 1.2, Runner.Z}, Where);
+		CandleGlow->SetWorldLocation(RCConv::Position(Where));
+		CandleGlow->SetIntensity(static_cast<float>(Power * RCLight::Get(TEXT("cvela"), 1.f)));
+	}
 	if (Route.size() < 2) return;
 	const double Forward = -Runner.Z, Goal = Runner.bDone ? 1.0 : FMath::Min(0.985, rc::RouteProgress(Route, Runner.X, Forward));
 	Progress += (Goal - Progress) * (1 - FMath::Exp(-3 * Dt));
@@ -800,6 +820,414 @@ void ARCVals::UpdateWorkshop(double Time, double Beating)
 	}
 }
 
+// ---------- cueva ----------
+void ARCVals::PaintCave()
+{
+	for (const TCHAR* Slot : {TEXT("M_cuPiedra"), TEXT("M_cuPieza"), TEXT("M_cuTecho"), TEXT("M_cuCartel")})
+	{
+		UMaterialInterface* Base = RCValsFile::Material(Slot);
+		if (Base) Paints.Add(Slot, UMaterialInstanceDynamic::Create(Base, this));
+	}
+}
+
+void ARCVals::Quiet(UStaticMeshComponent& Part)
+{
+	Part.bAffectDynamicIndirectLighting = false;
+	Part.bAffectDistanceFieldLighting = false;
+	Part.bVisibleInRayTracing = false;
+	Part.SetLightingChannels(false, false, true); // el sol da en los canales 0 y 2; la luz de las velas, solo en el 0
+	Part.MarkRenderStateDirty();
+}
+
+void ARCVals::DressCave(const TSharedPtr<FJsonObject>& Json)
+{
+	using namespace RCValsFile;
+	TArray<UStaticMeshComponent*> LevelParts;
+	LevelActor->GetComponents(LevelParts);
+	for (UStaticMeshComponent* Part : LevelParts)
+	{
+		for (const FName& Slot : Part->GetMaterialSlotNames())
+		{
+			if (!Slot.ToString().Contains(TEXT("M_cu"))) continue;
+			Quiet(*Part);
+			break;
+		}
+	}
+	// el techo y el fondo no hacen sombra: el sol entra recortado en haces (M_RC_Cueva_Sol)
+	for (const TCHAR* Name : {TEXT("SM_Cueva_Lejos"), TEXT("SM_Cueva_Techo"), TEXT("SM_Cueva_Carteles")})
+	{
+		UStaticMeshComponent* Part = AddMesh(Name);
+		if (!Part) continue;
+		Quiet(*Part);
+		Part->SetCastShadow(false);
+	}
+	Boat = AddMesh(TEXT("SM_Cueva_Barca"));
+	if (Boat) Quiet(*Boat);
+
+	for (const TCHAR* Name : {TEXT("Lago"), TEXT("Haces"), TEXT("Halo"), TEXT("Cascada"), TEXT("Motas")})
+	{
+		UMaterialInterface* Paint = Material(FString(TEXT("M_RC_Cueva_")) + Name);
+		UStaticMeshComponent* Part = Paint ? AddMesh(FString(TEXT("SM_Cueva_")) + Name, Paint) : nullptr;
+		if (!Part) continue;
+		Part->SetCastShadow(false);
+		if (FCString::Strcmp(Name, TEXT("Lago")) == 0) Part->SetTranslucentSortPriority(-10); // detrás de todas las luces
+		if (FCString::Strcmp(Name, TEXT("Motas")) == 0) Part->SetBoundsScale(1.1f);           // el material las mueve 80 cm
+	}
+
+	UStaticMesh* Ball = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	UMaterialInterface* Flame = Material(TEXT("M_RC_Cueva_Llama"));
+	constexpr double Glow = 2.4; // GLOW_SIZE en rc_cave_shaders.py
+	const auto Four = [&Json](const TCHAR* Key, auto&& Use)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Points = nullptr;
+		if (!Json->TryGetArrayField(Key, Points) || !Points) return;
+		for (const TSharedPtr<FJsonValue>& Value : *Points)
+		{
+			const TArray<TSharedPtr<FJsonValue>>& Item = Value->AsArray();
+			if (Item.Num() == 4) Use(rc::Vec3{Item[0]->AsNumber(), Item[1]->AsNumber(), Item[2]->AsNumber()}, Item[3]->AsNumber());
+		}
+	};
+	if (UInstancedStaticMeshComponent* Flames = AddInstances(Ball, Flame, 0))
+	{
+		Four(TEXT("halos_cueva"), [Flames](const rc::Vec3& At, double Size) { Flames->AddInstance(FTransform(FQuat::Identity, RCConv::Position(At), FVector(Size * Glow))); });
+	}
+	if (Flame && Boat)
+	{
+		BoatFlame = AddShape(Ball, Flame);
+		if (BoatFlame)
+		{
+			BoatFlame->SetCastShadow(false);
+			BoatFlame->SetRelativeScale3D(FVector(1.8 * Glow));
+		}
+	}
+
+	// En la piedra la luz de las velas va pintada. Al ratón se la da una sola luz que resume las que tiene cerca (Follow)
+	Four(TEXT("faroles"), [this](const rc::Vec3& At, double I) { Candles.push_back({At, I}); });
+	CandleGlow = AddLight<UPointLightComponent>(TEXT("ffffff"), 0.f);
+	CandleGlow->SetLightColor(FLinearColor(1.f, 0.56f, 0.22f));
+	CandleGlow->SetIntensityUnits(ELightUnits::Candelas);
+	CandleGlow->SetIntensity(0.f);
+	CandleGlow->SetAttenuationRadius(1500.f);
+
+	for (const FObj& Item : List(Json, TEXT("lecciones"))) Lessons.Add({Str(Item, TEXT("id")), Num(Item, TEXT("desde")), Num(Item, TEXT("hasta"))});
+}
+
+FString ARCVals::LessonAt(double Forward) const
+{
+	FString Found;
+	for (const FLesson& Lesson : Lessons)
+	{
+		if (Forward >= Lesson.From && Forward < Lesson.To) Found = Lesson.Id; // si dos se juntan, la última
+	}
+	return Found;
+}
+
+// ---------- sonidos propios del lugar ----------
+void ARCVals::ReadCues(const TSharedPtr<FJsonObject>& Json)
+{
+	using namespace RCValsFile;
+	for (const FObj& Item : List(Json, TEXT("sonidos")))
+	{
+		FCue Cue;
+		Cue.Name = Str(Item, TEXT("s"));
+		Cue.Variants = static_cast<int32>(Num(Item, TEXT("n")));
+		Cue.Volume = static_cast<float>(Num(Item, TEXT("vol")));
+		Cue.Where = {Num(Item, TEXT("x")), Num(Item, TEXT("y")), Num(Item, TEXT("z"))};
+		Cue.bEverywhere = !Item->HasField(TEXT("x")); // sin sitio propio: se oye igual en todo el lugar
+		Cue.Cycle = Num(Item, TEXT("ciclo"));  // al compás: suena cuando el ciclo pasa por "pasa"
+		Cue.Phase = Num(Item, TEXT("fase"));
+		Cue.At = Num(Item, TEXT("pasa"));
+		Cue.Least = Num(Item, TEXT("cada"));   // suelto: al azar, entre "cada" y "hasta" segundos
+		Cue.Most = FMath::Max(Cue.Least, Num(Item, TEXT("hasta")));
+		Item->TryGetBoolField(TEXT("bucle"), Cue.bLoop);
+		if (!Cue.Name.IsEmpty()) Cues.Add(Cue);
+	}
+}
+
+void ARCVals::PlayCues(double Before, double Time, const FVector& Camera)
+{
+	URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>();
+	// lleno a 4 m de la cámara y nada a 25 m, como las demás piezas
+	const auto Near = [](double Distance) { return static_cast<float>(FMath::Clamp((2500 - Distance) / 2100, 0.0, 1.0)); };
+	for (FCue& Cue : Cues)
+	{
+		const float Loud = Cue.Volume * (Cue.bEverywhere ? 1.f : Near(FVector::Dist(RCConv::Position(Cue.Where), Camera)));
+		if (Cue.bLoop) Audio->SetAmbient(Cue.Name, Loud);
+		else if (Cue.Cycle > 0)
+		{
+			if (rc::Passed(Before, Time, Beat, Cue.Cycle, Cue.Phase, Cue.At)) Audio->PlayNamed(Cue.Name, Cue.Variants, Loud);
+		}
+		else if (Cue.Least > 0 && (Time >= Cue.Next || Cue.Next > Time + Cue.Most)) // lo segundo: se empezó de nuevo
+		{
+			// una gota desde un punto cualquiera, a 6-15 m
+			if (Cue.Next >= 0 && Time >= Cue.Next) Audio->PlayNamed(Cue.Name, Cue.Variants, Cue.Volume * Near(FMath::FRandRange(600.0, 1500.0)));
+			Cue.Next = Time + FMath::FRandRange(Cue.Least, Cue.Most);
+		}
+	}
+}
+
+// ---------- puerto de los cerros ----------
+UInstancedStaticMeshComponent* ARCVals::AddHalos(const TSharedPtr<FJsonObject>& Json)
+{
+	using namespace RCValsFile;
+	UInstancedStaticMeshComponent* Halos = AddInstances(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")), Material(TEXT("M_RC_Halo")), 3);
+	if (!Halos) return nullptr;
+	for (const FObj& Item : List(Json, TEXT("halos")))
+	{
+		const FLinearColor Color = Hex(*Str(Item, TEXT("c"))) * static_cast<float>(Num(Item, TEXT("a"), 1));
+		const int32 Index = Halos->AddInstance(FTransform(FQuat::Identity, RCConv::Position(Num(Item, TEXT("x")), Num(Item, TEXT("y")), Num(Item, TEXT("z"))), FVector(Num(Item, TEXT("r"), 1))));
+		Halos->SetCustomDataValue(Index, 0, Color.R);
+		Halos->SetCustomDataValue(Index, 1, Color.G);
+		Halos->SetCustomDataValue(Index, 2, Color.B, true);
+	}
+	return Halos;
+}
+
+void ARCVals::PaintHarbor()
+{
+	using namespace RCValsFile;
+	UMaterialInstanceDynamic* Lights = Light(Hex(TEXT("ffc36b")), 1.5f);
+	Paints.Add(TEXT("M_puLuz"), Lights);
+	if (Lights) Beats.Add(FBeat{Lights, 1.5f, 0.9f});
+	Paints.Add(TEXT("M_tjBulb"), Light(Hex(TEXT("ffc36b")), 2.2f));
+	Paints.Add(TEXT("M_puFanal"), Light(Hex(TEXT("ffdf9a")), 4.6f)); // la niebla le quita un tercio de camino
+}
+
+void ARCVals::DressHarbor(const TSharedPtr<FJsonObject>& Json, const ARCLevelActor& Level)
+{
+	using namespace RCValsFile;
+	UStaticMesh* Ball = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	// el fondo está a cientos de metros: no necesita sombras
+	const auto Far = [this](const FString& MeshName, UMaterialInterface* Paint = nullptr)
+	{
+		UStaticMeshComponent* Part = AddMesh(MeshName, Paint);
+		if (Part) Part->SetCastShadow(false);
+		return Part;
+	};
+	const auto Spot = [](const FObj& Item) { return rc::Vec3{Num(Item, TEXT("x")), Num(Item, TEXT("y")), Num(Item, TEXT("z"))}; };
+	const auto Edge = [this](UStaticMeshComponent* Part, int32 Mover, bool bAwning)
+	{
+		UMaterialInstanceDynamic* Paint = Light(Hex(TEXT("ffc36b")), 2.f);
+		if (!Part || !Paint) return;
+		const TArray<FName> Slots = Part->GetMaterialSlotNames();
+		for (int32 Index = 0; Index < Slots.Num(); ++Index)
+		{
+			if (Slots[Index].ToString().Contains(TEXT("M_puAviso"))) Part->SetMaterial(Index, Paint);
+		}
+		WarnEdges.Add({Mover, Paint, bAwning});
+	};
+	const int32 MoverCount = static_cast<int32>(Level.SimWorld.Movers.size());
+
+	Far(TEXT("SM_Puerto_Pueblo"));
+	if (UMaterialInterface* Water = Material(TEXT("M_RC_Mar_puerto")))
+	{
+		if (UStaticMeshComponent* Part = AddShape(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")), Water))
+		{
+			Part->SetCastShadow(false);
+			Part->SetRelativeLocation(RCConv::Position(0, Num(Json, TEXT("agua"), -130), -1500));
+			Part->SetRelativeScale3D(FVector(4200, 5200, 1));
+			Part->SetTranslucentSortPriority(-10); // antes que halos, humo y haz
+		}
+	}
+	for (const FObj& Item : List(Json, TEXT("barcos")))
+	{
+		FBoat Ship;
+		Ship.Part = Far(Str(Item, TEXT("mesh")));
+		Ship.Where = Where(Item);
+		if (Ship.Part) Boats.Add(Ship);
+	}
+
+	// toldos: la física mueve el choque; aquí la lona se estira y su borde va siempre con él
+	for (const FObj& Item : List(Json, TEXT("toldos")))
+	{
+		FAwning Awning;
+		Awning.Mover = static_cast<int32>(Num(Item, TEXT("mover"), -1));
+		if (Awning.Mover < 0 || Awning.Mover >= MoverCount) continue;
+		const int32 Kind = static_cast<int32>(Num(Item, TEXT("n"), 1));
+		Awning.What.Wall.Pos = Spot(Item);
+		Awning.What.Wall.Rot = rc::FromEuler({0, Num(Item, TEXT("lado"), 1) > 0 ? 0 : UE_DOUBLE_PI, 0});
+		Awning.What.Long = FMath::Max(Num(Item, TEXT("an"), 4.2), 0.2);
+		Awning.What.Slide = Num(Item, TEXT("corre"), 4.4);
+		Awning.What.Half = Num(Item, TEXT("largo"), 4.2) / 2 - 0.3;
+		Awning.Cloth = AddMesh(FString::Printf(TEXT("SM_Puerto_Lona_%d"), Kind));
+		Awning.Edge = AddMesh(FString::Printf(TEXT("SM_Puerto_Borde_%d"), Kind));
+		for (UStaticMeshComponent*& Arm : Awning.Arms) Arm = AddMesh(TEXT("SM_Puerto_Brazo"));
+		Awning.Glow = AddHalos(Item);
+		Edge(Awning.Edge, Awning.Mover, true);
+		Awnings.Add(Awning);
+	}
+	for (const FObj& Item : List(Json, TEXT("carros")))
+	{
+		FRider Rider;
+		Rider.Mover = static_cast<int32>(Num(Item, TEXT("mover"), -1));
+		if (Rider.Mover < 0 || Rider.Mover >= MoverCount) continue;
+		Rider.Base = Spot(Item);
+		Rider.Glow = AddHalos(Item);
+		if (Rider.Glow) Riders.Add(Rider);
+		for (const ARCLevelActor::FMoverPart& Part : Level.GetMoverParts())
+		{
+			if (Part.Mover != Rider.Mover) continue;
+			TArray<USceneComponent*> Inside;
+			Part.Part->GetChildrenComponents(true, Inside);
+			for (USceneComponent* Child : Inside) Edge(Cast<UStaticMeshComponent>(Child), Rider.Mover, false);
+		}
+	}
+	for (const FObj& Item : List(Json, TEXT("ruedas")))
+	{
+		FCableWheel Wheel;
+		Wheel.Part = AddMesh(TEXT("SM_Puerto_Rueda"));
+		Wheel.At = Spot(Item);
+		Wheel.Side = Num(Item, TEXT("s"), 1);
+		if (Wheel.Part) CableWheels.Add(Wheel);
+	}
+
+	for (const FObj& Item : List(Json, TEXT("gaviotas")))
+	{
+		FBird Bird;
+		Bird.What = {Num(Item, TEXT("x")), Num(Item, TEXT("y")), Num(Item, TEXT("z")), Num(Item, TEXT("r")), Num(Item, TEXT("w")), Num(Item, TEXT("fase")), Num(Item, TEXT("s"), 1)};
+		const TCHAR* const Names[] = {TEXT("SM_Puerto_Gaviota"), TEXT("SM_Puerto_Ala_D"), TEXT("SM_Puerto_Ala_I")};
+		for (int32 Index = 0; Index < 3; ++Index) Bird.Parts[Index] = Far(Names[Index]);
+		Birds.Add(Bird);
+	}
+	const FObj* One = nullptr;
+	if (Json->TryGetObjectField(TEXT("gato"), One) && One)
+	{
+		CatAt = Where(*One);
+		Cat = AddMesh(TEXT("SM_Puerto_Gato"));
+	}
+	const auto Triple = [](const FObj& Item, const TCHAR* Key)
+	{
+		rc::Vec3 Out;
+		const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+		if (Item->TryGetArrayField(Key, Values) && Values) Point(*Values, Out);
+		return Out;
+	};
+	if (Json->TryGetObjectField(TEXT("lejos"), One) && One)
+	{
+		FarFrom = Triple(*One, TEXT("a"));
+		FarAlong = Triple(*One, TEXT("d"));
+		FarYaw = Num(*One, TEXT("yaw"));
+		for (UStaticMeshComponent*& Car : FarCars) Car = Far(TEXT("SM_Puerto_CarroLejos"));
+	}
+	if (Json->TryGetObjectField(TEXT("bandera"), One) && One)
+	{
+		UMaterialInterface* Base = Material(TEXT("M_RC_Bandera"));
+		Flag = Base ? UMaterialInstanceDynamic::Create(Base, this) : nullptr;
+		if (UStaticMeshComponent* Part = AddMesh(TEXT("SM_Puerto_Bandera"), Flag))
+		{
+			Part->SetRelativeLocation(RCConv::Position(Spot(*One)));
+			Part->SetBoundsScale(1.3f); // el material la ondea hasta medio metro
+		}
+	}
+
+	// el humo usa el mismo material que París
+	for (const FObj& Item : List(Json, TEXT("humo"))) Chimneys.Add(Where(Item));
+	if (UMaterialInterface* Base = Chimneys.Num() ? Material(TEXT("M_RCSmoke")) : nullptr)
+	{
+		UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(Base, this);
+		Paint->SetVectorParameterValue(ColorName, FLinearColor(0.46f, 0.23f, 0.31f));
+		Paint->SetScalarParameterValue(TEXT("Gain"), 1.2f);
+		Smoke = AddInstances(Ball, Paint, 1);
+		TArray<FTransform> Copies;
+		Copies.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.01)), Chimneys.Num() * HarborPuffs);
+		if (Smoke) Smoke->AddInstances(Copies, false);
+	}
+
+	// faro
+	if (Json->TryGetObjectField(TEXT("faro"), One) && One)
+	{
+		Lamp = Spot(*One);
+		Flash = AddInstances(Ball, Material(TEXT("M_RC_Halo")), 3);
+		if (Flash)
+		{
+			const FLinearColor Color = Hex(TEXT("ffad4a"));
+			Flash->AddInstance(FTransform::Identity);
+			Flash->SetCustomDataValue(0, 0, Color.R);
+			Flash->SetCustomDataValue(0, 1, Color.G);
+			Flash->SetCustomDataValue(0, 2, Color.B, true);
+		}
+	}
+	UMaterialInterface* BeamPaint = Material(TEXT("M_RC_Haz_puerto"));
+	Beam = Far(TEXT("SM_Puerto_Haz"), BeamPaint);
+	if (Beam && !BeamPaint) Beam->SetVisibility(false); // sin su material transparente taparía la bahía
+}
+
+void ARCVals::UpdateHarbor(double Time, const FVector& Camera)
+{
+	using namespace RCValsFile;
+	const std::vector<rc::Mover>& Movers = LevelActor->SimWorld.Movers;
+	for (const FAwning& Item : Awnings)
+	{
+		bool bCloth = false;
+		const std::vector<rc::Pose> Poses = rc::AwningAt(Item.What, rc::Glided(Movers[Item.Mover], Time), bCloth);
+		Put(Item.Cloth, Poses[0]);
+		if (Item.Cloth) Item.Cloth->SetVisibility(bCloth);
+		Put(Item.Edge, Poses[1]);
+		Put(Item.Glow, Poses[1]);
+		for (int32 Side = 0; Side < 2; ++Side) Put(Item.Arms[Side], Poses[2 + Side]);
+	}
+	for (FWarnEdge& Item : WarnEdges)
+	{
+		const rc::Mover& Mover = Movers[Item.Mover];
+		const double Now = rc::CycleBeat(Mover, Time), Go = Mover.Start + Mover.Open + Mover.Hold;
+		const bool bLeaving = Item.bAwning ? rc::Leaving(Mover, Time) : (Now > Mover.Start - 0.6 && Now < Mover.Start + 0.1) || (Now > Go - 0.6 && Now < Go + 0.1);
+		const int32 Shown = Item.bAwning && Now < 0.6 ? 2 : bLeaving ? 1 : 0;
+		if (Shown == Item.Shown) continue;
+		Item.Shown = Shown;
+		Item.Paint->SetVectorParameterValue(ColorName, Hex(Shown == 2 ? TEXT("fff6d8") : Shown == 1 ? TEXT("38b6ff") : TEXT("ffc36b")));
+		Item.Paint->SetScalarParameterValue(StrengthName, Shown == 2 ? 3.f : Item.bAwning ? 2.f : 1.8f);
+	}
+	for (const FRider& Item : Riders)
+	{
+		const rc::Mover& Mover = Movers[Item.Mover];
+		Item.Glow->SetRelativeLocation(RCConv::Position(Item.Base.X + Mover.OX, Item.Base.Y + Mover.OY, Item.Base.Z + Mover.OZ));
+	}
+	for (const FCableWheel& Item : CableWheels)
+	{
+		// las dos siguen al primer carro
+		Put(Item.Part, rc::CableWheel(Item.At, Item.Side, Riders.Num() ? -Movers[Riders[0].Mover].OZ : 0));
+	}
+
+	for (const FBoat& Item : Boats) Put(Item.Part, rc::Boat(Item.Where, Time));
+	for (const FBird& Item : Birds)
+	{
+		const std::vector<rc::Pose> Poses = rc::GullAt(Item.What, Time);
+		for (int32 Index = 0; Index < 3; ++Index) Put(Item.Parts[Index], Poses[Index]);
+	}
+	Put(Cat, rc::Breath(CatAt, Time));
+	for (int32 Index = 0; Index < 2; ++Index) Put(FarCars[Index], rc::FarCar(Index, FarFrom, FarAlong, FarYaw, Time));
+	if (Flag) Flag->SetScalarParameterValue(TEXT("Fase"), static_cast<float>(Time * UE_DOUBLE_PI / Beat)); // una onda cada dos compases
+
+	if (Smoke)
+	{
+		TArray<FTransform> Copies;
+		Copies.Reserve(Chimneys.Num() * HarborPuffs);
+		for (const rc::Place& Chimney : Chimneys)
+		{
+			for (int32 Index = 0; Index < HarborPuffs; ++Index)
+			{
+				double Alpha = 0;
+				const rc::Pose Pose = rc::Puff(Chimney, Index, HarborPuffs, Time, Alpha);
+				Smoke->SetCustomDataValue(Copies.Num(), 0, static_cast<float>(Alpha), false);
+				Copies.Add(FTransform(FQuat::Identity, RCConv::Position(Pose.Pos), RCConv::Scale(Pose.Scale)));
+			}
+		}
+		Smoke->BatchUpdateInstancesTransforms(0, Copies, false, true, true);
+	}
+
+	const double Yaw = rc::BeamYaw(Time, Beat);
+	rc::Pose Pose;
+	Pose.Pos = Lamp;
+	Pose.Rot = rc::FromEuler({0, Yaw, 0});
+	Put(Beam, Pose);
+	if (Flash)
+	{
+		const rc::Vec3 Eye{Camera.Y / 100, Camera.Z / 100, -Camera.X / 100};
+		Flash->SetRelativeLocation(RCConv::Position(Lamp.X, Lamp.Y, Lamp.Z + 9));
+		Flash->SetRelativeScale3D(FVector(rc::LampFlash(Yaw, Lamp, Eye)));
+	}
+}
+
 // ---------- cada cuadro ----------
 void ARCVals::Sounds(double Time, const FVector& Camera)
 {
@@ -808,6 +1236,7 @@ void ARCVals::Sounds(double Time, const FVector& Camera)
 	URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>();
 	if (!Audio || Before < 0 || Time <= Before || Time - Before > 0.5) return; // recién cargado, en pausa o vuelto a empezar
 
+	PlayCues(Before, Time, Camera);
 	const rc::World& World = LevelActor->SimWorld;
 	float Near[4] = {}; // la más cercana de cada clase: pliega, abre, tecla o botón, fuelle
 	for (const rc::Collider& Box : World.Cols)
@@ -841,6 +1270,10 @@ void ARCVals::Update(double Time, const FVector& Camera, bool bSounds)
 	const rc::World& World = LevelActor->SimWorld;
 	for (FRCSinkDisc& Disc : Discs) Disc.Update(World.Movers[Disc.Mover], Time);
 	if (bSounds) Sounds(Time, Camera);
+	else if (const FCue* Loop = Cues.FindByPredicate([](const FCue& Cue) { return Cue.bLoop; })) // en el menú y en pausa, callado
+	{
+		if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->SetAmbient(Loop->Name, 0.f);
+	}
 
 	const double Beating = rc::Pulse(Time, Beat);
 	if (Bulb) Bulb->SetScalarParameterValue(StrengthName, static_cast<float>(1.8 + 0.7 * Beating));
@@ -875,6 +1308,13 @@ void ARCVals::Update(double Time, const FVector& Camera, bool bSounds)
 	for (const FPiece& Item : Pieces) Put(Item.Part, rc::PieceAt(Item.What, Time, bRunnerDone));
 	if (Strings.Num() > 0) UpdatePlaza(Time, Beating);
 	if (Route.size() > 1) UpdateWorkshop(Time, Beating);
+	if (Sky == TEXT("puerto")) UpdateHarbor(Time, Camera);
+	if (Boat)
+	{
+		const rc::Pose Pose = rc::Boat(Time);
+		Put(Boat, Pose);
+		if (BoatFlame) BoatFlame->SetRelativeLocation(RCConv::Position(rc::Attach(Pose, rc::BoatLamp, {}).Pos));
+	}
 
 	// el cielo y el mar de nubes acompañan a la cámara
 	if (Dome) Dome->SetWorldLocation(Camera);

@@ -24,6 +24,7 @@ namespace rcui
 			{"cocina", EText::CocinaName, EText::CocinaText, 2},
 			{"relojero", EText::RelojeroName, EText::RelojeroText, 3},
 			{"japon", EText::JaponName, EText::JaponText, 3},
+			{"puerto", EText::PuertoName, EText::PuertoText, 2},
 			{"cielo1", EText::Cielo1Name, EText::Cielo1Text, 3},
 			{"china", EText::ChinaName, EText::ChinaText, 4},
 			{"cielo2", EText::Cielo2Name, EText::Cielo2Text, 4},
@@ -566,7 +567,11 @@ namespace rcui
 		Image("Logo", 104, 80, 740, 292);
 		float Y = 432;
 		const Level* L = M.Levels.empty() ? nullptr : &M.Levels[static_cast<size_t>(M.LevelIndex)];
-		MenuItem(Y, T(EText::Play), !L ? "" : L->Best >= 0 ? T(EText::PlayHint, {L->Name, Time(L->Best)}) : T(EText::PlayFirst, {L->Name}), true, [this]() { Open(EScreen::Places); });
+		MenuItem(Y, T(EText::Play), !L ? "" : L->Best >= 0 ? T(EText::PlayHint, {L->Name, Time(L->Best)}) : T(EText::PlayFirst, {L->Name}), true, [this]()
+		{
+			if (M.bNewcomer && !M.Levels.empty()) H->PlayLevel(M.Levels[static_cast<size_t>(M.LevelIndex)].GameIndex);
+			else Open(EScreen::Places);
+		});
 		if (M.bFriends) MenuItem(Y, T(EText::Friends), T(EText::FriendsHint), true, [this]() { Open(EScreen::Friends); });
 		MenuItem(Y, T(EText::Garage), "", false, [this]() { Open(EScreen::Garage); });
 		MenuItem(Y, T(EText::Settings), "", false, [this]() { Open(EScreen::Settings); });
@@ -630,8 +635,14 @@ namespace rcui
 			Image(std::string("Foto_") + Art(L.Id), X + 20, Y + 20, 690, 516);
 			const float TX = X + 744, TW = 420;
 			float TY = Y + 124;
-			Str(L.Name, TX, TY + 24, EFont::Title, 44, Wax2, 0, TW);
-			TY += 56;
+			const float Long = H->Measure(EFont::Title, 44, L.Name).X;
+			if (Long > 285) TY = Y + 168; // los nombres largos empiezan bajo la etiqueta redonda, que si no los tapa
+			if (Long > 520) TY += Para(L.Name, TX, TY, TW, EFont::Title, 36, Wax2) + 8;
+			else
+			{
+				Str(L.Name, TX, TY + 24, EFont::Title, 44, Wax2, 0, TW);
+				TY += 56;
+			}
 			TY += Para(L.Text, TX, TY, TW, EFont::Text, 26, Wine) + 14;
 			Wedges(TX + 25, TY + 36, 50, L.Grade);
 			Str(T(EText::Difficulty, {std::to_string(L.Grade)}), TX + 64, TY + 18, EFont::Bold, 27, Wine, 0, TW - 64);
@@ -990,6 +1001,24 @@ namespace rcui
 		{
 			bLeaning = false;
 			++LeanTips;
+		}
+		if (M.bLessons)
+		{
+			struct Lesson { const char* Id; std::string Key, Pad; EText Text; };
+			const Lesson All[] = {
+				{"rodar", "W", "RT", EText::TipRoll},
+				{"girar", "A D", "L", EText::TipTurn},
+				{"equilibrio", "Q E", "LB RB", EText::LessonLean},
+				{"frenar", "S", "LT", EText::LessonBrake},
+				{"saltar", T(EText::KeySpace), "A", EText::LessonJump},
+				{"cargar", T(EText::KeySpace), "A", EText::LessonCharge},
+				{"todo", T(EText::KeySpace), "A", EText::LessonAll},
+			};
+			for (const Lesson& Each : All)
+			{
+				if (M.Lesson == Each.Id) Show(Each.Key, Each.Pad, T(Each.Text));
+			}
+			return;
 		}
 		for (const Level& L : M.Levels)
 		{

@@ -38,6 +38,10 @@ public:
 	void SetVolumes(float InMaster, float InMusic, float InSfx);
 	// Strength: velocidad del golpe en m/s, carga del salto de 0 a 1, número de jugador en Strum, o cercanía de 0 a 1 en las piezas del vals (Fold a Bellows)
 	void Play(ERCSound Sound, float Strength = 1.f);
+	// Sonido propio de un lugar, por su nombre. Variants > 0: uno al azar entre _1, _2...
+	void PlayNamed(const FString& Name, int32 Variants, float Volume);
+	// Sonido continuo del lugar; con volumen 0 calla. Un nombre vacío lo quita
+	void SetAmbient(const FString& Name, float Volume);
 	void Update(const FRCAudioFrame& Frame, float RealDt);
 #if RC_PRUEBAS
 	FString MusicReport() const; // qué suena y cuánto se ha separado de la simulación
@@ -59,6 +63,9 @@ private:
 	int32 MusicSeeks = 0;
 	bool bMusicFree = true; // la simulación estuvo detenida: hay que volver a buscar la posición
 	UPROPERTY() TObjectPtr<UAudioComponent> Roll;
+	UPROPERTY() TObjectPtr<UAudioComponent> Ambient;
+	FString AmbientName;
+	TMap<FString, int32> LastNamed;
 	UPROPERTY() TObjectPtr<UAudioComponent> Charge;
 	FRandomStream Random; // propio, para no alterar el azar de las partículas
 	TMap<ERCSound, double> LastPlayed;

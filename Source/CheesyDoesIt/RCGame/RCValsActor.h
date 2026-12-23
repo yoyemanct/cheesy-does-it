@@ -48,6 +48,9 @@ public:
 	void Follow(const rc::Sim& Runner, double Dt);
 	// "noche", "aurora", "alba" o "plaza" si el nivel trae cielo propio; vacío si no
 	const FString& SkyName() const { return Sky; }
+	// Lección que toca a este avance ("rodar", "saltar"...), o vacío. Solo la cueva las trae
+	FString LessonAt(double Forward) const;
+	bool HasLessons() const { return Lessons.Num() > 0; }
 
 private:
 	struct FCloth { UStaticMeshComponent* Part = nullptr; int32 Back = 0, Front = 0; double X = 0, Y = 0; };
@@ -93,6 +96,52 @@ private:
 	double Progress = 0, Chime = 0, KeyYaw = 0;
 	rc::Vec3 KeyAt;
 	bool bKeySet = false, bRunnerDone = false;
+
+	// ---------- cueva ----------
+	void PaintCave();
+	void DressCave(const TSharedPtr<FJsonObject>& Json);
+	static void Quiet(UStaticMeshComponent& Part); // su relleno ya va pintado: fuera de Lumen y de la luz de las velas
+	struct FLesson { FString Id; double From = 0, To = 0; };
+	TArray<FLesson> Lessons;
+	std::vector<rc::Candle> Candles;
+	UPointLightComponent* CandleGlow = nullptr; // alumbra solo al ratón, con lo que dan las velas de alrededor
+	UStaticMeshComponent* Boat = nullptr;
+	UStaticMeshComponent* BoatFlame = nullptr;
+
+	// ---------- sonidos propios del lugar ("sonidos" en <nivel>_extra.json) ----------
+	struct FCue { FString Name; int32 Variants = 0; float Volume = 0; rc::Vec3 Where; double Cycle = 0, Phase = 0, At = 0; double Least = 0, Most = 0, Next = -1; bool bLoop = false, bEverywhere = false; };
+	void ReadCues(const TSharedPtr<FJsonObject>& Json);
+	void PlayCues(double Before, double Time, const FVector& Camera);
+	TArray<FCue> Cues;
+
+	// ---------- puerto de los cerros ----------
+	// borde que avisa: ámbar quieto, azul a punto de irse y blanco recién abierto por el haz del faro
+	struct FWarnEdge { int32 Mover = 0; UMaterialInstanceDynamic* Paint = nullptr; bool bAwning = false; int32 Shown = -1; };
+	struct FAwning { int32 Mover = 0; rc::Awning What; UStaticMeshComponent* Cloth = nullptr; UStaticMeshComponent* Edge = nullptr; UStaticMeshComponent* Arms[2] = {}; USceneComponent* Glow = nullptr; };
+	struct FRider { int32 Mover = 0; rc::Vec3 Base; USceneComponent* Glow = nullptr; };
+	struct FCableWheel { UStaticMeshComponent* Part = nullptr; rc::Vec3 At; double Side = 1; };
+	struct FBird { rc::Gull What; UStaticMeshComponent* Parts[3] = {}; };
+	struct FBoat { UStaticMeshComponent* Part = nullptr; rc::Place Where; };
+	void PaintHarbor();
+	void DressHarbor(const TSharedPtr<FJsonObject>& Json, const ARCLevelActor& Level);
+	void UpdateHarbor(double Time, const FVector& Camera);
+	UInstancedStaticMeshComponent* AddHalos(const TSharedPtr<FJsonObject>& Json);
+	TArray<FWarnEdge> WarnEdges;
+	TArray<FAwning> Awnings;
+	TArray<FRider> Riders;
+	TArray<FCableWheel> CableWheels;
+	TArray<FBird> Birds;
+	TArray<FBoat> Boats;
+	TArray<rc::Place> Chimneys;
+	UInstancedStaticMeshComponent* Smoke = nullptr;
+	UInstancedStaticMeshComponent* Flash = nullptr;
+	UStaticMeshComponent* Beam = nullptr;
+	UStaticMeshComponent* Cat = nullptr;
+	UStaticMeshComponent* FarCars[2] = {};
+	UMaterialInstanceDynamic* Flag = nullptr;
+	rc::Vec3 Lamp, FarFrom, FarAlong;
+	rc::Place CatAt;
+	double FarYaw = 0;
 
 	// ---------- Plaza Mayor ----------
 	struct FStringPart { UStaticMeshComponent* Part = nullptr; UMaterialInstanceDynamic* Paint = nullptr; };

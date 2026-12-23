@@ -5757,6 +5757,1150 @@
    "fixedNormals": 0,
    "bytes": 1231424,
    "nanite": true
+  },
+  {
+   "name": "SM_Cueva_Static",
+   "triangles": 253083,
+   "vertices": 168067,
+   "min": [
+    -53.039634704589844,
+    -33.0556640625,
+    -183.51722717285156
+   ],
+   "max": [
+    67.94535064697266,
+    46,
+    11.040942192077637
+   ],
+   "materials": [
+    "M_cuPiedra"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 1,
+   "bytes": 12450740,
+   "nanite": true
+  },
+  {
+   "name": "SM_Cueva_Carteles",
+   "triangles": 240,
+   "vertices": 252,
+   "min": [
+    -4.499000072479248,
+    7.201000213623047,
+    -128.5800018310547
+   ],
+   "max": [
+    22.698999404907227,
+    9.798999786376953,
+    -11.579999923706055
+   ],
+   "materials": [
+    "M_cuCartel"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 12216,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cueva_Lejos",
+   "triangles": 181148,
+   "vertices": 120999,
+   "min": [
+    -49.59223556518555,
+    -30,
+    -209.22482299804688
+   ],
+   "max": [
+    68.54164123535156,
+    46,
+    -4.678788185119629
+   ],
+   "materials": [
+    "M_cuPiedra"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 8951736,
+   "nanite": true
+  },
+  {
+   "name": "SM_Cueva_Techo",
+   "triangles": 29753,
+   "vertices": 15720,
+   "min": [
+    -63.496116638183594,
+    -34.7972,
+    -213.98904418945312
+   ],
+   "max": [
+    81.63911437988281,
+    49.19358444213867,
+    43.78709030151367
+   ],
+   "materials": [
+    "M_cuTecho"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 1239520,
+   "nanite": false
+  },
+  {
+   "name": "SM_Mover_Cueva_Puerta",
+   "triangles": 1544,
+   "vertices": 949,
+   "min": [
+    -1.750100016593933,
+    -0.15010002255439758,
+    -0.4300000071525574
+   ],
+   "max": [
+    1.750100016593933,
+    8.199999809265137,
+    0.5199999809265137
+   ],
+   "materials": [
+    "M_cuPieza"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 73688,
+   "nanite": true
+  },
+  {
+   "name": "SM_Mover_Cueva_Montacargas",
+   "triangles": 1896,
+   "vertices": 1328,
+   "min": [
+    -2.259999990463257,
+    -1.0499999523162842,
+    -2.259999990463257
+   ],
+   "max": [
+    2.259999990463257,
+    12,
+    2.259999990463257
+   ],
+   "materials": [
+    "M_cuPieza"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 99140,
+   "nanite": true
+  },
+  {
+   "name": "SM_Cueva_Barca",
+   "triangles": 2316,
+   "vertices": 1359,
+   "min": [
+    -1.5,
+    -0.25,
+    -4
+   ],
+   "max": [
+    1.5,
+    3.200000047683716,
+    4
+   ],
+   "materials": [
+    "M_cuPieza"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 4,
+   "bytes": 105796,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cueva_Haces",
+   "triangles": 10560,
+   "vertices": 6468,
+   "min": [
+    -64.63595581054688,
+    -34.85077667236328,
+    -152.08486938476562
+   ],
+   "max": [
+    25.843503952026367,
+    64.92227172851562,
+    29.00066566467285
+   ],
+   "materials": [
+    "M_cuHaz"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 323684,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cueva_Halo",
+   "triangles": 4,
+   "vertices": 8,
+   "min": [
+    3,
+    -6,
+    -149.8000030517578
+   ],
+   "max": [
+    33,
+    20,
+    -136.5
+   ],
+   "materials": [
+    "M_cuHalo"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 1704,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cueva_Cascada",
+   "triangles": 600,
+   "vertices": 341,
+   "min": [
+    -28.299999237060547,
+    -28,
+    -135.1425018310547
+   ],
+   "max": [
+    -15.699999809265137,
+    30,
+    -125.85749053955078
+   ],
+   "materials": [
+    "M_cuCascada"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 15756,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cueva_Lago",
+   "triangles": 2,
+   "vertices": 4,
+   "min": [
+    -87,
+    -28,
+    -233
+   ],
+   "max": [
+    103,
+    -28,
+    57
+   ],
+   "materials": [
+    "M_cuLago"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 1324,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cueva_Motas",
+   "triangles": 12000,
+   "vertices": 36000,
+   "min": [
+    -11.220502853393555,
+    3.8181865215301514,
+    -153.88119506835938
+   ],
+   "max": [
+    26.883459091186523,
+    21.945945739746094,
+    7.631059169769287
+   ],
+   "materials": [
+    "M_cuMotas"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 1297332,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Static",
+   "triangles": 157782,
+   "vertices": 153216,
+   "min": [
+    -27.5,
+    -37.704819277108435,
+    -184.5
+   ],
+   "max": [
+    28.5,
+    14.989999994635582,
+    8.5
+   ],
+   "materials": [
+    "M_red",
+    "M_brass",
+    "M_ffffff_f1e54",
+    "M_puRiel",
+    "M_tjWood",
+    "M_tjWire",
+    "M_tjBulb",
+    "M_tjTile",
+    "M_tjBrick",
+    "M_tjCoral",
+    "M_puLuz",
+    "M_tjIron",
+    "M_puTabla",
+    "M_tjCream",
+    "M_tjZinc",
+    "M_tjCTeal",
+    "M_tjCCoral",
+    "M_tjChalk",
+    "M_e5523f_a2fed",
+    "M_4b74c9_decfa",
+    "M_86b94e_2793f",
+    "M_3f8fb8_bac56",
+    "M_2f9f98_eb7c9",
+    "M_b565a7_80000",
+    "M_e86f8c_859d8",
+    "M_f2b23c_2d69f",
+    "M_ef8a5a_b6bce",
+    "M_f4d9b0_1c267",
+    "M_tjPot",
+    "M_tjLeaf2",
+    "M_tjLeaf",
+    "M_tjPetal2",
+    "M_tjPetal",
+    "M_rope",
+    "M_tjPeg",
+    "M_steel",
+    "M_tjBird",
+    "M_tjBird2",
+    "M_tjBill",
+    "M_black",
+    "M_puFac_e5523f",
+    "M_puFac_2f9f98",
+    "M_puFac_f2b23c",
+    "M_puFac_4b74c9",
+    "M_puFac_ef8a5a",
+    "M_puFac_e86f8c",
+    "M_puFac_3f8fb8",
+    "M_puFac_b565a7",
+    "M_puFac_86b94e",
+    "M_puFac_f4d9b0",
+    "M_puTej_a5483a",
+    "M_puTej_e5523f",
+    "M_puTej_54507c",
+    "M_puTej_2f9f98",
+    "M_puTej_3a6b77",
+    "M_puTej_f2b23c",
+    "M_puTej_6d4a6a",
+    "M_puTej_4b74c9",
+    "M_puTej_8a5c3c",
+    "M_puTej_ef8a5a",
+    "M_puTej_e86f8c",
+    "M_puTej_3f8fb8",
+    "M_puTej_b565a7",
+    "M_puTej_86b94e",
+    "M_puTej_f4d9b0",
+    "M_tjCloth_f6e9d8",
+    "M_tjCloth_e9604c",
+    "M_tjCloth_ed897c",
+    "M_tjCloth_f2b84c",
+    "M_tjCloth_cfe0ea",
+    "M_tjCloth_4fa8a6",
+    "M_tjCloth_fbeede",
+    "M_tjCloth_f08a9c",
+    "M_tjCloth_e8b04a",
+    "M_tjFur",
+    "M_tjFurW"
+   ],
+   "textures": [
+    "T_ffffff_f1e54_BC",
+    "T_tjWood_BC",
+    "T_tjWood_N",
+    "T_tjTile_BC",
+    "T_tjBrick_BC",
+    "T_tjBrick_N",
+    "T_puTabla_BC",
+    "T_tjZinc_BC",
+    "T_tjCTeal_BC",
+    "T_tjCCoral_BC",
+    "T_tjChalk_BC",
+    "T_tjChalk_N",
+    "T_tjPot_BC",
+    "T_tjPot_N",
+    "T_tjPeg_BC",
+    "T_puFac_e5523f_BC",
+    "T_puFac_E_BC",
+    "T_puFac_e5523f_N",
+    "T_Fur0_5_N",
+    "T_tjFur_BC",
+    "T_Fur2_N"
+   ],
+   "extensions": [
+    "KHR_materials_unlit",
+    "KHR_materials_sheen"
+   ],
+   "fixedNormals": 0,
+   "bytes": 17527676,
+   "nanite": true
+  },
+  {
+   "name": "SM_Puerto_Pueblo",
+   "triangles": 33918,
+   "vertices": 71310,
+   "min": [
+    -1949.9296875,
+    -144,
+    -1950
+   ],
+   "max": [
+    1949.9296875,
+    622.1127319335938,
+    200.92794799804688
+   ],
+   "materials": [
+    "M_tjLand_38434d",
+    "M_tjLand_354e4b",
+    "M_tjLand_393e4e",
+    "M_tjLand_3a374f",
+    "M_tjLand_36494c",
+    "M_tjFac_3f9c98",
+    "M_tjFac_5b78c0",
+    "M_tjFac_d9d2e6",
+    "M_tjFac_a86aa8",
+    "M_tjFac_f4c8a8",
+    "M_tjFac_f2dcc0",
+    "M_tjFac_f0b04a",
+    "M_tjFac_e2574a",
+    "M_tjFac_e58a6a",
+    "M_tjFac_7fb58a",
+    "M_tjRoof_8b5a3a",
+    "M_tjRoof_3c9591",
+    "M_tjRoof_a8503e",
+    "M_tjRoof_5672b7",
+    "M_tjRoof_5a5480",
+    "M_tjRoof_cfc8dc",
+    "M_tjRoof_3f6d78",
+    "M_tjRoof_a065a0",
+    "M_tjRoof_b0703a",
+    "M_tjRoof_e9bfa0",
+    "M_tjRoof_7a3f4c",
+    "M_tjRoof_d9d2e6",
+    "M_tjRoof_e7d2b7",
+    "M_tjRoof_3f9c98",
+    "M_tjRoof_e5a846",
+    "M_tjRoof_4f7a6a",
+    "M_tjRoof_f2dcc0",
+    "M_tjRoof_f0b04a",
+    "M_tjRoof_e2574a",
+    "M_tjRoof_db8365",
+    "M_tjRoof_79ad83",
+    "M_tjRoof_d85346",
+    "M_tjRoof_e58a6a",
+    "M_tjRoof_5b78c0",
+    "M_tjRoof_a86aa8",
+    "M_tjRoof_7fb58a",
+    "M_tjRoof_f4c8a8",
+    "M_tjWhite_8d7f92",
+    "M_tjWhite_c8503c",
+    "M_tjWhite_2c2736",
+    "M_puCerro_594b6f",
+    "M_tjWhite_c9b6c4",
+    "M_tjLand_8e8296",
+    "M_tjLand_9c8fa5",
+    "M_tjLand_96899f",
+    "M_tjLand_7a7380",
+    "M_tjWhite_fbf1e0",
+    "M_tjWhite_c93f33",
+    "M_tjWhite_3a2c44",
+    "M_tjWhite_e2ab4a",
+    "M_puFanal"
+   ],
+   "textures": [
+    "T_tjFac_3f9c98_BC",
+    "T_tjFac_E_BC",
+    "T_tjCTeal_BC"
+   ],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 3632588,
+   "nanite": true
+  },
+  {
+   "name": "SM_Puerto_Haz",
+   "triangles": 160,
+   "vertices": 164,
+   "min": [
+    -620,
+    -46,
+    -46.00000000000008
+   ],
+   "max": [
+    620,
+    46,
+    46
+   ],
+   "materials": [
+    "M_puHaz"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 8604,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Barco_1",
+   "triangles": 220,
+   "vertices": 210,
+   "min": [
+    -10,
+    0,
+    -2.5999999046325684
+   ],
+   "max": [
+    10,
+    15.5,
+    2.5999999046325684
+   ],
+   "materials": [
+    "M_tjWhite_cf4f3b",
+    "M_tjWhite_a87850",
+    "M_tjWhite_f3e6cc",
+    "M_tjWhite_4a3440"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 13700,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Barco_2",
+   "triangles": 220,
+   "vertices": 210,
+   "min": [
+    -10,
+    0,
+    -2.5999999046325684
+   ],
+   "max": [
+    10,
+    15.5,
+    2.5999999046325684
+   ],
+   "materials": [
+    "M_tjWhite_2c8c8a",
+    "M_tjWhite_a87850",
+    "M_tjWhite_f3e6cc",
+    "M_tjWhite_4a3440"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 13700,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Barco_3",
+   "triangles": 220,
+   "vertices": 210,
+   "min": [
+    -10,
+    0,
+    -2.5999999046325684
+   ],
+   "max": [
+    10,
+    15.5,
+    2.5999999046325684
+   ],
+   "materials": [
+    "M_tjWhite_e0a03a",
+    "M_tjWhite_a87850",
+    "M_tjWhite_f3e6cc",
+    "M_tjWhite_4a3440"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 13700,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Barco_4",
+   "triangles": 220,
+   "vertices": 210,
+   "min": [
+    -10,
+    0,
+    -2.5999999046325684
+   ],
+   "max": [
+    10,
+    15.5,
+    2.5999999046325684
+   ],
+   "materials": [
+    "M_tjWhite_f3e6cc",
+    "M_tjWhite_a87850",
+    "M_tjWhite_4a3440"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 12744,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Barco_5",
+   "triangles": 220,
+   "vertices": 210,
+   "min": [
+    -10,
+    0,
+    -2.5999999046325684
+   ],
+   "max": [
+    10,
+    15.5,
+    2.5999999046325684
+   ],
+   "materials": [
+    "M_tjWhite_4d6fb8",
+    "M_tjWhite_a87850",
+    "M_tjWhite_f3e6cc",
+    "M_tjWhite_4a3440"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 13700,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_CarroLejos",
+   "triangles": 24,
+   "vertices": 48,
+   "min": [
+    -7.320000171661377,
+    0,
+    -10.319999694824219
+   ],
+   "max": [
+    7.320000171661377,
+    16.8799991607666,
+    10.319999694824219
+   ],
+   "materials": [
+    "M_tjFac_e2574a",
+    "M_tjRoof_f2dcc0",
+    "M_tjRoof_e2574a",
+    "M_tjRoof_a8503e"
+   ],
+   "textures": [
+    "T_tjFac_3f9c98_BC",
+    "T_tjFac_E_BC",
+    "T_tjCTeal_BC"
+   ],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 884360,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Lona_1",
+   "triangles": 16,
+   "vertices": 32,
+   "min": [
+    -4.199999809265137,
+    -0.11999999731779099,
+    -2.099999904632569
+   ],
+   "max": [
+    -9.536743280453466e-08,
+    0.006000000000000131,
+    2.0999999046325684
+   ],
+   "materials": [
+    "M_e5523f_62b5d",
+    "M_fff1d6_520f7"
+   ],
+   "textures": [
+    "T_e5523f_62b5d_BC",
+    "T_fff1d6_520f7_BC"
+   ],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 83536,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Borde_1",
+   "triangles": 677,
+   "vertices": 531,
+   "min": [
+    -0.33000000596046486,
+    -0.7400000047683716,
+    -2.100000011920926
+   ],
+   "max": [
+    0.07999999821186092,
+    0.13000000596046446,
+    2.100000011920926
+   ],
+   "materials": [
+    "M_tjIron",
+    "M_e5523f_62b5d",
+    "M_fff1d6_520f7",
+    "M_puAviso"
+   ],
+   "textures": [
+    "T_e5523f_62b5d_BC",
+    "T_fff1d6_520f7_BC"
+   ],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 109664,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Lona_2",
+   "triangles": 16,
+   "vertices": 32,
+   "min": [
+    -4.199999809265137,
+    -0.11999999731779099,
+    -2.099999904632569
+   ],
+   "max": [
+    -9.536743280453466e-08,
+    0.006000000000000131,
+    2.0999999046325684
+   ],
+   "materials": [
+    "M_2f9f98_26d63",
+    "M_fff1d6_520f7"
+   ],
+   "textures": [
+    "T_2f9f98_26d63_BC",
+    "T_fff1d6_520f7_BC"
+   ],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 83532,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Borde_2",
+   "triangles": 677,
+   "vertices": 531,
+   "min": [
+    -0.33000000596046486,
+    -0.7400000047683716,
+    -2.100000011920926
+   ],
+   "max": [
+    0.07999999821186092,
+    0.13000000596046446,
+    2.100000011920926
+   ],
+   "materials": [
+    "M_tjIron",
+    "M_2f9f98_26d63",
+    "M_fff1d6_520f7",
+    "M_puAviso"
+   ],
+   "textures": [
+    "T_2f9f98_26d63_BC",
+    "T_fff1d6_520f7_BC"
+   ],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 109660,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Lona_3",
+   "triangles": 16,
+   "vertices": 32,
+   "min": [
+    -4.199999809265137,
+    -0.11999999731779099,
+    -2.099999904632569
+   ],
+   "max": [
+    -9.536743280453466e-08,
+    0.006000000000000131,
+    2.0999999046325684
+   ],
+   "materials": [
+    "M_f2b23c_3eb70",
+    "M_fff1d6_520f7"
+   ],
+   "textures": [
+    "T_f2b23c_3eb70_BC",
+    "T_fff1d6_520f7_BC"
+   ],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 83532,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Borde_3",
+   "triangles": 677,
+   "vertices": 531,
+   "min": [
+    -0.33000000596046486,
+    -0.7400000047683716,
+    -2.100000011920926
+   ],
+   "max": [
+    0.07999999821186092,
+    0.13000000596046446,
+    2.100000011920926
+   ],
+   "materials": [
+    "M_tjIron",
+    "M_f2b23c_3eb70",
+    "M_fff1d6_520f7",
+    "M_puAviso"
+   ],
+   "textures": [
+    "T_f2b23c_3eb70_BC",
+    "T_fff1d6_520f7_BC"
+   ],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 109664,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Lona_4",
+   "triangles": 16,
+   "vertices": 32,
+   "min": [
+    -4.199999809265137,
+    -0.11999999731779099,
+    -2.0999999046325684
+   ],
+   "max": [
+    -9.536743306171047e-08,
+    0.006000000000000353,
+    2.0999999046325684
+   ],
+   "materials": [
+    "M_4b74c9_d8d59",
+    "M_fff1d6_520f7"
+   ],
+   "textures": [
+    "T_4b74c9_d8d59_BC",
+    "T_fff1d6_520f7_BC"
+   ],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 83492,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Borde_4",
+   "triangles": 677,
+   "vertices": 531,
+   "min": [
+    -0.33000000596046464,
+    -0.7400000047683717,
+    -2.1000000119209403
+   ],
+   "max": [
+    0.07999999821186066,
+    0.1300000059604649,
+    2.1000000119209403
+   ],
+   "materials": [
+    "M_tjIron",
+    "M_4b74c9_d8d59",
+    "M_fff1d6_520f7",
+    "M_puAviso"
+   ],
+   "textures": [
+    "T_4b74c9_d8d59_BC",
+    "T_fff1d6_520f7_BC"
+   ],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 109648,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Brazo",
+   "triangles": 12,
+   "vertices": 24,
+   "min": [
+    -0.5,
+    -0.04500000178813934,
+    -0.04500000178813934
+   ],
+   "max": [
+    0.5,
+    0.04500000178813934,
+    0.04500000178813934
+   ],
+   "materials": [
+    "M_tjIron"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 2304,
+   "nanite": false
+  },
+  {
+   "name": "SM_Mover_Puerto_1",
+   "triangles": 1984,
+   "vertices": 3316,
+   "min": [
+    -1.9199999991059307,
+    -5.321018218994141,
+    -2.799999952316284
+   ],
+   "max": [
+    1.9199999991059304,
+    7.450580707946131e-10,
+    2.799999952316284
+   ],
+   "materials": [
+    "M_puTabla",
+    "M_tjCCoral",
+    "M_tjCream",
+    "M_tjGlass",
+    "M_puLuz",
+    "M_tjIron",
+    "M_puAviso"
+   ],
+   "textures": [
+    "T_puTabla_BC",
+    "T_tjCCoral_BC",
+    "T_tjGlass_BC",
+    "T_tjGlass_E_BC"
+   ],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 1346964,
+   "nanite": false
+  },
+  {
+   "name": "SM_Mover_Puerto_2",
+   "triangles": 1984,
+   "vertices": 3316,
+   "min": [
+    -1.9199999991059304,
+    -5.321018218994141,
+    -2.799999952316284
+   ],
+   "max": [
+    1.9199999991059307,
+    7.450580707946131e-10,
+    2.799999952316284
+   ],
+   "materials": [
+    "M_puTabla",
+    "M_tjCBlue",
+    "M_tjCream",
+    "M_tjGlass",
+    "M_puLuz",
+    "M_tjIron",
+    "M_puAviso"
+   ],
+   "textures": [
+    "T_puTabla_BC",
+    "T_tjCBlue_BC",
+    "T_tjGlass_BC",
+    "T_tjGlass_E_BC"
+   ],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 1346956,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Rueda",
+   "triangles": 1024,
+   "vertices": 717,
+   "min": [
+    -2.5199999809265137,
+    -2.5199999809265137,
+    -0.25
+   ],
+   "max": [
+    2.5199999809265137,
+    2.5199999809265137,
+    0.25
+   ],
+   "materials": [
+    "M_tjCoral",
+    "M_puRiel",
+    "M_tjCream"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 38756,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Bandera",
+   "triangles": 840,
+   "vertices": 465,
+   "min": [
+    0,
+    -2,
+    0
+   ],
+   "max": [
+    6,
+    2,
+    0
+   ],
+   "materials": [
+    "M_puBandera"
+   ],
+   "textures": [
+    "T_puBandera_BC"
+   ],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 82752,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Gato",
+   "triangles": 7240,
+   "vertices": 4374,
+   "min": [
+    -6.836997155311591,
+    -1.2500000044703485,
+    -1.520000022649765
+   ],
+   "max": [
+    0.9125,
+    2.626000020503998,
+    1.8524270601877488
+   ],
+   "materials": [
+    "M_tjFur",
+    "M_tjFurW",
+    "M_tjPink",
+    "M_black"
+   ],
+   "textures": [
+    "T_tjFur_BC",
+    "T_Fur2_N"
+   ],
+   "extensions": [
+    "KHR_materials_sheen"
+   ],
+   "fixedNormals": 0,
+   "bytes": 773380,
+   "nanite": true
+  },
+  {
+   "name": "SM_Puerto_Gaviota",
+   "triangles": 80,
+   "vertices": 61,
+   "min": [
+    -0.42000001668930054,
+    -0.36000001430511475,
+    -1.2000000476837158
+   ],
+   "max": [
+    0.42000001668930054,
+    0.36000001430511475,
+    1.2000000476837158
+   ],
+   "materials": [
+    "M_puGaviota"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 4284,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Ala_D",
+   "triangles": 8,
+   "vertices": 10,
+   "min": [
+    0,
+    0,
+    -0.6499999761581421
+   ],
+   "max": [
+    3.5999999046325684,
+    0.4382314383983612,
+    0.824999988079071
+   ],
+   "materials": [
+    "M_puGaviota"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 1800,
+   "nanite": false
+  },
+  {
+   "name": "SM_Puerto_Ala_I",
+   "triangles": 8,
+   "vertices": 10,
+   "min": [
+    -3.5999999046325684,
+    0,
+    -0.6499999761581421
+   ],
+   "max": [
+    0,
+    0.4382314383983612,
+    0.824999988079071
+   ],
+   "materials": [
+    "M_puGaviota"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 1804,
+   "nanite": false
   }
  ]
 }

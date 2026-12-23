@@ -43,7 +43,7 @@ namespace RCNames
 {
 	const TCHAR* LevelId(int32 Index)
 	{
-		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3"), TEXT("relojero")};
+		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3"), TEXT("relojero"), TEXT("cueva"), TEXT("puerto")};
 		return Ids[FMath::Clamp(Index, 0, LevelCount - 1)];
 	}
 
@@ -78,6 +78,8 @@ namespace RCNames
 		if (Index == 4) return RCTEXT("LevelWaltz2", "El vals del cielo II");
 		if (Index == 5) return RCTEXT("LevelWaltz3", "El vals del cielo III");
 		if (Index == 6) return RCTEXT("LevelClock", "El relojero"); // [taller]
+		if (Index == 7) return RCTEXT("LevelCave", "La cueva"); // [cueva]
+		if (Index == 8) return RCTEXT("LevelHarbor", "El puerto de los cerros"); // [puerto]
 		// [/vals]
 		if (Index == 2) return RCTEXT("LevelParis", "París sobre los tejados");
 		return Index == 1 ? RCTEXT("LevelKitchen", "La cocina") : RCTEXT("LevelClouds", "Sobre las nubes");
@@ -90,6 +92,8 @@ namespace RCNames
 		if (Index == 4) return RCTEXT("LevelWaltz2Hint", "Botones que se hunden bajo la aurora");
 		if (Index == 5) return RCTEXT("LevelWaltz3Hint", "Solo para expertos: llega antes que el sol");
 		if (Index == 6) return RCTEXT("LevelClockHint", "Péndulos, engranajes y un vals a medianoche"); // [taller]
+		if (Index == 7) return RCTEXT("LevelCaveHint", "La casa de Miga: aprende a rodar y a saltar"); // [cueva]
+		if (Index == 8) return RCTEXT("LevelHarborHint", "Sigue la luz del faro"); // [puerto]
 		if (Index == 2) return RCTEXT("LevelParisHint", "Un gato, un globo y un gramófono gigante");
 		// [/vals]
 		return Index == 1 ? RCTEXT("LevelKitchenHint", "Libros, ollas y una torta") : RCTEXT("LevelCloudsHint", "Tablones, saltos y péndulos");
@@ -1727,6 +1731,9 @@ void ARCGameMode::Tick(float DeltaSeconds)
 		if (FinishIn <= 0) Finish();
 	}
 }
+
+FString ARCGameMode::Lesson() const { return Sim && !Sim->bDone && Vals ? Vals->LessonAt(-Sim->Z) : FString(); }
+bool ARCGameMode::HasLessons() const { return Vals && Vals->HasLessons(); }
 
 bool ARCGameMode::ChargeRing(FVector2D& OutFraction, float& OutCharge) const
 {

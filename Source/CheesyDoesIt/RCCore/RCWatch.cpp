@@ -35,6 +35,7 @@ namespace rc
 		else Loose = 0;
 		if (S.Y < S.W->Floor - 1) { ++Sunk; Note("hundido", S, S.Y); }
 		if (S.State != EState::Play) return;
+		double Graze = 0;
 		for (const Collider& C : S.W->Cols)
 		{
 			double Depth = 0;
@@ -56,10 +57,13 @@ namespace rc
 				if (Height <= S.Y + StepHeight + 0.02) continue;
 			}
 			if (Depth <= 0.05) continue;
+			// al caer por una rendija más angosta que él, como la del funicular del puerto, roza uno de los lados un par de pasos
+			if (!S.bGround && S.VY < 0 && Depth <= 0.1 && Wedged < 2) { Graze = Depth; continue; }
 			++Inside;
 			WorstDepth = std::max(WorstDepth, Depth);
 			Note("dentro de un solido", S, Depth);
 		}
+		Wedged = Graze > 0 ? Wedged + 1 : 0;
 	}
 
 	void Watch::Step(Sim& S, size_t FirstEvent, bool bPushed)

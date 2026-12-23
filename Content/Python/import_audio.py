@@ -37,9 +37,12 @@ def as_stereo(path, name):
     return out
 
 
+AMBIENTS = ("S_Agua", "S_Viento", "S_Olas", "S_Cascada", "S_Lluvia", "S_Tetera")
+
+
 def is_loop(name):
     """En bucle, y siguen corriendo con volumen 0."""
-    return name == "S_Rodar" or name.startswith("S_Musica")
+    return name == "S_Rodar" or name in AMBIENTS or name.startswith("S_Musica")
 
 
 def settings(name):

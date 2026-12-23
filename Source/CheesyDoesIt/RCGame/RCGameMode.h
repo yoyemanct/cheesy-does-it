@@ -26,7 +26,7 @@ enum class ERCMode : uint8 { Menu, Play, Pause, End };
 // Identificadores internos (archivos y mallas) y textos visibles, por índice
 namespace RCNames
 {
-	constexpr int32 LevelCount = 7, WheelCount = 4, MouseCount = 4;
+	constexpr int32 LevelCount = 9, WheelCount = 4, MouseCount = 4;
 	const TCHAR* LevelId(int32 Index);
 	const TCHAR* WheelId(int32 Index);
 	const TCHAR* MouseId(int32 Index);
@@ -101,6 +101,9 @@ public:
 	float MessageOpacity() const { return static_cast<float>(FMath::Clamp(MessageTime * 4.0, 0.0, 1.0)); }
 	float FadeOpacity() const { return Fade; }
 	// Centro del anillo de carga como fracción de la pantalla; falso si no toca dibujarlo
+	// [cueva] lección que toca donde está el ratón; vacío si ninguna
+	FString Lesson() const;
+	bool HasLessons() const;
 	bool ChargeRing(FVector2D& OutFraction, float& OutCharge) const;
 	const ARCDuelActor* GetDuel() const { return Duel; } // nulo si se juega solo
 	// Dónde va el número de un jugador, como fracción de la pantalla

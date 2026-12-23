@@ -1,5 +1,6 @@
 #include "RCCore/RCDuel.h"
 #include <algorithm>
+#include <utility>
 #include <cmath>
 
 namespace rc
@@ -53,7 +54,7 @@ namespace rc
 	void Duel::Open()
 	{
 		// sortea varias combinaciones y se queda con la de reparto más parejo; quien va 2 o más abajo queda algo más cerca
-		const size_t Need = Sims.size() - 1;
+		const size_t Need = bTieBreak ? 1 : Sims.size() - 1;
 		const int High = *std::max_element(Points.begin(), Points.end()), Low = *std::min_element(Points.begin(), Points.end()), Lead = High - Low;
 		std::vector<int> Best;
 		double BestScore = 1e9;
@@ -84,6 +85,9 @@ namespace rc
 		}
 		Lit = Best;
 		bFree.assign(Sims.size(), true);
+		if (bTieBreak) // solo los empatados se juegan el desempate
+			for (size_t I = 0; I < Sims.size(); ++I) bFree[I] = Points[I] == High;
+		SinceFirst = -1;
 		++Round;
 		Last = Best.size() * 2 <= Arches.size() ? Best : std::vector<int>();
 		Events.push_back({EDuelEvent::Open});
@@ -100,8 +104,19 @@ namespace rc
 			if ((Wait -= Dt) <= 0) Open();
 			return;
 		}
-		for (size_t I = 0; I < Sims.size(); ++I)
+		// si dos llegan en el mismo paso, el arco es del que está más cerca; con la misma distancia, se turnan por ronda
+		std::vector<std::pair<double, size_t>> Order;
+		for (size_t K = 0; K < Sims.size(); ++K)
 		{
+			const size_t I = (K + static_cast<size_t>(Round)) % Sims.size();
+			double Near = 1e18;
+			for (const int A : Lit) Near = std::min(Near, Hypot(Arches[static_cast<size_t>(A)].X - Sims[I]->X, Arches[static_cast<size_t>(A)].Z - Sims[I]->Z));
+			Order.push_back({Near, I});
+		}
+		std::stable_sort(Order.begin(), Order.end(), [](const auto& A, const auto& B) { return A.first < B.first; });
+		for (const auto& Turn : Order)
+		{
+			const size_t I = Turn.second;
 			const Sim& S = *Sims[I];
 			if (!bFree[I] || S.State != EState::Play) continue;
 			const auto Hit = std::find_if(Lit.begin(), Lit.end(), [&](int Index)
@@ -116,8 +131,13 @@ namespace rc
 			bFree[I] = false;
 			Events.push_back({EDuelEvent::Point, static_cast<int>(I), *Hit, static_cast<double>(Worth)});
 			Lit.erase(Hit);
-			if (!Lit.empty()) continue;
-
+			if (SinceFirst < 0) SinceFirst = 0;
+			if (Lit.empty()) break;
+		}
+		// quien no llega (o soltó el mando) no puede dejar la ronda abierta para siempre
+		if (SinceFirst >= 0 && !Lit.empty() && (SinceFirst += Dt) > Rules.Patience) Lit.clear();
+		if (Lit.empty())
+		{
 			Wait = Rules.Pause;
 			for (size_t J = 0; J < Sims.size(); ++J)
 				if (bFree[J]) ++Missed[J];
@@ -131,6 +151,7 @@ namespace rc
 					Events.push_back({EDuelEvent::Win, Winner});
 					return;
 				}
+				bTieBreak = true;
 				Events.push_back({EDuelEvent::Tie});
 			}
 			Events.push_back({EDuelEvent::Close});
@@ -157,7 +178,7 @@ namespace rc
 					if (Top.VY < -1 && Top.State == EState::Play)
 					{
 						Top.VY = 6.2;
-						Top.Y = Under.Y + 1.75;
+						Top.Y = std::max(Top.Y, std::min(Under.Y + 1.75, Top.Y + 0.1)); // sube de a poco: de golpe se veía como un salto en el aire
 						Top.bGround = false;
 						Top.bJumped = true;
 						if (Under.State == EState::Play && Under.Grace <= 0)
@@ -169,9 +190,10 @@ namespace rc
 					}
 					continue;
 				}
-				const double NX = DX / D, NZ = DZ / D, Pen = (R * 2 - D) / 2;
+				const double NX = DX / D, NZ = DZ / D, Pen = std::min((R * 2 - D) / 2, 0.06);
 				A.X += -NX * Pen; A.Z += -NZ * Pen;
 				B.X += NX * Pen; B.Z += NZ * Pen;
+				A.Walls(); B.Walls(); // el empujón no puede dejar a nadie dentro de una pared
 				const double VN = (A.VX - B.VX) * NX + (A.VZ - B.VZ) * NZ;
 				if (VN <= 0) continue;
 				const double Kick = VN * 0.85;

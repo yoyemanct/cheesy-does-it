@@ -152,7 +152,9 @@ namespace rc
 		void LandReactive(double Impact);
 		int Riders(int MoverIndex) const;
 		void Rise(double Dt);
+		void Duck();
 		void Walls();
+		friend class Duel;
 		void Push(double NX, double NZ, double P) { X += NX * P; Z += NZ * P; }
 		void Triggers();
 

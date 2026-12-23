@@ -19,6 +19,7 @@ namespace rc
 		double Nearer = 1.5;             // metros de ventaja por punto para quien va último
 		int NearerCap = 2;
 		int Rematch = 2;                 // rondas seguidas sin puntuar para que el próximo punto valga doble; 0 = nunca
+		double Patience = 15;            // segundos que quedan para los demás arcos tras el primer punto de la ronda
 	};
 
 	enum class EDuelEvent { Open, Point, Close, Tie, Win, Stomp, Hit };
@@ -57,5 +58,7 @@ namespace rc
 		std::function<double()> Random;
 		std::vector<bool> bFree;
 		std::vector<int> Last;
+		bool bTieBreak = false;
+		double SinceFirst = -1;
 	};
 }

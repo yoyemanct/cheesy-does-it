@@ -1,0 +1,1147 @@
+{
+ "assets": [
+  {
+   "name": "SM_Paris_Static",
+   "triangles": 100242,
+   "vertices": 98213,
+   "min": [
+    -34.228253558278084,
+    -64.0000015258789,
+    -226.03733825683594
+   ],
+   "max": [
+    66.22825355827808,
+    17.200000005960465,
+    5.100000381469727
+   ],
+   "materials": [
+    "M_tjChalk",
+    "M_tjZinc",
+    "M_tjIron",
+    "M_tjCream",
+    "M_tjZincN_c3d2e2",
+    "M_tjFacN_f1dfbd",
+    "M_tjMedianera",
+    "M_tjTecho",
+    "M_tjCoral",
+    "M_tjGlass",
+    "M_tjFacN_ead3ac",
+    "M_tjFacN_f5e7cc",
+    "M_tjFacN_e6cda6",
+    "M_tjFacN_eedab8",
+    "M_tjBrick",
+    "M_tjPot",
+    "M_tjSoil",
+    "M_tjLeaf2",
+    "M_tjLeaf",
+    "M_tjPetal",
+    "M_tjPetal2",
+    "M_tjWood",
+    "M_rope",
+    "M_tjPeg",
+    "M_steel",
+    "M_tjBird",
+    "M_tjBird2",
+    "M_tjBill",
+    "M_black",
+    "M_tjWire",
+    "M_tjBulb",
+    "M_brass",
+    "M_china",
+    "M_7a4a2c_3e327",
+    "M_c67a2e_66b6a",
+    "M_d98f3e_82429",
+    "M_red",
+    "M_ffffff_f1e54",
+    "M_f0b552_790bb",
+    "M_tjFur",
+    "M_tjFurW",
+    "M_tjPink",
+    "M_tjCloth_f6e9d8",
+    "M_tjCloth_ed897c",
+    "M_tjCloth_e9604c",
+    "M_tjCloth_4d78b8",
+    "M_tjCloth_cfe0ea",
+    "M_tjCloth_4fa8a6",
+    "M_tjCloth_fbeede",
+    "M_tjCloth_e8b04a"
+   ],
+   "textures": [
+    "T_tjChalk_BC",
+    "T_tjChalk_N",
+    "T_tjZinc_BC",
+    "T_tjZincN_c3d2e2_BC",
+    "T_tjFacN_f1dfbd_BC",
+    "T_tjFacN_E_BC",
+    "T_tjTecho_BC",
+    "T_tjTecho_N",
+    "T_tjGlass_BC",
+    "T_tjGlass_E_BC",
+    "T_tjBrick_BC",
+    "T_tjBrick_N",
+    "T_tjPot_BC",
+    "T_tjPot_N",
+    "T_tjWood_BC",
+    "T_tjWood_N",
+    "T_tjPeg_BC",
+    "T_ffffff_f1e54_BC",
+    "T_tjFur_BC",
+    "T_Fur2_N",
+    "T_Fur0_5_N"
+   ],
+   "extensions": [
+    "KHR_materials_unlit",
+    "KHR_materials_sheen"
+   ],
+   "fixedNormals": 0,
+   "bytes": 15001472,
+   "nanite": true
+  },
+  {
+   "name": "SM_Paris_Sombrilla",
+   "triangles": 1344,
+   "vertices": 1117,
+   "min": [
+    -1.6640000343322754,
+    -0.835,
+    -1.6640000343322754
+   ],
+   "max": [
+    1.6640000343322754,
+    1.7881394143159923e-09,
+    1.6640000343322754
+   ],
+   "materials": [
+    "M_d8402f_537db",
+    "M_fff0d2_c7342",
+    "M_ffffff_b8e43"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 55348,
+   "nanite": false
+  },
+  {
+   "name": "SM_Paris_Disco",
+   "triangles": 96,
+   "vertices": 98,
+   "min": [
+    -5.099999904632568,
+    0.02199999999999993,
+    -5.099999904632568
+   ],
+   "max": [
+    5.099999904632568,
+    0.022000000000000554,
+    5.099999904632568
+   ],
+   "materials": [
+    "M_ffffff_ed25a"
+   ],
+   "textures": [
+    "T_ffffff_ed25a_BC"
+   ],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 1015036,
+   "nanite": false
+  },
+  {
+   "name": "SM_Paris_Bocina",
+   "triangles": 2880,
+   "vertices": 1800,
+   "min": [
+    -5.320660591125488,
+    0,
+    -5.320660591125488
+   ],
+   "max": [
+    5.320660591125488,
+    6.25,
+    5.320660591125488
+   ],
+   "materials": [
+    "M_d8402f_6043b",
+    "M_f0b552_790bb"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 116884,
+   "nanite": true
+  },
+  {
+   "name": "SM_Paris_Gramofono",
+   "triangles": 2572,
+   "vertices": 3795,
+   "min": [
+    -5.599999904632568,
+    -40.2,
+    -3.8499999046325684
+   ],
+   "max": [
+    5.599999904632568,
+    5.810686111450195,
+    3.8499999046325684
+   ],
+   "materials": [
+    "M_tjWood",
+    "M_tjCoral",
+    "M_f0b552_790bb",
+    "M_tjBrick",
+    "M_tjChalk"
+   ],
+   "textures": [
+    "T_tjWood_BC",
+    "T_tjWood_N",
+    "T_tjBrick_BC",
+    "T_tjBrick_N",
+    "T_tjChalk_BC",
+    "T_tjChalk_N"
+   ],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 5041340,
+   "nanite": true
+  },
+  {
+   "name": "SM_Paris_Nota",
+   "triangles": 276,
+   "vertices": 211,
+   "min": [
+    -0.5040000081062317,
+    -0.3569999933242798,
+    -0.20473486185073853
+   ],
+   "max": [
+    0.986942708492279,
+    1.7865633964538574,
+    0.20473486185073853
+   ],
+   "materials": [
+    "M_tjBulb2"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 11480,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo1_Static",
+   "triangles": 100148,
+   "vertices": 87872,
+   "min": [
+    -70.05350977912244,
+    -4.882060145229129,
+    -209.51533163671164
+   ],
+   "max": [
+    77.39273729920981,
+    20.389028429490995,
+    4.025000000372529
+   ],
+   "materials": [
+    "M_red",
+    "M_brass",
+    "M_ffffff_f1e54",
+    "M_ciPiso",
+    "M_ciRojo",
+    "M_ciLuz",
+    "M_ciVino",
+    "M_ciLaton",
+    "M_ciNegro",
+    "M_ciPerla",
+    "M_ciMarfil"
+   ],
+   "textures": [
+    "T_ffffff_f1e54_BC",
+    "T_ciPiso_BC"
+   ],
+   "extensions": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 4072512,
+   "nanite": true
+  },
+  {
+   "name": "SM_Cielo_Placa_190x240_Vino",
+   "triangles": 440,
+   "vertices": 1096,
+   "min": [
+    -0.9750000238418579,
+    -0.5,
+    -1.225000023841858
+   ],
+   "max": [
+    0.9750000238418579,
+    -6.705522803684971e-10,
+    1.225000023841858
+   ],
+   "materials": [
+    "M_ciPiso",
+    "M_ciVino",
+    "M_ciLuz"
+   ],
+   "textures": [
+    "T_ciPiso_BC"
+   ],
+   "extensions": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 75180,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Placa_190x240_Rojo",
+   "triangles": 440,
+   "vertices": 1096,
+   "min": [
+    -0.9750000238418579,
+    -0.5,
+    -1.225000023841858
+   ],
+   "max": [
+    0.9750000238418579,
+    -6.705522803684971e-10,
+    1.225000023841858
+   ],
+   "materials": [
+    "M_ciPiso",
+    "M_ciRojo",
+    "M_ciLuz"
+   ],
+   "textures": [
+    "T_ciPiso_BC"
+   ],
+   "extensions": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 75176,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Placa_180x220_Vino",
+   "triangles": 440,
+   "vertices": 1096,
+   "min": [
+    -0.925000011920929,
+    -0.5,
+    -1.125
+   ],
+   "max": [
+    0.925000011920929,
+    -6.705522803684971e-10,
+    1.125
+   ],
+   "materials": [
+    "M_ciPiso",
+    "M_ciVino",
+    "M_ciLuz"
+   ],
+   "textures": [
+    "T_ciPiso_BC"
+   ],
+   "extensions": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 75156,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Placa_180x220_Rojo",
+   "triangles": 440,
+   "vertices": 1096,
+   "min": [
+    -0.925000011920929,
+    -0.5,
+    -1.125
+   ],
+   "max": [
+    0.925000011920929,
+    -6.705522803684971e-10,
+    1.125
+   ],
+   "materials": [
+    "M_ciPiso",
+    "M_ciRojo",
+    "M_ciLuz"
+   ],
+   "textures": [
+    "T_ciPiso_BC"
+   ],
+   "extensions": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 75152,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Tecla_180x260",
+   "triangles": 1620,
+   "vertices": 4052,
+   "min": [
+    -1.600000023841858,
+    -0.6200000047683716,
+    -1.2999999523162842
+   ],
+   "max": [
+    1.600000023841858,
+    -6.705522803684971e-10,
+    1.2999999523162842
+   ],
+   "materials": [
+    "M_ciAviso",
+    "M_ciMarfil",
+    "M_ciRojo",
+    "M_ciNegro",
+    "M_ciLaton"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_unlit",
+    "KHR_materials_clearcoat"
+   ],
+   "fixedNormals": 0,
+   "bytes": 155040,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Tela_178",
+   "triangles": 72,
+   "vertices": 216,
+   "min": [
+    -0.8899999856948853,
+    -2.25,
+    -1
+   ],
+   "max": [
+    0.8899999856948853,
+    -0.6200000047683716,
+    0
+   ],
+   "materials": [
+    "M_ciTela"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 9212,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Tela_168",
+   "triangles": 72,
+   "vertices": 204,
+   "min": [
+    -0.8399999737739563,
+    -2.25,
+    -1
+   ],
+   "max": [
+    0.8399999737739563,
+    -0.6200000047683716,
+    0
+   ],
+   "materials": [
+    "M_ciTela"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 8828,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Acordeon_Teclas",
+   "triangles": 10768,
+   "vertices": 26653,
+   "min": [
+    0.05000002309679985,
+    -3.2000000476837154,
+    -1.5499999523162913
+   ],
+   "max": [
+    3.549999952316284,
+    3.2000000476837163,
+    1.6000000238418508
+   ],
+   "materials": [
+    "M_ciRojo",
+    "M_ciLaton",
+    "M_ciMarfil",
+    "M_ciNegro"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_clearcoat"
+   ],
+   "fixedNormals": 0,
+   "bytes": 987184,
+   "nanite": true
+  },
+  {
+   "name": "SM_Cielo_Acordeon_Botones",
+   "triangles": 6688,
+   "vertices": 6737,
+   "min": [
+    -2.490000009536743,
+    -3.2000000476837154,
+    -1.5499999523162913
+   ],
+   "max": [
+    -0.05000002309679985,
+    3.2000000476837163,
+    1.6000000238418508
+   ],
+   "materials": [
+    "M_ciRojo",
+    "M_ciLaton",
+    "M_ciPerla"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_clearcoat"
+   ],
+   "fixedNormals": 0,
+   "bytes": 299760,
+   "nanite": true
+  },
+  {
+   "name": "SM_Cielo_Acordeon_Tela",
+   "triangles": 348,
+   "vertices": 912,
+   "min": [
+    -0.10000000149011612,
+    -2.9500000476837154,
+    -1.4003692865371775
+   ],
+   "max": [
+    0.10000000149011612,
+    2.9500000476837163,
+    1.4003692865371633
+   ],
+   "materials": [
+    "M_ciTela"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 34864,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Acordeon_Costilla",
+   "triangles": 348,
+   "vertices": 912,
+   "min": [
+    -0.10000000149011612,
+    -2.650000095367431,
+    -1.2003692388534617
+   ],
+   "max": [
+    0.10000000149011612,
+    2.649999856948853,
+    1.2003692388534475
+   ],
+   "materials": [
+    "M_ciLaton"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 34856,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Nubes",
+   "triangles": 72200,
+   "vertices": 36481,
+   "min": [
+    -210,
+    -1.2858791078641536e-14,
+    -210
+   ],
+   "max": [
+    210,
+    1.2858791078641536e-14,
+    210
+   ],
+   "materials": [
+    "M_ciNubes"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 2035076,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo2_Static",
+   "triangles": 106196,
+   "vertices": 92008,
+   "min": [
+    -80.04752955987001,
+    -4.9333080907740205,
+    -230.00053663082448
+   ],
+   "max": [
+    70.4342171135844,
+    20.14805754911995,
+    4.025000000372529
+   ],
+   "materials": [
+    "M_red",
+    "M_brass",
+    "M_ffffff_f1e54",
+    "M_ciPiso",
+    "M_ciRojo",
+    "M_ciLuz",
+    "M_ciVino",
+    "M_ciLaton_A",
+    "M_ciNegro",
+    "M_ciPerla",
+    "M_ciMarfil"
+   ],
+   "textures": [
+    "T_ffffff_f1e54_BC",
+    "T_ciPiso_BC"
+   ],
+   "extensions": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 4277728,
+   "nanite": true
+  },
+  {
+   "name": "SM_Cielo_Placa_160x220_Vino_A",
+   "triangles": 440,
+   "vertices": 1100,
+   "min": [
+    -0.824999988079071,
+    -0.5,
+    -1.125
+   ],
+   "max": [
+    0.824999988079071,
+    -6.705522803684971e-10,
+    1.125
+   ],
+   "materials": [
+    "M_ciPiso",
+    "M_ciVino",
+    "M_ciLuz"
+   ],
+   "textures": [
+    "T_ciPiso_BC"
+   ],
+   "extensions": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 75452,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Placa_160x220_Rojo_A",
+   "triangles": 440,
+   "vertices": 1100,
+   "min": [
+    -0.824999988079071,
+    -0.5,
+    -1.125
+   ],
+   "max": [
+    0.824999988079071,
+    -6.705522803684971e-10,
+    1.125
+   ],
+   "materials": [
+    "M_ciPiso",
+    "M_ciRojo",
+    "M_ciLuz"
+   ],
+   "textures": [
+    "T_ciPiso_BC"
+   ],
+   "extensions": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 75448,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Tecla_160x240_A",
+   "triangles": 1620,
+   "vertices": 4016,
+   "min": [
+    -1.5,
+    -0.6200000047683716,
+    -1.2000000476837158
+   ],
+   "max": [
+    1.5,
+    -6.705522803684971e-10,
+    1.2000000476837158
+   ],
+   "materials": [
+    "M_ciAviso",
+    "M_ciMarfil",
+    "M_ciRojo",
+    "M_ciNegro",
+    "M_ciLaton_A"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_unlit",
+    "KHR_materials_clearcoat"
+   ],
+   "fixedNormals": 0,
+   "bytes": 154000,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Boton_160_A",
+   "triangles": 3328,
+   "vertices": 2144,
+   "min": [
+    -1.6649999618530273,
+    -2.009999990463257,
+    -1.6649999618530273
+   ],
+   "max": [
+    1.6649999618530273,
+    0.029999999329447746,
+    1.6649999618530273
+   ],
+   "materials": [
+    "M_ciPerla",
+    "M_ciLaton_A",
+    "M_ciRojo",
+    "M_ciAviso"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 113512,
+   "nanite": true
+  },
+  {
+   "name": "SM_Cielo_Tela_148",
+   "triangles": 72,
+   "vertices": 146,
+   "min": [
+    -0.7400000095367432,
+    -2.25,
+    -1
+   ],
+   "max": [
+    0.7400000095367432,
+    -0.6200000047683716,
+    0
+   ],
+   "materials": [
+    "M_ciTela"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 6972,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Acordeon_Teclas_A",
+   "triangles": 10768,
+   "vertices": 26653,
+   "min": [
+    0.05000002309679811,
+    -3.200000047683715,
+    -1.5499999523162844
+   ],
+   "max": [
+    3.5499999523162824,
+    3.200000047683716,
+    1.600000023841858
+   ],
+   "materials": [
+    "M_ciRojo",
+    "M_ciLaton_A",
+    "M_ciMarfil",
+    "M_ciNegro"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_clearcoat"
+   ],
+   "fixedNormals": 0,
+   "bytes": 987272,
+   "nanite": true
+  },
+  {
+   "name": "SM_Cielo_Acordeon_Botones_A",
+   "triangles": 6688,
+   "vertices": 6737,
+   "min": [
+    -2.490000009536745,
+    -3.200000047683715,
+    -1.5499999523162842
+   ],
+   "max": [
+    -0.05000002309680144,
+    3.200000047683716,
+    1.600000023841858
+   ],
+   "materials": [
+    "M_ciRojo",
+    "M_ciLaton_A",
+    "M_ciPerla"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_clearcoat"
+   ],
+   "fixedNormals": 0,
+   "bytes": 299848,
+   "nanite": true
+  },
+  {
+   "name": "SM_Cielo_Acordeon_Costilla_A",
+   "triangles": 348,
+   "vertices": 912,
+   "min": [
+    -0.10000000149011784,
+    -2.6500000953674308,
+    -1.2003692388534546
+   ],
+   "max": [
+    0.10000000149011451,
+    2.6499998569488525,
+    1.2003692388534546
+   ],
+   "materials": [
+    "M_ciLaton_A"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 34944,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Metronomo_A",
+   "triangles": 1584,
+   "vertices": 1259,
+   "min": [
+    -1.9999999999999998,
+    -4.050000190734862,
+    -1.9999999999999927
+   ],
+   "max": [
+    1.9999999999999998,
+    4.440000057220458,
+    2.000000000000007
+   ],
+   "materials": [
+    "M_ciRojo",
+    "M_ciVino",
+    "M_ciLaton_A",
+    "M_ciMarfil"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_clearcoat"
+   ],
+   "fixedNormals": 0,
+   "bytes": 64292,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Aguja_A",
+   "triangles": 1272,
+   "vertices": 2236,
+   "min": [
+    -0.3756153881549834,
+    -0.23999999463558197,
+    -0.23398269712925668
+   ],
+   "max": [
+    0.3756153881549834,
+    6.600000002980231,
+    0.23398269712924247
+   ],
+   "materials": [
+    "M_ciLaton_A",
+    "M_ciVino",
+    "M_ciLuz"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 90692,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo3_Static",
+   "triangles": 120052,
+   "vertices": 103780,
+   "min": [
+    -67.19463706615596,
+    -5.3139167283027975,
+    -262.44876922968257
+   ],
+   "max": [
+    79.92812108504498,
+    20.38679752775319,
+    4.025000000372529
+   ],
+   "materials": [
+    "M_red",
+    "M_brass",
+    "M_ffffff_f1e54",
+    "M_ciPiso",
+    "M_ciRojo",
+    "M_ciLuz",
+    "M_ciVino",
+    "M_ciLaton",
+    "M_ciNegro",
+    "M_ciPerla",
+    "M_ciMarfil"
+   ],
+   "textures": [
+    "T_ffffff_f1e54_BC",
+    "T_ciPiso_BC"
+   ],
+   "extensions": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 4820896,
+   "nanite": true
+  },
+  {
+   "name": "SM_Cielo_Placa_130x200_Vino",
+   "triangles": 440,
+   "vertices": 1100,
+   "min": [
+    -0.675000011920929,
+    -0.5,
+    -1.024999976158142
+   ],
+   "max": [
+    0.675000011920929,
+    -6.705522803684971e-10,
+    1.024999976158142
+   ],
+   "materials": [
+    "M_ciPiso",
+    "M_ciVino",
+    "M_ciLuz"
+   ],
+   "textures": [
+    "T_ciPiso_BC"
+   ],
+   "extensions": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 75784,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Placa_130x200_Rojo",
+   "triangles": 440,
+   "vertices": 1100,
+   "min": [
+    -0.675000011920929,
+    -0.5,
+    -1.024999976158142
+   ],
+   "max": [
+    0.675000011920929,
+    -6.705522803684971e-10,
+    1.024999976158142
+   ],
+   "materials": [
+    "M_ciPiso",
+    "M_ciRojo",
+    "M_ciLuz"
+   ],
+   "textures": [
+    "T_ciPiso_BC"
+   ],
+   "extensions": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 75784,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Tecla_140x220",
+   "triangles": 1620,
+   "vertices": 4068,
+   "min": [
+    -1.399999976158142,
+    -0.6200000047683716,
+    -1.100000023841858
+   ],
+   "max": [
+    1.399999976158142,
+    -6.705522803684971e-10,
+    1.100000023841858
+   ],
+   "materials": [
+    "M_ciAviso",
+    "M_ciMarfil",
+    "M_ciRojo",
+    "M_ciNegro",
+    "M_ciLaton"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_unlit",
+    "KHR_materials_clearcoat"
+   ],
+   "fixedNormals": 0,
+   "bytes": 155636,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Boton_140",
+   "triangles": 3328,
+   "vertices": 2144,
+   "min": [
+    -1.465000033378601,
+    -2.009999990463257,
+    -1.465000033378601
+   ],
+   "max": [
+    1.465000033378601,
+    0.029999999329447746,
+    1.465000033378601
+   ],
+   "materials": [
+    "M_ciPerla",
+    "M_ciLaton",
+    "M_ciRojo",
+    "M_ciAviso"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 113424,
+   "nanite": true
+  },
+  {
+   "name": "SM_Cielo_Tela_118",
+   "triangles": 72,
+   "vertices": 202,
+   "min": [
+    -0.5899999737739563,
+    -2.25,
+    -1
+   ],
+   "max": [
+    0.5899999737739563,
+    -0.6200000047683716,
+    0
+   ],
+   "materials": [
+    "M_ciTela"
+   ],
+   "textures": [],
+   "extensions": [],
+   "fixedNormals": 0,
+   "bytes": 8764,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Metronomo",
+   "triangles": 1584,
+   "vertices": 1259,
+   "min": [
+    -2.0000000000000036,
+    -4.050000190734863,
+    -2
+   ],
+   "max": [
+    1.9999999999999964,
+    4.440000057220459,
+    2
+   ],
+   "materials": [
+    "M_ciRojo",
+    "M_ciVino",
+    "M_ciLaton",
+    "M_ciMarfil"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_clearcoat"
+   ],
+   "fixedNormals": 0,
+   "bytes": 64204,
+   "nanite": false
+  },
+  {
+   "name": "SM_Cielo_Aguja",
+   "triangles": 1272,
+   "vertices": 2236,
+   "min": [
+    -0.3756153881549835,
+    -0.2399999946355822,
+    -0.23398269712925668
+   ],
+   "max": [
+    0.3756153881549835,
+    6.6000000029802335,
+    0.23398269712924247
+   ],
+   "materials": [
+    "M_ciLaton",
+    "M_ciVino",
+    "M_ciLuz"
+   ],
+   "textures": [],
+   "extensions": [
+    "KHR_materials_clearcoat",
+    "KHR_materials_unlit"
+   ],
+   "fixedNormals": 0,
+   "bytes": 90604,
+   "nanite": false
+  }
+ ]
+}

@@ -1,0 +1,269 @@
+// Pruebas de RCUICore fuera del motor. Escribe además cada pantalla como JSON para fotografiarla (foto.cjs).
+// Uso: ui_test letras.txt carpeta_salida
+#include "RCUI/Core/RCUICore.h"
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <sstream>
+using namespace rcui;
+
+static int Bad = 0, Total = 0;
+#define CHECK(C) do { ++Total; if (!(C)) { ++Bad; std::printf("FALLA linea %d: %s\n", __LINE__, #C); } } while (0)
+
+#define NSLOCTEXT(N, K, S) S
+static const char* const Texts[] = {
+#define RCT(Id, Text) Text,
+#include "RCUI/Core/RCUITexts.inl"
+#undef RCT
+};
+
+struct Fake : Host
+{
+	std::map<unsigned, float> Adv[3];
+	float Tall[3] = {1.2f, 1.2f, 1.2f};
+	bool bLong = false;
+	mutable std::map<unsigned, int> Missing;
+	std::string Log;
+	Model M;
+	UI* U = nullptr;
+	std::string Text(EText Id) const override
+	{
+		std::string S = Texts[static_cast<int>(Id)];
+		if (!bLong) return S;
+		// textos 30 % más largos, como en otros idiomas
+		const size_t Extra = (S.size() * 3 + 9) / 10;
+		for (size_t I = 0; I < Extra; ++I) S += I % 6 == 2 ? ' ' : 'e';
+		return S;
+	}
+	Vec2 Measure(EFont F, float Size, const std::string& S) const override
+	{
+		float X = 0;
+		for (size_t I = 0; I < S.size();)
+		{
+			const unsigned char C = static_cast<unsigned char>(S[I]);
+			unsigned Code = C;
+			int N = 1;
+			if (C >= 0xE0) { Code = C & 0x0F; N = 3; } else if (C >= 0xC0) { Code = C & 0x1F; N = 2; }
+			for (int K = 1; K < N; ++K) Code = Code << 6 | (static_cast<unsigned char>(S[I + static_cast<size_t>(K)]) & 0x3F);
+			const auto At = Adv[static_cast<int>(F)].find(Code);
+			if (At == Adv[static_cast<int>(F)].end()) ++Missing[Code]; else X += At->second;
+			I += static_cast<size_t>(N);
+		}
+		return {X * Size, Tall[static_cast<int>(F)] * Size};
+	}
+	void Mode(EMode To) { M.Mode = To; U->Enter(To); }
+	void PlayLevel(int I) override { Log += "nivel" + std::to_string(I) + " "; Mode(EMode::Play); }
+	void Resume() override { Log += "seguir "; Mode(EMode::Play); }
+	void LastCheck() override { Log += "control "; Mode(EMode::Play); }
+	void StartOver() override { Log += "repetir "; Mode(EMode::Play); }
+	void ToMenu() override { Log += "menu "; M.Duel.bActive = false; Mode(EMode::Menu); }
+	void Quit() override { Log += "salir "; }
+	void SetWheel(int I) override { M.WheelIndex = I; }
+	void SetMouse(int I) override { M.MouseIndex = I; }
+	void SetEasy(bool b) override { M.bEasy = b; Log += "equilibrio "; }
+	void SetMeter(int V) override { M.Meter = V; }
+	void SetShake(bool b) override { M.bShake = b; }
+	void SetHints(bool b) override { M.bHints = b; }
+	void ChangeVolume(int W, int S) override { M.Volume[W] = std::min(1.0, std::max(0.0, M.Volume[W] + S * 0.1)); }
+	void ChangeGraphics(int, int) override { Log += "imagen "; }
+	void ApplyGraphics() override { Log += "aplicar "; }
+	void StartFriends(const std::vector<Seat>& L) override { Log += "amigos" + std::to_string(L.size()) + " "; M.Duel.bActive = true; Mode(EMode::Play); }
+	void Rematch() override { Log += "revancha "; Mode(EMode::Play); }
+};
+
+static std::string Folder;
+static float W = 1920, H = 1080;
+static std::string Quote(const std::string& S) { std::string R = "\""; for (char C : S) { if (C == '"' || C == '\\') R += '\\'; R += C; } return R + "\""; }
+
+struct Bench
+{
+	Fake F;
+	UI U{F};
+	std::string Prefix;
+	Bench(const char* Letters)
+	{
+		F.U = &U;
+		std::ifstream In(Letters);
+		std::string LineText;
+		int Font = 0;
+		while (std::getline(In, LineText))
+		{
+			std::istringstream S(LineText);
+			if (LineText[0] == 'F') { char C; float A, D; S >> C >> Font >> A >> D; F.Tall[Font] = A + D; }
+			else { unsigned Code; float A; S >> Code >> A; F.Adv[Font][Code] = A; }
+		}
+		Model& M = F.M;
+		const char* Ids[] = {"cueva", "paris", "cocina", "relojero", "japon", "china", "cielo", "noche"};
+		for (int I = 0; I < 8; ++I)
+		{
+			Level L;
+			L.Id = Ids[I];
+			EText N, T; int O;
+			Known(L.Id, N, T, L.Grade, O);
+			L.Name = F.Text(N); L.Text = F.Text(T); L.GameIndex = I + 10; L.BitsTotal = 12;
+			if (I < 2) { L.Best = I ? 58.32 : 41.2; L.Bits = I ? 9 : 12; L.Gold = 52; L.Silver = 60; L.Bronze = 75; }
+			M.Levels.push_back(L);
+		}
+		M.LevelIndex = 1;
+		M.Wheels = {{"Queso", "Equilibrada", 7.2, 1, 1}, {"Chapa", "Rápida y nerviosa", 9, 1, .72}, {"Ficha", "Salta más alto", 6.8, 1.13, .88}, {"Dona", "Lenta y estable", 6.2, .97, 1.4}};
+		M.Mice = {"Miga", "Canela", "Humo", "Cacao"};
+		M.bFriends = M.bBots = true;
+		M.Graphics[0] = "Completa"; M.Graphics[1] = "1920 x 1080"; M.Graphics[2] = "Alta"; M.Graphics[3] = "Sí";
+		M.Checks = {.18, .3, .45, .55, .7, .85, .9, .96};
+	}
+	void Frame(double Dt = 0.02) { U.Draw(F.M, W, H, Dt); }
+	void Tap(EKey K) { U.KeyDown(K, false); U.KeyUp(K); Frame(); }
+	std::string On() { return U.Focus() < static_cast<int>(U.Labels().size()) ? U.Labels()[static_cast<size_t>(U.Focus())] : "?"; }
+	void Click(const std::string& Name)
+	{
+		// recorre la pantalla hasta dar con el elemento (prueba también la zona pulsable)
+		for (float Y = 5; Y < H; Y += 10) for (float X = 5; X < W; X += 20)
+		{
+			(void)Name;
+			U.PointerMove(X, Y);
+			if (On() == Name) { U.PointerDown(X, Y); U.PointerUp(X, Y); Frame(); return; }
+		}
+		CHECK(!"no se encontro");
+	}
+	void Shot(const std::string& Name)
+	{
+		const std::vector<Cmd>& C = U.Draw(F.M, W, H, 1.0);
+		int Layers = 0, Out = 0;
+		std::ofstream O(Folder + "/" + Prefix + Name + ".json");
+		O << "{\"w\":" << W << ",\"h\":" << H << ",\"c\":[";
+		for (size_t I = 0; I < C.size(); ++I)
+		{
+			const Cmd& X = C[I];
+			Layers = std::max(Layers, X.Layer + 1);
+			if (X.Kind == ECmd::Text && X.Angle == 0 && (X.X < -1 || X.X + X.W > W + 1 || X.Y < -1 || X.Y + X.H > H + 1)) { ++Out; std::printf("fuera: %s %s\n", Name.c_str(), X.S.c_str()); }
+			O << (I ? "," : "") << "{\"k\":" << static_cast<int>(X.Kind) << ",\"x\":" << X.X << ",\"y\":" << X.Y << ",\"w\":" << X.W << ",\"h\":" << X.H << ",\"r\":" << X.Radius << ",\"c\":" << X.Rgb << ",\"a\":" << X.A
+				<< ",\"s\":" << Quote(X.S) << ",\"f\":" << static_cast<int>(X.Font) << ",\"z\":" << X.Size << ",\"o\":" << X.Outline << ",\"t\":" << X.Thick << ",\"g\":" << X.Angle << ",\"px\":" << X.PivotX << ",\"py\":" << X.PivotY << ",\"l\":" << X.Layer << ",\"p\":[";
+			for (size_t P = 0; P < X.Points.size(); ++P) O << (P ? "," : "") << X.Points[P].X << "," << X.Points[P].Y;
+			O << "]}";
+		}
+		O << "]}";
+		CHECK(Out == 0);
+		if (Prefix.empty()) std::printf("  %-14s %3zu dibujos en %2d capas\n", Name.c_str(), C.size(), Layers);
+	}
+	void AllShots()
+	{
+		Model& M = F.M;
+		F.Mode(EMode::Menu); Shot("menu");
+		U.Open(EScreen::Places); Shot("lugares");
+		U.Open(EScreen::Garage); Shot("rueda");
+		U.Open(EScreen::Friends);
+		U.Room.Press(KeysA, EKey::Accept); U.Room.Press(KeysA, EKey::Accept); U.Room.Press(3, EKey::Accept); U.Room.Press(3, EKey::Accept); U.Room.Press(4, EKey::Accept);
+		Shot("amigos"); U.Room.Press(4, EKey::Accept); Shot("amigos_listos");
+		U.Open(EScreen::Settings); Shot("ajustes0"); for (int I = 1; I < 4; ++I) { Tap(EKey::Tab); Shot("ajustes" + std::to_string(I)); }
+		F.Mode(EMode::Play);
+		M.Time = 23.48; M.Bits = 4; M.BitsTotal = 12; M.Progress = .34; M.bMeter = true; M.Mouse = {.54f, .65f}; M.Lean = .78; Shot("partida");
+		M.Lean = -.5; M.bPad = true; Shot("partida_mando"); M.bPad = false;
+		M.Lean = .1; M.Charge = .68; M.Ring = {.585f, .5f}; M.Time = 47.1; M.Progress = .78; M.Message = "Punto de control"; M.MessageOpacity = 1; Shot("salto");
+		M.Charge = -1; M.MessageOpacity = 0; M.Falls = 2;
+		F.Mode(EMode::Pause); Shot("pausa");
+		M.Time = 58.32; M.PreviousBest = 60.06; M.bRecord = true; M.Bits = 9; F.Mode(EMode::End); Shot("meta");
+		M.LevelIndex = 7; M.bRecord = false; Shot("meta_sin_medallas"); M.LevelIndex = 1;
+		M.Duel.bActive = true; M.Duel.Players = {{"Miga", 3, true, {.32f, .7f}}, {"Canela", 4, true, {.4f, .6f}}, {"Humo", 1, true, {.24f, .4f}}, {"Cacao", 2, false, {}}};
+		F.Mode(EMode::Play); Shot("duelo");
+		M.Duel.bDone = true; M.Duel.Winner = 1; M.Duel.Players[1].Points = 5; F.Mode(EMode::End); Shot("duelo_final");
+		M.Duel = DuelView(); M.bPad = true; F.Mode(EMode::Menu); Shot("menu_mando"); M.bPad = false;
+	}
+};
+
+int main(int Count, char** Args)
+{
+	const char* Letters = Count > 1 ? Args[1] : "letras.txt";
+	Folder = Count > 2 ? Args[2] : ".";
+
+	// cuentas
+	CHECK(Time(58.32) == "0:58.32" && Time(75) == "1:15.00" && Time(-1) == "0:00.00" && Seconds(6.32) == "6,32");
+	CHECK(Fill("{0} de {1}", {"3", "8"}) == "3 de 8" && Fill("{2}x", {"a"}) == "x");
+	const std::vector<Vec3> Route = {{0, 0, 0}, {0, 0, -10}, {10, 0, -10}, {10, 0, -30}};
+	CHECK(std::fabs(Progress(Route, -1, {0, 0, -5}) - 0.125) < 1e-9 && std::fabs(Progress(Route, 1, {10, 0, -20}) - 0.75) < 1e-9);
+	CHECK(Progress(Route, -1, {0, 0, 50}) == 0 && std::fabs(Progress(Route, 9, {10, 0, -99}) - 1) < 1e-9 && Progress({}, 0, {}) == 0);
+	CHECK(CheckMarks(Route).size() == 2 && std::fabs(CheckMarks(Route)[1] - 0.5) < 1e-9);
+	Level L; L.Gold = 52; L.Silver = 60; L.Bronze = 75;
+	CHECK(Medal(L, 52) == 3 && Medal(L, 58) == 2 && Medal(L, 75) == 1 && Medal(L, 80) == 0 && Medal(L, -1) == 0 && Medal(Level(), 1) == 0);
+	CHECK(std::string(Art("cielo2")) == "cielo" && std::string(Art("otro")) == "cueva");
+
+	// sala
+	{
+		Lobby R; R.Reset(4, true);
+		CHECK(!R.CanStart() && R.Press(KeysA, EKey::Left) == Lobby::EResult::None);
+		CHECK(R.Press(KeysA, EKey::Accept) == Lobby::EResult::Changed && R.Find(KeysA) == 0 && !R.CanStart());
+		R.Press(7, EKey::Accept);
+		R.Press(7, EKey::Left); CHECK(R.Seats[1].Mouse == 3);            // salta el ratón ya tomado
+		R.Press(KeysA, EKey::Accept); CHECK(R.Press(KeysA, EKey::Accept) == Lobby::EResult::None); // falta el mando 7
+		R.Press(7, EKey::Accept); CHECK(R.CanStart() && R.Press(7, EKey::Accept) == Lobby::EResult::Start);
+		const std::vector<Seat> Four = R.Line(); CHECK(Four.size() == 4);
+		for (size_t A = 0; A < 4; ++A) for (size_t B = A + 1; B < 4; ++B) CHECK(Four[A].Mouse != Four[B].Mouse);
+		CHECK(R.Press(7, EKey::Back) == Lobby::EResult::Changed && R.Seats[1].State == Seat::EState::Picking);
+		R.Press(7, EKey::Back); CHECK(R.Find(7) < 0 && R.Press(7, EKey::Back) == Lobby::EResult::Exit);
+		Lobby S; S.Reset(3, false); S.Press(1, EKey::Accept); S.Press(1, EKey::Accept); CHECK(!S.CanStart()); // solo y sin máquina
+		for (int D = 2; D < 7; ++D) S.Press(D, EKey::Accept);
+		CHECK(S.Humans() == 4 && S.Line().size() == 4);
+	}
+
+	// recorrido con teclado o mando
+	{
+		Bench B(Letters);
+		B.F.Mode(EMode::Menu); B.Frame();
+		CHECK(B.On() == "Jugar");
+		B.Tap(EKey::Up); CHECK(B.On() == "Salir"); B.Tap(EKey::Down); CHECK(B.On() == "Jugar");
+		B.U.KeyDown(EKey::Accept, false); B.Frame(); CHECK(B.U.Screen() == EScreen::Menu); // elige al soltar
+		B.U.KeyUp(EKey::Accept); B.Frame(); CHECK(B.U.Screen() == EScreen::Places && B.On() == "París");
+		B.Tap(EKey::Right); CHECK(B.On() == "La cocina"); B.Tap(EKey::Left); B.Tap(EKey::Left); B.Tap(EKey::Left); CHECK(B.On() == "La cueva");
+		B.Tap(EKey::Tab); CHECK(!B.F.M.bEasy && B.On() == "La cueva"); B.Tap(EKey::Alt); CHECK(B.F.M.bEasy);
+		B.Tap(EKey::Back); CHECK(B.U.Screen() == EScreen::Menu && B.On() == "Jugar");
+		B.Tap(EKey::Down); B.Tap(EKey::Down); CHECK(B.On() == "Rueda y ratón"); B.Tap(EKey::Accept); CHECK(B.On() == "Miga");
+		B.Tap(EKey::Right); B.Tap(EKey::Accept); CHECK(B.F.M.MouseIndex == 1);
+		B.Tap(EKey::Down); CHECK(B.On() == "Rueda"); B.Tap(EKey::Left); CHECK(B.F.M.WheelIndex == 3); B.Tap(EKey::Right); CHECK(B.F.M.WheelIndex == 0);
+		B.Tap(EKey::Back); CHECK(B.On() == "Rueda y ratón"); B.Tap(EKey::Down); B.Tap(EKey::Accept); CHECK(B.On() == "Volumen general");
+		B.Tap(EKey::Left); CHECK(std::fabs(B.F.M.Volume[0] - 0.9) < 1e-9);
+		B.Tap(EKey::Next); for (int I = 0; I < 4; ++I) B.Tap(EKey::Down); CHECK(B.On() == "Aplicar imagen"); B.Tap(EKey::Accept); CHECK(B.F.Log.find("aplicar") != std::string::npos);
+		B.Tap(EKey::Next); B.Tap(EKey::Next); CHECK(B.On() == "Equilibrio"); B.Tap(EKey::Prev); B.Tap(EKey::Back); CHECK(B.On() == "Ajustes");
+		B.F.Log.clear(); B.Tap(EKey::Up); B.Tap(EKey::Up); B.Tap(EKey::Up); B.Tap(EKey::Accept); B.Tap(EKey::Accept);
+		CHECK(B.F.Log == "nivel11 " && B.F.M.Mode == EMode::Play);
+		CHECK(!B.U.KeyDown(EKey::Accept, false));                         // en partida no se queda con las teclas
+		B.F.Mode(EMode::Pause); B.Frame(); CHECK(B.On() == "Seguir"); B.Tap(EKey::Accept); CHECK(B.F.M.Mode == EMode::Play);
+		B.F.Mode(EMode::Pause); B.Frame(); B.Tap(EKey::Back); CHECK(B.F.M.Mode == EMode::Play);
+		B.F.Mode(EMode::Pause); B.Frame(); B.Tap(EKey::Start); CHECK(B.F.M.Mode == EMode::Play);
+		B.F.Mode(EMode::Pause); B.Frame(); for (int I = 0; I < 3; ++I) B.Tap(EKey::Down); B.Tap(EKey::Accept); CHECK(B.U.Screen() == EScreen::Settings);
+		B.Tap(EKey::Prev); CHECK(B.On() == "Medidor de equilibrio");       // sin Asistido/Real a media partida
+		B.Tap(EKey::Back); CHECK(B.F.M.Mode == EMode::Pause && B.On() == "Ajustes");
+		B.Tap(EKey::Down); B.Tap(EKey::Accept); CHECK(B.F.M.Mode == EMode::Menu && B.U.Screen() == EScreen::Places);
+		B.F.Mode(EMode::Play); B.F.Mode(EMode::End); B.Frame(); CHECK(B.On() == "Siguiente lugar"); B.Tap(EKey::Right); CHECK(B.On() == "Repetir");
+		B.Tap(EKey::Back); CHECK(B.U.Screen() == EScreen::Places);
+		// sala
+		B.U.Open(EScreen::Friends); B.Frame(); CHECK(B.U.InLobby());
+		B.U.LobbyKey(KeysB, EKey::Accept); B.U.LobbyKey(KeysA, EKey::Back); B.Frame(); CHECK(B.U.InLobby() && B.U.Room.Humans() == 0);
+		B.U.LobbyKey(2, EKey::Accept); B.U.LobbyKey(2, EKey::Accept); B.F.Log.clear(); B.U.LobbyKey(2, EKey::Accept); CHECK(B.F.Log == "amigos4 ");
+		B.F.M.Duel.Players.resize(4); B.F.Mode(EMode::End); B.Frame(); B.Tap(EKey::Right); CHECK(B.On() == "Cambiar ratones"); B.Tap(EKey::Accept);
+		CHECK(B.U.InLobby() && B.U.Room.Humans() == 1 && !B.U.Room.CanStart());
+		B.U.LobbyKey(KeysA, EKey::Back); B.Frame(); CHECK(B.On() == "Con amigos");
+	}
+	// mouse
+	{
+		Bench B(Letters);
+		B.F.Mode(EMode::Menu); B.Frame(); B.Click("Ajustes"); CHECK(B.U.Screen() == EScreen::Settings);
+		B.U.PointerMove(W / 2 + 200, 253); B.U.PointerDown(W / 2 + 200, 253); B.U.PointerUp(W / 2 + 200, 253); CHECK(std::fabs(B.F.M.Volume[0] - 0.9) < 1e-9);
+		CHECK(!B.U.PointerDown(3, 3));
+		B.U.Open(EScreen::Places); B.Frame(); B.U.PointerDown(60, 400); B.U.PointerUp(60, 400); B.Frame(); CHECK(B.On() == "La cueva");
+		B.U.PointerDown(W / 2, 400); B.U.PointerUp(500, 5); CHECK(B.F.M.Mode == EMode::Menu); // soltar fuera no elige
+		B.U.PointerDown(W / 2, 400); B.U.PointerUp(W / 2, 400); CHECK(B.F.Log == "nivel10 ");
+	}
+	// un solo lugar, sin amigos: así saldría hoy
+	{
+		Bench B(Letters); B.F.M.Levels = {B.F.M.Levels[1]}; B.F.M.LevelIndex = 0; B.F.M.bFriends = false; B.F.M.Levels[0].Best = -1; B.F.M.Levels[0].Bits = 0; B.F.M.Mice.pop_back(); B.Prefix = "hoy_";
+		B.F.Mode(EMode::Menu); B.Shot("menu"); B.U.Open(EScreen::Places); B.Shot("lugares"); B.Tap(EKey::Right); CHECK(B.On() == "París");
+		B.F.M.BitsTotal = 13; B.F.M.Time = 95; B.F.Mode(EMode::End); B.Shot("meta"); CHECK(B.On() == "Repetir");
+		B.F.Mode(EMode::Play); B.F.M.Time = 3; B.F.M.bMeter = true; B.Shot("partida");
+	}
+	{ Bench B(Letters); B.AllShots(); for (auto& E : B.F.Missing) std::printf("falta letra U+%04X\n", E.first); CHECK(B.F.Missing.empty()); }
+	{ Bench B(Letters); B.F.bLong = true; B.Prefix = "largo_"; B.AllShots(); }
+	W = 2520; { Bench B(Letters); B.Prefix = "ancho_"; B.AllShots(); }
+	W = 1920; H = 1200; { Bench B(Letters); B.Prefix = "alto_"; B.AllShots(); }
+	std::printf("%d comprobaciones, %d fallas\n", Total, Bad);
+	return Bad ? 1 : 0;
+}

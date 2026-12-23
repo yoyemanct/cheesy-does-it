@@ -1,0 +1,141 @@
+diff -ru a/RCGame/RCGameMode.cpp b/RCGame/RCGameMode.cpp
+--- a/RCGame/RCGameMode.cpp	2026-12-23 02:58:20.431098234 +0000
++++ b/RCGame/RCGameMode.cpp	2026-12-23 02:59:19.486479841 +0000
+@@ -49,6 +49,18 @@
+ 		return Ids[FMath::Clamp(Index, 0, MouseCount - 1)];
+ 	}
+ 
++	// Los dos recorridos de prueba se parecen al video de referencia: solo salen con -RCTodos
++	bool LevelShown(int32 Index)
++	{
++		const FString Id = LevelId(Index);
++		if (Id != TEXT("nubes") && Id != TEXT("cocina")) return true;
++#if !UE_BUILD_SHIPPING
++		return FParse::Param(FCommandLine::Get(), TEXT("RCTodos"));
++#else
++		return false;
++#endif
++	}
++
+ 	FText LevelName(int32 Index)
+ 	{
+ 		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParis", "París sobre los tejados");
+@@ -123,6 +135,10 @@
+ 	Save = Cast<URCSaveGame>(UGameplayStatics::LoadGameFromSlot(SaveSlot(), 0));
+ 	if (!Save) Save = Cast<URCSaveGame>(UGameplayStatics::CreateSaveGameObject(URCSaveGame::StaticClass()));
+ 	Save->LevelIndex = FMath::Clamp(Save->LevelIndex, 0, RCNames::LevelCount - 1);
++	for (int32 Index = 0; Index < RCNames::LevelCount && !RCNames::LevelShown(Save->LevelIndex); ++Index)
++	{
++		if (RCNames::LevelShown(Index)) Save->LevelIndex = Index;
++	}
+ 	Save->WheelIndex = FMath::Clamp(Save->WheelIndex, 0, RCNames::WheelCount - 1);
+ 	Save->MouseIndex = FMath::Clamp(Save->MouseIndex, 0, RCNames::MouseCount - 1);
+ 
+@@ -375,6 +391,24 @@
+ 	if (Pawn && Mode == ERCMode::Menu) Pawn->Follow.Drag = rc::Clamp(Pawn->Follow.Drag + Amount, -2.6, 2.6);
+ }
+ 
++void ARCGameMode::ChooseMeter(int32 Value)
++{
++	Save->MeterMode = Value;
++	SaveNow();
++}
++
++void ARCGameMode::ChooseShake(bool bOn)
++{
++	Save->bShake = bOn;
++	SaveNow();
++}
++
++void ARCGameMode::ChooseHints(bool bOn)
++{
++	Save->bHints = bOn;
++	SaveNow();
++}
++
+ void ARCGameMode::ButtonSound()
+ {
+ 	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->Play(ERCSound::Button);
+@@ -430,11 +464,11 @@
+ {
+ 	OldBest = BestTime(Save->LevelIndex);
+ 	bRecord = OldBest < 0 || Sim->Time < OldBest;
+-	if (bRecord)
+-	{
+-		Save->BestTimes.Add(BestKey(Save->LevelIndex), Sim->Time);
+-		SaveNow();
+-	}
++	if (bRecord) Save->BestTimes.Add(BestKey(Save->LevelIndex), Sim->Time);
++	int32& Bits = Save->BestBits.FindOrAdd(FString(RCNames::LevelId(Save->LevelIndex)));
++	Bits = FMath::Max(Bits, BitsTaken());
++	Save->LevelBits.Add(FString(RCNames::LevelId(Save->LevelIndex)), BitsTotal());
++	SaveNow();
+ 	SetMode(ERCMode::End);
+ }
+ 
+@@ -467,13 +501,13 @@
+ 			Dust.Speed = 1 + Event.Value * 0.12;
+ 			Dust.Up = 0.9;
+ 			Burst->Emit(FMath::Min(16, static_cast<int32>(Event.Value * 1.6)), S.X, S.Y + 0.05, S.Z, Dust);
+-			Pawn->Follow.Shake = FMath::Min(0.12, Event.Value * 0.01);
++			Pawn->Follow.Shake = Save->bShake ? FMath::Min(0.12, Event.Value * 0.01) : 0.0;
+ 			Notify(ERCSound::Land, Event.Value, Here);
+ 			break;
+ 		}
+ 		case rc::EEvent::Bump:
+ 			Burst->Emit(6, S.X, S.Y + 0.5, S.Z, FRCBurstParams());
+-			Pawn->Follow.Shake = 0.08;
++			Pawn->Follow.Shake = Save->bShake ? 0.08 : 0.0;
+ 			Notify(ERCSound::Bump, Event.Value, Here);
+ 			break;
+ 		case rc::EEvent::Fall:
+diff -ru a/RCGame/RCGameMode.h b/RCGame/RCGameMode.h
+--- a/RCGame/RCGameMode.h	2026-12-23 02:58:20.431489229 +0000
++++ b/RCGame/RCGameMode.h	2026-12-23 02:58:20.492490402 +0000
+@@ -5,6 +5,7 @@
+ #include "RCCore/RCScript.h"
+ #include "RCCore/RCSim.h"
+ #include "RCGame/RCAudioSubsystem.h"
++#include "RCUI/Core/RCUICore.h"
+ #include "RCGameMode.generated.h"
+ 
+ class ARCBurst;
+@@ -23,6 +24,7 @@
+ 	const TCHAR* LevelId(int32 Index);
+ 	const TCHAR* WheelId(int32 Index);
+ 	const TCHAR* MouseId(int32 Index);
++	bool LevelShown(int32 Index); // INTERFAZ: sale en el menú
+ 	FText LevelName(int32 Index);
+ 	FText LevelHint(int32 Index);
+ 	FText WheelName(int32 Index);
+@@ -62,6 +64,16 @@
+ 	void ChangeVolume(int32 Which, int32 Steps); // 0 general, 1 música, 2 efectos; pasos de 10 %
+ 	void TurnMenuCamera(double Amount);
+ 	void ButtonSound();
++	// INTERFAZ: ayudas
++	void ChooseMeter(int32 Value);
++	void ChooseShake(bool bOn);
++	void ChooseHints(bool bOn);
++	// INTERFAZ: ganchos de «Con amigos». Con HasFriends() falso el menú no lo muestra.
++	bool HasFriends() const { return false; }
++	bool HasBots() const { return false; } // la máquina ocupa los puestos vacíos
++	void StartFriends(const std::vector<rcui::Seat>& Line) {} // en orden de jugador; State Free = máquina
++	void Rematch() {}
++	void FillDuel(rcui::DuelView& Out) const {} // bActive = true durante la partida, su pausa y su final
+ 
+ 	// --- lo que lee la interfaz ---
+ 	ERCMode GetMode() const { return Mode; }
+diff -ru a/RCGame/RCSaveGame.h b/RCGame/RCSaveGame.h
+--- a/RCGame/RCSaveGame.h	2026-12-23 02:58:20.433681684 +0000
++++ b/RCGame/RCSaveGame.h	2026-12-23 02:58:20.492359104 +0000
+@@ -20,4 +20,10 @@
+ 	UPROPERTY() float SfxVolume = 1.f;
+ 	// "nubes" en modo asistido, "nubes.real" en modo real
+ 	UPROPERTY() TMap<FString, double> BestTimes;
++	// INTERFAZ: por nivel, sin separar por modo: más quesitos en una llegada, y cuántos tiene
++	UPROPERTY() TMap<FString, int32> BestBits;
++	UPROPERTY() TMap<FString, int32> LevelBits;
++	UPROPERTY() int32 MeterMode = 0; // medidor de equilibrio: 0 automático, 1 siempre, 2 nunca
++	UPROPERTY() bool bShake = true;
++	UPROPERTY() bool bHints = true;
+ };

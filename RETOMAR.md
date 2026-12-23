@@ -25,7 +25,7 @@ Todo está compilado, con commit y en GitHub (`main`). Medido en el motor, a 108
 - Paquete de pruebas del mismo código (con piloto), a 1080p: los seis lugares nuevos llegan a la meta sin caídas y con vigilante 0. Fps (1 % peor): cueva 131 (122), Japón 94 (89), China 91 (85), puerto 91 (79), abuela 76 (63), taller 74 (69). Una carrera en París con 4 vistas: llegan los cuatro, 86 (52), vigilante 0. Los tirones de unos 0,3 s del registro coinciden con las fotos que toma la prueba. Queda uno sin foto: abuela a los 1,49 s, 0,16 s, probablemente por la lista de shaders vieja.
 - No se repitieron en este paquete: París, los cielos y la Plaza en solitario, ni el recorrido de menús.
 ## Primer paso al volver
-0. Integrar `revision-1` de la rama `entrada` (LEEME.md) antes de rehacer la lista de shaders: así esa lista y el paquete ya salen con ella.
+0. Integrar de la rama `entrada`, en este orden y un commit por cada una: `revision-1`, `demo`, `pulido-1` (cada una con su LEEME.md; ensayado desde cero, entran limpias, sin compilar). Hacerlo antes de rehacer la lista de shaders: así esa lista y el paquete ya salen con ella.
 1. `git status` en `F:\CheesyDoesIt\Juego` (debe salir limpio) y `Tests\un_unreal.ps1`.
 2. `Tests\grabar_shaders.ps1`: hace un paquete de pruebas, juega todos los lugares y rehace la lista de shaders. La lista actual solo conoce las partes 1 a 7, así que la primera vez que se entre a un lugar nuevo puede haber tirones. Los guiones de los seis lugares nuevos ya están en `Tests\guiones_shaders`. El script espera 400 s por prueba: con doce guiones no alcanza, hay que subirlo a unos 900.
 3. Paquete final con `Tests\empaquetar.ps1 -Destino <carpeta nueva>`, probarlo y recién entonces cambiarlo por `PaqueteFinal`, sin borrar el anterior.

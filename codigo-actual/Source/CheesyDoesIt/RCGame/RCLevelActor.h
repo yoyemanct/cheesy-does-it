@@ -30,8 +30,10 @@ public:
 	std::vector<rc::Arch> Arches;
 	void LightArch(int32 Index, bool bOn);
 
-private:
 	struct FMoverPart { USceneComponent* Part = nullptr; int32 Mover = 0; rc::Vec3 Base; };
+	const TArray<FMoverPart>& GetMoverParts() const { return MoverParts; }
+
+private:
 	struct FSpinnerPart { USceneComponent* Part = nullptr; double Speed = 0; double Phase = 0; };
 
 	bool ReadJson(const FString& LevelId);

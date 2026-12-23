@@ -1,4 +1,4 @@
-// Vigila la física en todos los niveles: rutas, teclas al azar, ratones en el mismo mundo y partidas. Uso: vigilar <niveles> <guion del primero> <guion de los demás> guion...
+// Vigila la física en todos los niveles: rutas, teclas al azar, ratones en el mismo mundo y partidas. Uso: vigilar <niveles> <carpeta Tests> guion...
 #include <algorithm>
 #include <cstdio>
 #include <iterator>
@@ -56,27 +56,61 @@ static void Monkey(const std::string& Level)
 	Show("al azar en " + Level + " (" + std::to_string(Places * 24) + " min, " + std::to_string(Falls) + " caidas)", All);
 }
 
-// Varios ratones en el mismo París, cada uno con su física y su piloto; salen con 4 s de diferencia
-static void Shared(const char* File, const char* Others, int Count)
+// Varios ratones en el mismo nivel, cada uno con su física y su piloto; salen con Wait segundos de diferencia
+static void Shared(const std::string& File, const std::string& Others, int Count, double Wait)
 {
 	std::string Error; std::vector<Script> Runs(static_cast<size_t>(Count));
-	for (size_t I = 0; I < Runs.size(); ++I) Runs[I].Load(Read(I ? Others : File), Error);
-	World W = LoadWorld(Dir + "/paris.txt"); std::vector<std::unique_ptr<Sim>> Sims; std::vector<Watch> R(static_cast<size_t>(Count) + 1);
+	for (size_t I = 0; I < Runs.size(); ++I) if (!Runs[I].Load(Read((I ? Others : File).c_str()), Error)) { std::printf("MAL %s %s\n", File.c_str(), Error.c_str()); ++Failed; return; }
+	World W = LoadWorld(Dir + "/" + Runs[0].Level + ".txt"); std::vector<std::unique_ptr<Sim>> Sims; std::vector<Watch> R(static_cast<size_t>(Count) + 1);
 	for (int I = 0; I < Count; ++I) Sims.push_back(std::make_unique<Sim>(W, EWheel::Queso, true));
-	for (auto& S : Sims) W.Sims.push_back(S.get());
+	for (auto& S : Sims) { S->T = Runs[0].Phase; W.Sims.push_back(S.get()); }
 	const auto Going = [&] { for (int I = 0; I < Count; ++I) if (!Runs[static_cast<size_t>(I)].Finished(*Sims[static_cast<size_t>(I)])) return true; return false; };
 	double T = 0;
 	for (; Going() && T < 300; T += FixedDt)
 	{
 		for (auto& S : Sims) S->Events.clear();
-		for (size_t I = 0; I < Sims.size(); ++I) Sims[I]->Step(FixedDt, T < 4.0 * static_cast<double>(I) ? Input() : Runs[I].Next(*Sims[I], FixedDt));
+		for (size_t I = 0; I < Sims.size(); ++I) Sims[I]->Step(FixedDt, T < Wait * static_cast<double>(I) ? Input() : Runs[I].Next(*Sims[I], FixedDt));
 		for (size_t I = 0; I < Sims.size(); ++I) R[I].Step(*Sims[I], 0);
 		R.back().Movers(W, FixedDt);
 	}
 	std::string Ends; Watch All;
 	for (auto& S : Sims) { Ends += (S->bDone ? " meta " : " SIN META ") + std::to_string(S->Time).substr(0, 5) + "s/" + std::to_string(S->Falls) + " caidas"; if (!S->bDone) ++Failed; }
 	for (const Watch& One : R) Add(All, One);
-	Show("Paris compartido con " + std::to_string(Count) + Ends, All);
+	Show(Runs[0].Level + " compartido con " + std::to_string(Count) + Ends, All);
+}
+
+// Las rutas del cielo son teclas grabadas y solo valen a su hora: el primero la recorre y los demás juegan al azar en el mismo mundo.
+// Que el primero llegue igual que solo demuestra que los otros no le mueven las piezas
+static void Mixed(const std::string& File, int Count)
+{
+	std::string Error, Ends; Watch All; double Alone = 0;
+	for (int Seed = 0; Seed < (Count > 1 ? 24 : 1); ++Seed)
+	{
+		Script Run; if (!Run.Load(Read(File.c_str()), Error)) { std::printf("MAL %s %s\n", File.c_str(), Error.c_str()); ++Failed; return; }
+		World W = LoadWorld(Dir + "/" + Run.Level + ".txt"); std::vector<std::unique_ptr<Sim>> Sims; std::vector<Watch> R(static_cast<size_t>(Count) + 1);
+		std::mt19937 G(static_cast<unsigned>(Seed * 17 + Count)); std::uniform_real_distribution<double> U(0, 1);
+		std::vector<Input> Keys(static_cast<size_t>(Count)); std::vector<double> Left(static_cast<size_t>(Count));
+		for (int I = 0; I < Count; ++I)
+		{
+			Sims.push_back(std::make_unique<Sim>(W, I ? static_cast<EWheel>(Seed % 4) : Run.Wheel, I ? Seed % 8 < 4 : Run.bEasy));
+			Sim& S = *Sims.back(); S.T = Run.Phase;
+			if (I) { S.CP = W.Checks[static_cast<size_t>(Seed + I) % W.Checks.size()]; S.Spawn(S.CP); }
+		}
+		for (auto& S : Sims) W.Sims.push_back(S.get());
+		while (!Run.Finished(*Sims[0]))
+		{
+			for (auto& S : Sims) S->Events.clear();
+			Keys[0] = Run.Next(*Sims[0], FixedDt);
+			for (size_t I = 1; I < Sims.size(); ++I) if ((Left[I] -= FixedDt) <= 0) { Left[I] = 0.1 + U(G) * 1.1; Input& In = Keys[I]; In.bGo = U(G) < 0.7; In.bBrake = !In.bGo && U(G) < 0.6; In.bJump = U(G) < 0.45; In.Steer = U(G) < 0.5 ? 0 : U(G) * 2 - 1; In.Bal = U(G) < 0.7 ? 0 : U(G) * 2 - 1; }
+			for (size_t I = 0; I < Sims.size(); ++I) Sims[I]->Step(FixedDt, Keys[I]);
+			for (size_t I = 0; I < Sims.size(); ++I) R[I].Step(*Sims[I], 0);
+			R.back().Movers(W, FixedDt);
+		}
+		if (Seed == 0) Alone = Sims[0]->Time;
+		if (!Sims[0]->bDone || Sims[0]->Falls || Sims[0]->Time != Alone) { ++Failed; Ends += " EL PRIMERO NO LLEGA IGUAL"; }
+		for (const Watch& One : R) Add(All, One);
+	}
+	Show(File.substr(File.find_last_of("/\\") + 1, 6) + " ruta de " + std::to_string(Alone).substr(0, 5) + " s con " + std::to_string(Count) + " en el mismo mundo" + Ends, All);
 }
 
 static void Games(int Count, int Total)
@@ -114,10 +148,15 @@ static void Games(int Count, int Total)
 int main(int Argc, char** Argv)
 {
 	Dir = Argv[1];
-	for (int I = 4; I < Argc; ++I) Route(Argv[I]);
-	std::printf(" %d rutas\n", Argc - 4);
-	for (const char* Level : {"nubes", "cocina", "paris"}) Monkey(Level);
-	for (int Count = 1; Count <= 4; ++Count) Shared(Argv[2], Argv[3], Count);
+	const std::string Tests = Argv[2];
+	for (int I = 3; I < Argc; ++I) Route(Argv[I]);
+	std::printf(" %d rutas\n", Argc - 3);
+	for (const char* Level : {"nubes", "cocina", "paris", "cielo1", "cielo2", "cielo3"}) Monkey(Level);
+	for (int Count = 1; Count <= 4; ++Count)
+	{
+		Shared(Tests + "/guiones_vistas/paris_compartido.txt", Tests + "/guiones_vistas/paris_atajo_compartido.txt", Count, 4);
+		for (const char* Level : {"cielo1", "cielo2", "cielo3"}) Mixed(Tests + "/guiones/" + Level + ".txt", Count);
+	}
 	for (int Count = 2; Count <= 4; ++Count) Games(Count, 60);
 	std::printf("%s\n", Failed ? "HAY FALLOS" : "TODO BIEN");
 	return Failed ? 1 : 0;

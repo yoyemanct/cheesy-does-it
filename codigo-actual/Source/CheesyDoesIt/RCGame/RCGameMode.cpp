@@ -16,6 +16,7 @@
 #include "RCGame/RCDuelActor.h"
 #include "RCGame/RCDuelInput.h"
 #include "RCGame/RCEnvironment.h"
+#include "RCGame/RCValsActor.h"
 #include "RCGame/RCLevelActor.h"
 #include "RCGame/RCMenuScene.h"
 #include "RCGame/RCPawn.h"
@@ -39,7 +40,7 @@ namespace RCNames
 {
 	const TCHAR* LevelId(int32 Index)
 	{
-		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris")};
+		static const TCHAR* const Ids[] = {TEXT("nubes"), TEXT("cocina"), TEXT("paris"), TEXT("cielo1"), TEXT("cielo2"), TEXT("cielo3")};
 		return Ids[FMath::Clamp(Index, 0, LevelCount - 1)];
 	}
 
@@ -69,13 +70,23 @@ namespace RCNames
 
 	FText LevelName(int32 Index)
 	{
+		// [vals]
+		if (Index == 3) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz1", "El vals del cielo");
+		if (Index == 4) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz2", "El vals del cielo II");
+		if (Index == 5) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz3", "El vals del cielo III");
+		// [/vals]
 		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParis", "París sobre los tejados");
 		return Index == 1 ? NSLOCTEXT("CheesyDoesIt", "LevelKitchen", "La cocina") : NSLOCTEXT("CheesyDoesIt", "LevelClouds", "Sobre las nubes");
 	}
 
 	FText LevelHint(int32 Index)
 	{
-		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParisHint", "Un globo y un gato dormido");
+		// [vals]
+		if (Index == 3) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz1Hint", "Rueda sobre un acordeón gigante");
+		if (Index == 4) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz2Hint", "Botones que se hunden bajo la aurora");
+		if (Index == 5) return NSLOCTEXT("CheesyDoesIt", "LevelWaltz3Hint", "Solo para expertos: llega antes que el sol");
+		if (Index == 2) return NSLOCTEXT("CheesyDoesIt", "LevelParisHint", "Un gato, un globo y un gramófono gigante");
+		// [/vals]
 		return Index == 1 ? NSLOCTEXT("CheesyDoesIt", "LevelKitchenHint", "Libros, ollas y una torta") : NSLOCTEXT("CheesyDoesIt", "LevelCloudsHint", "Tablones, saltos y péndulos");
 	}
 
@@ -215,9 +226,10 @@ bool ARCGameMode::Prepare()
 	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	LevelActor = World->SpawnActor<ARCLevelActor>(ARCLevelActor::StaticClass(), FTransform::Identity, Spawn);
 	Environment = World->SpawnActor<ARCEnvironment>(ARCEnvironment::StaticClass(), FTransform::Identity, Spawn);
+	Vals = World->SpawnActor<ARCVals>(ARCVals::StaticClass(), FTransform::Identity, Spawn); // [vals]
 	Burst = World->SpawnActor<ARCBurst>(ARCBurst::StaticClass(), FTransform::Identity, Spawn);
 	MenuScene = World->SpawnActor<ARCMenuScene>(ARCMenuScene::StaticClass(), FTransform::Identity, Spawn);
-	if (!LevelActor || !Environment || !Burst)
+	if (!LevelActor || !Environment || !Vals || !Burst)
 	{
 		UE_LOG(LogCheesyDoesIt, Error, TEXT("No se pudieron crear los actores del juego."));
 		return false;
@@ -287,7 +299,9 @@ void ARCGameMode::LoadLevel()
 {
 	Sim.Reset(); // apunta al mundo del nivel que se va a borrar
 	LevelActor->Load(RCNames::LevelId(Save->LevelIndex));
+	Vals->Load(RCNames::LevelId(Save->LevelIndex), *LevelActor); // [vals]
 	Environment->Apply(Save->LevelIndex == 2 ? ERCAmbience::Paris : Save->LevelIndex == 1 ? ERCAmbience::Kitchen : ERCAmbience::Clouds);
+	Environment->ApplySky(Vals->SkyName()); // [vals]
 }
 
 void ARCGameMode::BuildRig()
@@ -344,6 +358,7 @@ void ARCGameMode::StartDuel(int32 Players)
 	{
 		Sim.Reset(); // apunta al mundo del nivel que se va a borrar
 		LevelActor->Load(TEXT("madrid"));
+		Vals->Load(TEXT("madrid"), *LevelActor); // [vals] quita lo del nivel anterior
 		if (!LevelActor->bDuel || LevelActor->Arches.empty() || LevelActor->Starts.size() < 2)
 		{
 			UE_LOG(LogCheesyDoesIt, Error, TEXT("Content/Data/madrid.json no sirve para una partida."));
@@ -840,7 +855,11 @@ void ARCGameMode::ScriptStart()
 		Script.Reset();
 		return;
 	}
-	Save->LevelIndex = Script->Level == "paris" ? 2 : Script->Level == "cocina" ? 1 : 0;
+	Save->LevelIndex = 0;
+	for (int32 Index = 0; Index < RCNames::LevelCount; ++Index)
+	{
+		if (Script->Level == TCHAR_TO_UTF8(RCNames::LevelId(Index))) Save->LevelIndex = Index;
+	}
 	Save->WheelIndex = static_cast<int32>(Script->Wheel);
 	Save->bEasy = Script->bEasy;
 	FMath::RandInit(Script->Seed); // solo afecta a partículas: la física no usa azar
@@ -994,6 +1013,7 @@ void ARCGameMode::LightSweep(double RealDt)
 	SweepLines[SweepIndex % SweepLines.Num()].Split(TEXT(" "), &Name, &Pairs);
 	RCLight::Set(Pairs);
 	Environment->Apply(Save->LevelIndex == 2 ? ERCAmbience::Paris : Save->LevelIndex == 1 ? ERCAmbience::Kitchen : ERCAmbience::Clouds);
+	Environment->ApplySky(Vals->SkyName()); // [vals]
 }
 
 void ARCGameMode::PauseTest(double RealDt)
@@ -1449,6 +1469,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
 	LevelActor->UpdateVisuals(Clock);
 	if (MenuStage()) MenuScene->Update(Sim->T);
 	Pawn->UpdateCamera(*Sim, Mode == ERCMode::Menu, Dt, Clock, ConfettiTime, Interface.IsValid() ? Interface->MenuFraction() : 0.0);
+	Vals->Update(Sim->T, Pawn->EyeLocation(), Mode == ERCMode::Play); // [vals] con el reloj de la física, no con Clock
 #if RC_PRUEBAS
 	if (Script) SplitFrame(Dt);
 #endif

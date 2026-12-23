@@ -281,3 +281,38 @@ void ARCEnvironment::Apply(ERCAmbience Ambience)
 	S.AutoExposureBias = RCLight::Get(TEXT("expo"), bKitchen ? 0.5f : 1.05f);
 	S.ColorSaturation = FVector4(1.08, 1.08, 1.08, 1.0);
 }
+
+// Los tres recorridos del vals traen su propio cielo (ARCVals): aquí van la luz, la niebla y la exposición que lo acompañan.
+void ARCEnvironment::ApplySky(const FString& Kind)
+{
+	FPostProcessSettings& S = Post->Settings;
+	if (Kind.IsEmpty()) return; // lo que cambia aquí lo vuelve a poner Apply en cada nivel
+
+	struct FHour { FVector ToSun; const TCHAR* Sun; float SunPower; const TCHAR* Fog; float FogStart; float Exposure; };
+	const FHour Hour = Kind == TEXT("aurora") ? FHour{RCConv::Position(0.45, 0.8, 0.4), TEXT("fff0dc"), 2.8f, TEXT("3f7390"), 7000.f, 1.05f}
+		: Kind == TEXT("alba") ? FHour{RCConv::Position(-0.4, 0.75, 0.45), TEXT("ffd9b0"), 3.f, TEXT("c88f98"), 8000.f, 1.f}
+		: FHour{RCConv::Position(-0.45, 0.8, 0.4), TEXT("fff0dc"), 2.8f, TEXT("6f6595"), 7000.f, 1.05f};
+
+	Atmosphere->SetVisibility(false);
+	Clouds->SetVisibility(false); // el mar de nubes es una malla propia
+	Sun->SetWorldRotation((-Hour.ToSun.GetSafeNormal()).Rotation());
+	Sun->SetLightColor(FLinearColor(FColor::FromHex(Hour.Sun)));
+	Sun->SetIntensity(RCLight::Get(TEXT("vsol"), Hour.SunPower));
+	SkyLight->SetIntensity(RCLight::Get(TEXT("vrelleno"), 1.5f));
+	SkyLight->bLowerHemisphereIsBlack = false; // la cúpula ya tiene color por debajo del horizonte
+	SkyLight->MarkRenderStateDirty();
+
+	// la niebla recta del prototipo va de FogStart a 330 m; esta llega a la mitad en el mismo sitio
+	Fog->SetWorldLocation(FVector::ZeroVector);
+	Fog->SetFogDensity(RCLight::Get(TEXT("vniebla"), 0.077f));
+	Fog->SetFogHeightFalloff(0.001f);
+	Fog->SetStartDistance(Hour.FogStart);
+	Fog->SetFogCutoffDistance(60000.f); // la cúpula, a 900 m, queda limpia
+	Fog->SetFogInscatteringColor(FLinearColor(FColor::FromHex(Hour.Fog)));
+
+	// exposición fija: el prototipo no la adapta y la luz de aviso debe verse siempre igual
+	S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = true;
+	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = 0.f;
+	S.AutoExposureBias = RCLight::Get(TEXT("vexpo"), FMath::Log2(Hour.Exposure) + 0.46f);
+	S.ColorSaturation = FVector4(1.0, 1.0, 1.0, 1.0);
+}

@@ -1,0 +1,179 @@
+"""Cheesy Does It: crea en /Game/Materials los materiales del vals (París 2 y los tres recorridos del cielo). Unreal 5.9.
+
+Ejecutar en el editor:  Tools > Execute Python Script...   o en el Output Log (Cmd):  py create_vals_materials.py
+Se puede repetir: vuelve a escribir los nodos de cada material sin borrar el asset.
+
+ESTE SCRIPT NO SE HA EJECUTADO NUNCA DENTRO DE UNREAL. Los textos HLSL sí están comparados con el prototipo en WebGL
+(Tests/ver_cielo.cjs). Lo que depende de la versión va en attempt() y deja un aviso.
+"""
+import os
+import sys
+
+import unreal
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rc_vals_shaders as shaders  # noqa: E402
+
+FOLDER = "/Game/Materials"
+EAL, MEL, MP = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary, unreal.MaterialProperty
+OUT = unreal.CustomMaterialOutputType
+errors = []
+
+
+def attempt(what, fn):
+    try:
+        return fn()
+    except Exception as e:  # noqa: BLE001 - unreal lanza Exception, AttributeError o TypeError
+        unreal.log_warning("[RC] %s: %s: %s" % (what, type(e).__name__, e))
+        return None
+
+
+class Graph:
+    def __init__(self, name, **options):
+        self.name, path, self.y = name, FOLDER + "/" + name, 0
+        self.mat = EAL.load_asset(path) if EAL.does_asset_exist(path) else None
+        if self.mat is None:
+            self.mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+        MEL.delete_all_material_expressions(self.mat)
+        self.mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+        for key, value in options.items():
+            attempt("%s.%s" % (name, key), lambda k=key, v=value: self.mat.set_editor_property(k, v))
+
+    def node(self, cls, **options):
+        self.y += 140
+        made = MEL.create_material_expression(self.mat, getattr(unreal, cls), -900, self.y)
+        for key, value in options.items():
+            made.set_editor_property(key, value)
+        return made
+
+    def link(self, a, out, b, pin):
+        if not MEL.connect_material_expressions(a, out, b, pin):
+            raise RuntimeError("%s: no se pudo conectar %s con %s" % (self.name, a.get_name(), pin or b.get_name()))
+
+    def to(self, node, out, prop):
+        if not MEL.connect_material_property(node, out, prop):
+            raise RuntimeError("%s: no se pudo conectar la salida %s" % (self.name, prop))
+
+    def custom(self, code, kind, **pins):
+        """Nodo Custom; cada pin es (nodo, nombre de su salida)."""
+        made = self.node("MaterialExpressionCustom", code=code, output_type=kind)
+        inputs = []
+        for pin in pins:
+            item = unreal.CustomInput()
+            item.set_editor_property("input_name", pin)
+            inputs.append(item)
+        made.set_editor_property("inputs", inputs)
+        for pin, (source, out) in pins.items():
+            self.link(source, out, made, pin)
+        return made
+
+    def small(self, source):
+        """Pasa una posición del mundo de doble precisión a float3, que es lo que admite un nodo Custom."""
+        made = attempt("TruncateLWC", lambda: self.node("MaterialExpressionTruncateLWC"))
+        if made is None:
+            return source
+        self.link(source, "", made, "")
+        return made
+
+    def metres(self, source):
+        """cm de Unreal -> (x, z) en metros del prototipo: x = Y, z = -X."""
+        return self.custom("return float2(W.y, -W.x) * 0.01;", OUT.CMOT_FLOAT2, W=(self.small(source), ""))
+
+    def world(self, before_offset=False):
+        made = self.node("MaterialExpressionWorldPosition")
+        if before_offset:  # la ola se calcula con el sitio de antes de subirla
+            made.set_editor_property("world_position_shader_offset", unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
+        return self.metres(made)
+
+    def camera(self):
+        return self.metres(self.node("MaterialExpressionCameraPositionWS"))
+
+    def time(self):
+        return self.node("MaterialExpressionTime")
+
+    def scalar(self, name, value):
+        return self.node("MaterialExpressionScalarParameter", parameter_name=name, default_value=value)
+
+    def done(self):
+        MEL.layout_material_expressions(self.mat)
+        MEL.recompile_material(self.mat)
+        if not EAL.save_loaded_asset(self.mat):
+            raise RuntimeError(self.name + ": no se pudo guardar")
+        unreal.log("[RC] " + self.name)
+
+
+def light():
+    g = Graph("M_RC_Luz", used_with_nanite=True, used_with_instanced_static_meshes=True)
+    color = g.node("MaterialExpressionVectorParameter", parameter_name="Color", default_value=unreal.LinearColor(1.0, 0.54, 0.12, 1.0))
+    made = g.custom("return C.rgb * F;", OUT.CMOT_FLOAT3, C=(color, ""), F=(g.scalar("Fuerza", 1.7), ""))
+    g.to(made, "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+def halo():
+    g = Graph("M_RC_Halo", blend_mode=unreal.BlendMode.BLEND_ADDITIVE, used_with_instanced_static_meshes=True)
+    color = g.node("MaterialExpressionPerInstanceCustomData3Vector", data_index=0)
+    # coseno entre la superficie y la cámara: 1 en el centro del halo, 0 en su borde
+    facing = g.custom("return saturate(dot(normalize(N), normalize(V)));", OUT.CMOT_FLOAT1,
+                      N=(g.node("MaterialExpressionVertexNormalWS"), ""), V=(g.node("MaterialExpressionCameraVectorWS"), ""))
+    made = g.custom(shaders.halo(), OUT.CMOT_FLOAT3, C=(color, ""), F=(facing, ""),
+                    S=(g.node("MaterialExpressionPerInstanceRandom"), ""), T=(g.time(), ""))
+    g.to(made, "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+def haze():
+    g = Graph("M_RC_Bruma", blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True)
+    made = g.custom(shaders.haze(), OUT.CMOT_FLOAT4, P=(g.world(), ""), O=(g.camera(), ""), T=(g.time(), ""),
+                    Alfa=(g.scalar("Alfa", 0.8), ""), Escala=(g.scalar("Escala", 0.015), ""))
+    for channels, prop in (("rgb", MP.MP_EMISSIVE_COLOR), ("a", MP.MP_OPACITY)):
+        mask = g.node("MaterialExpressionComponentMask", **{c: c in channels for c in "rgba"})
+        g.link(made, "", mask, "")
+        g.to(mask, "", prop)
+    g.done()
+
+
+def sky(hour):
+    g = Graph("M_RC_Cielo_" + hour, two_sided=True, is_sky=True)
+    # CameraVector va de la superficie a la cámara; aquí hace falta al revés y en los ejes del prototipo
+    view = g.custom("return -float3(V.y, V.z, -V.x);", OUT.CMOT_FLOAT3, V=(g.node("MaterialExpressionCameraVectorWS"), ""))
+    g.to(g.custom(shaders.sky(hour), OUT.CMOT_FLOAT3, V=(view, ""), T=(g.time(), "")), "", MP.MP_EMISSIVE_COLOR)
+    g.done()
+
+
+def sea(hour):
+    g = Graph("M_RC_Nubes_" + hour)
+    place, clock = g.world(True), g.time()
+    g.to(g.custom(shaders.sea_color(hour), OUT.CMOT_FLOAT3, P=(place, ""), O=(g.camera(), ""), T=(clock, "")), "", MP.MP_EMISSIVE_COLOR)
+    wave = g.custom(shaders.sea_height(), OUT.CMOT_FLOAT1, P=(place, ""), T=(clock, ""))
+    g.to(g.custom("return float3(0.0, 0.0, H * 100.0);", OUT.CMOT_FLOAT3, H=(wave, "")), "", MP.MP_WORLD_POSITION_OFFSET)
+    g.done()
+
+
+def main():
+    EAL.make_directory(FOLDER)
+    jobs = [("luz", light), ("halo", halo), ("bruma", haze)]
+    for hour in shaders.HOURS:
+        jobs += [("cielo " + hour, lambda q=hour: sky(q)), ("nubes " + hour, lambda q=hour: sea(q))]
+    for name, job in jobs:
+        try:
+            job()
+        except Exception as e:  # noqa: BLE001 - seguir y contarlo todo al final
+            errors.append("%s: %s" % (name, e))
+            unreal.log_error("[RC] " + errors[-1])
+    # los adornos usan este parámetro para que las ventanas de París latan
+    window = "/Game/Meshes/SM_Paris_Static"
+    if EAL.does_asset_exist(window):
+        for item in EAL.load_asset(window).get_editor_property("static_materials"):
+            m = item.get_editor_property("material_interface")
+            if m and "tjFac" in str(item.get_editor_property("material_slot_name")):
+                names = attempt("parámetros de " + m.get_name(), lambda: [str(q) for q in MEL.get_scalar_parameter_names(m)])
+                unreal.log("[RC] parámetros de %s: %s" % (m.get_name(), names))
+                break
+    if errors:
+        raise RuntimeError("Materiales del vals con %d errores:\n  %s" % (len(errors), "\n  ".join(errors)))
+    unreal.log("[RC] 9 materiales listos")
+
+
+if __name__ == "__main__":
+    main()

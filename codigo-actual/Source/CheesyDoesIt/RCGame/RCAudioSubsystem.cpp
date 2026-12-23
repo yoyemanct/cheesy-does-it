@@ -38,6 +38,10 @@ namespace
 		case ERCSound::Mouse: return {TEXT("S_Raton"), 3};
 		case ERCSound::Strum: return {TEXT("S_Rasgueo"), 4};
 		case ERCSound::Tambourine: return {TEXT("S_Pandereta"), 2};
+		case ERCSound::Fold: return {TEXT("S_Sombrilla_Pliega"), 0};
+		case ERCSound::Unfold: return {TEXT("S_Sombrilla_Abre"), 0};
+		case ERCSound::Key: return {TEXT("S_Boton"), 3};
+		case ERCSound::Bellows: return {TEXT("S_Fuelle"), 0};
 		default: return {TEXT("S_Boton"), 0};
 		}
 	}
@@ -61,6 +65,10 @@ namespace
 		case ERCSound::Mouse: return 0.45f;
 		case ERCSound::Strum: return 0.55f;
 		case ERCSound::Tambourine: return 0.22f;
+		case ERCSound::Fold:
+		case ERCSound::Unfold: return 0.22f * Strength;
+		case ERCSound::Key: return 0.18f * Strength;
+		case ERCSound::Bellows: return 0.24f * Strength;
 		default: return 0.40f;
 		}
 	}
@@ -86,7 +94,7 @@ void URCAudioSubsystem::Start()
 	if (bStarted) return;
 	bStarted = true;
 	Random.GenerateNewSeed();
-	for (int32 Index = 0; Index <= static_cast<int32>(ERCSound::Tambourine); ++Index)
+	for (int32 Index = 0; Index <= static_cast<int32>(ERCSound::Bellows); ++Index)
 	{
 		const FRCSoundInfo Info = SoundInfo(static_cast<ERCSound>(Index));
 		if (Info.Variants == 0) Find(Info.Name);

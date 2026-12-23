@@ -1,3 +1,3 @@
-c784f56858d658814f341491083ff4aeb52545c4
-2026-12-23T09:16:38-03:00
-Ratón con más vida: saludo, baile, susto, cuatro caídas y festejo
+cd5b4fa1f7e2da45d5bff50c6429501284b2b786
+2026-12-23T10:01:23-03:00
+Lista de shaders grabada jugando todos los lugares

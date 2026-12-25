@@ -34,5 +34,5 @@ Carreras de 4 en modo normal, 16 por lugar, con semillas que no se usaron para e
 | japon | 1,27 → 1,41 | 6,1 → 8,1 |
 | paris | 0,84 → 0,84 | igual |
 
-Media de los diez: 1,20 → 1,11. Llegan todos en los diez lugares, con 2 y con 4, y el vigilante da 0. Suben un poco cielo3, cueva y japon; con 16 carreras no se distingue del azar. Repetir esos tres con más carreras.
+Media de los diez: 1,20 → 1,11. Llegan todos en los diez lugares, con 2 y con 4, y el vigilante da 0. Con 80 carreras más en los tres que parecían subir: cielo3 1,22 → 1,17, japon 1,25 → 1,25, cueva 0,48 → 0,55 (casi igual).
 Descartado: ceder solo rodando, sin cortar el salto (no baja las caídas); mirar más lejos o esperar 4 s (peor).

@@ -1,0 +1,103 @@
+diff --git a/Source/CheesyDoesIt/RCCore/RCRacePlan.cpp b/Source/CheesyDoesIt/RCCore/RCRacePlan.cpp
+index 9d4bb9c..abffda6 100644
+--- a/Source/CheesyDoesIt/RCCore/RCRacePlan.cpp
++++ b/Source/CheesyDoesIt/RCCore/RCRacePlan.cpp
+@@ -17,6 +17,7 @@ namespace rc
+ 		constexpr double PlanAdvance = 0.4;   // quieto, busca el salto de dentro de este rato: lo que tarda en pensarlo
+ 		constexpr double PlanLinger = 0.4;    // quieto sobre una pieza móvil, lo mínimo que debe aguantar ahí
+ 		constexpr double PlanStay = 2;        // y lo máximo que se mira
++		constexpr double PlanQueue = 2;       // lo máximo que cede el paso, por si el de delante no se mueve
+ 		constexpr double PlanReach = 24;      // lo que se copia alrededor
+ 
+ 		double PlanWrap(double A) { return std::atan2(std::sin(A), std::cos(A)); }
+@@ -266,7 +267,8 @@ namespace rc
+ 		Think = 0.15;
+ 		const Copy Now(S);
+ 		const Outcome Far = TryRoll(Now, Here, 1.7, false, 1.7);
+-		if (Far.bSafe && Far.At > Here + 1 && Far.V > 1)
++		bOpen = Far.bSafe && Far.At > Here + 1 && Far.V > 1;
++		if (bOpen)
+ 		{
+ 			Do = EDo::Go;
+ 			Idea.reset();
+@@ -310,6 +312,21 @@ namespace rc
+ 		}
+ 	}
+ 
++	bool RacePlan::Behind(const Race& R, int Player)
++	{
++		const Sim& S = *R.Sims[static_cast<size_t>(Player)];
++		if (R.Ghosted(Player)) return false;
++		const double FX = std::sin(S.Yaw), FZ = -std::cos(S.Yaw);
++		for (size_t I = 0; I < R.Sims.size(); ++I)
++		{
++			const Sim& O = *R.Sims[I];
++			if (static_cast<int>(I) == Player || O.bDone || O.State == EState::Void || !O.bGround || R.Ghosted(static_cast<int>(I)) || std::fabs(O.Y - S.Y) > 0.9) continue;
++			const double DX = O.X - S.X, DZ = O.Z - S.Z, Front = DX * FX + DZ * FZ, Side = std::fabs(DX * FZ - DZ * FX);
++			if (Front > 0.3 && Front < 1.4 + std::max(0.0, S.V) * 0.45 && Side < 1.1 && O.VX * FX + O.VZ * FZ < S.V + 0.2) return true;
++		}
++		return false;
++	}
++
+ 	Input RacePlan::Next(const Race& R, int Player, double Dt)
+ 	{
+ 		const Sim& S = *R.Sims[static_cast<size_t>(Player)];
+@@ -342,6 +359,12 @@ namespace rc
+ 			Do = EDo::Go;
+ 			Think = 0;
+ 		}
++		// alguien se le cruzó mientras tomaba carrera
++		if (Do == EDo::Leap && !S.bCharging && Queue < PlanQueue && Behind(R, Player))
++		{
++			Do = EDo::Go;
++			Think = 0;
++		}
+ 		if (Do == EDo::Leap)
+ 		{
+ 			Input In = Drive(S, Here);
+@@ -381,7 +404,7 @@ namespace rc
+ 			Study& Now = *Idea;
+ 			Search(Now);
+ 			const bool bNow = Now.Room > 0 && (Do == EDo::Hold ? Now.Age >= -0.5 * FixedDt : Now.bOver || Now.Age + 0.03 >= Now.Best.Delay);
+-			if (bNow)
++			if (bNow && !(Queue < PlanQueue && Behind(R, Player)))
+ 			{
+ 				Jump = Now.Best;
+ 				bSure = false;
+@@ -393,6 +416,13 @@ namespace rc
+ 			Now.Age += Dt;
+ 			if (Now.Age > (Do == EDo::Hold ? FixedDt : 0.6) && (Now.bOver || Do == EDo::Hold)) Idea.reset();
+ 		}
++		// cerca de un borde, quien viene detrás espera: si no, tira al que está esperando.
++		if (!bOpen && Do == EDo::Go && Queue < PlanQueue && Behind(R, Player))
++		{
++			Queue += Dt;
++			return Hold(S);
++		}
++		if (bOpen) Queue = 0;
+ 		return Do == EDo::Go ? Drive(S, Here) : Do == EDo::Back ? Reverse(S) : Hold(S);
+ 	}
+ }
+diff --git a/Source/CheesyDoesIt/RCCore/RCRacePlan.h b/Source/CheesyDoesIt/RCCore/RCRacePlan.h
+index c2a9e79..3c03d18 100644
+--- a/Source/CheesyDoesIt/RCCore/RCRacePlan.h
++++ b/Source/CheesyDoesIt/RCCore/RCRacePlan.h
+@@ -58,6 +58,8 @@ namespace rc
+ 		Outcome TryLeap(const Copy& From, double At, const Leap& L);
+ 		void Search(Study& Now);
+ 		void Look(const Sim& S);
++		// ¿Hay otro ratón más lento justo delante?
++		static bool Behind(const Race& R, int Player);
+ 
+ 		std::vector<Point> Path;
+ 		std::function<double()> Random;
+@@ -69,7 +71,8 @@ namespace rc
+ 		double Room = 2;                 // metros que deja antes de un borde para tomar carrera
+ 		EDo Do = EDo::Hold;
+ 		Leap Jump;
+-		bool bLost = true, bSure = false;
++		double Queue = 0;                // segundos que lleva cediendo el paso
++		bool bLost = true, bSure = false, bOpen = false; // bOpen: hay camino de sobra por delante
+ 		std::shared_ptr<Study> Idea;
+ 	};
+ }

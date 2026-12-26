@@ -115,8 +115,8 @@ namespace rc
 	{
 		Pose Plate;
 		Plate.Pos = Box;
-		Plate.Rot = FromEuler({0, Time * 2 * Pi / (4 * Beat), 0});
-		return {Plate, Attach(Plate, {0, 0.05 + 0.13 * std::fabs(std::sin(Time / Beat * Pi)), 0}, {})};
+		Plate.Rot = FromEuler({0, Time * 2 * ValsPi / (4 * Beat), 0});
+		return {Plate, Attach(Plate, {0, 0.05 + 0.13 * std::fabs(std::sin(Time / Beat * ValsPi)), 0}, {})};
 	}
 
 	Pose PieceAt(const Piece& What, double Time, bool bDone)
@@ -127,7 +127,7 @@ namespace rc
 		if (What.Kind == EPiece::Escape)
 		{
 			const double Q = What.W * Time + What.Phase;
-			Angle = std::floor(Q / Pi + 0.5) * 2 * Pi / 24 + 0.05 * std::sin(Q);
+			Angle = std::floor(Q / ValsPi + 0.5) * 2 * ValsPi / 24 + 0.05 * std::sin(Q);
 		}
 		Pose Out = What.Base;
 		Out.Rot = Mul(What.Base.Rot, FromEuler({0, 0, Angle}));
@@ -136,11 +136,11 @@ namespace rc
 
 	Pose Dancer(int Index, int Count, const Place& Where, double A, double B, double Lap, double Time, double Beat)
 	{
-		const double K = Frac(Time / (Lap * Beat) + static_cast<double>(Index) / Count), Turn = Pi * (1 - K);
+		const double K = Frac(Time / (Lap * Beat) + static_cast<double>(Index) / Count), Turn = ValsPi * (1 - K);
 		const double S = Where.S * std::max(0.001, std::min({1.0, K * 14, (1 - K) * 14}));
 		Pose Out;
-		Out.Pos = {Where.X + std::cos(Turn) * A, Where.Y + 0.1 + 0.28 * std::fabs(std::sin(Time / Beat * Pi * 1.5)), Where.Z + std::sin(Turn) * B};
-		Out.Rot = FromEuler({0, -Time * Pi / Beat, 0});
+		Out.Pos = {Where.X + std::cos(Turn) * A, Where.Y + 0.1 + 0.28 * std::fabs(std::sin(Time / Beat * ValsPi * 1.5)), Where.Z + std::sin(Turn) * B};
+		Out.Rot = FromEuler({0, -Time * ValsPi / Beat, 0});
 		Out.Scale = {S, S, S};
 		return Out;
 	}
@@ -163,8 +163,8 @@ namespace rc
 
 	// la aguja avanza a saltitos, como un reloj de verdad
 	static double Quarter(double Progress) { return (45 + 15 * std::floor(Progress * 180) / 180) / 60; }
-	double MinuteHand(double Progress) { return -Quarter(Progress) * 2 * Pi; }
-	double HourHand(double Progress) { return -(11 + Quarter(Progress)) / 12 * 2 * Pi; }
+	double MinuteHand(double Progress) { return -Quarter(Progress) * 2 * ValsPi; }
+	double HourHand(double Progress) { return -(11 + Quarter(Progress)) / 12 * 2 * ValsPi; }
 
 	// ---------- sonidos de cada lugar ----------
 	bool Passed(double Before, double Now, double Beat, double Cycle, double Phase, double At)
@@ -179,7 +179,7 @@ namespace rc
 		const double A = Time * 0.035;
 		Pose Out;
 		Out.Pos = {-6 + std::cos(A) * 9, -28.05 + std::sin(Time * 0.8) * 0.06, -66 - std::sin(A) * 34};
-		Out.Rot = FromEuler({0, std::atan2(-std::sin(A) * 9, -std::cos(A) * 34) + Pi, std::sin(Time * 0.7) * 0.03});
+		Out.Rot = FromEuler({0, std::atan2(-std::sin(A) * 9, -std::cos(A) * 34) + ValsPi, std::sin(Time * 0.7) * 0.03});
 		return Out;
 	}
 
@@ -222,7 +222,7 @@ namespace rc
 	{
 		Pose Out;
 		Out.Pos = At;
-		Out.Rot = Mul(FromEuler({0, Pi / 2, 0}), FromEuler({0, 0, Side * Travel / 2.3})); // 2,3 m de radio
+		Out.Rot = Mul(FromEuler({0, ValsPi / 2, 0}), FromEuler({0, 0, Side * Travel / 2.3})); // 2,3 m de radio
 		return Out;
 	}
 
@@ -257,13 +257,13 @@ namespace rc
 		const double A = Time * Bird.W + Bird.Phase;
 		Pose Body;
 		Body.Pos = {Bird.X + std::cos(A) * Bird.R, Bird.Y + std::sin(Time * 0.5 + Bird.Phase) * 2, Bird.Z + std::sin(A) * Bird.R};
-		Body.Rot = Mul(FromEuler({0, Pi - A, 0}), FromEuler({0, 0, 0.35})); // ladeada hacia el centro de su vuelta
+		Body.Rot = Mul(FromEuler({0, ValsPi - A, 0}), FromEuler({0, 0, 0.35})); // ladeada hacia el centro de su vuelta
 		Body.Scale = {Bird.S, Bird.S, Bird.S};
 		const double Flap = std::sin(Time * 4 + Bird.Phase * 3) * 0.32 * (0.4 + 0.6 * std::max(0.0, std::sin(Time * 0.7 + Bird.Phase)));
 		return {Body, Attach(Body, {}, {0, 0, Flap}), Attach(Body, {}, {0, 0, -Flap})};
 	}
 
-	double BeamYaw(double Time, double Beat) { return Pi * (Time / Beat / 6 - 0.5); }
+	double BeamYaw(double Time, double Beat) { return ValsPi * (Time / Beat / 6 - 0.5); }
 
 	double LampFlash(double Yaw, const Vec3& Lamp, const Vec3& Eye)
 	{
@@ -300,7 +300,7 @@ namespace rc
 	{
 		Pose Out;
 		Out.Pos = At;
-		Out.Rot = FromEuler({0, 0.55 * std::sin(Time / Beat * Pi + Phase), 0.1 * std::sin(Time * 1.3)});
+		Out.Rot = FromEuler({0, 0.55 * std::sin(Time / Beat * ValsPi + Phase), 0.1 * std::sin(Time * 1.3)});
 		return Out;
 	}
 
@@ -347,7 +347,7 @@ namespace rc
 		const auto Wrap = [](double V, double Size, double Shift) { return std::fmod(std::fmod(V, Size) + Shift, Size); };
 		const double V = Item.Speed, H = Item.Turn;
 		Pose Out;
-		Out.Pos = {Eye.X + Wrap(Item.X + Time * 0.9 - Eye.X, 44, 66) - 22 + std::sin(Time / Beat * Pi + H) * 0.35,
+		Out.Pos = {Eye.X + Wrap(Item.X + Time * 0.9 - Eye.X, 44, 66) - 22 + std::sin(Time / Beat * ValsPi + H) * 0.35,
 			-5 + Frac(Item.Y - Time * 0.045 * V) * 19, Eye.Z + Wrap(Item.Z - Eye.Z, 38, 76) - 30};
 		Out.Rot = FromEuler({Time * V + H, Time * 0.7 * V, H});
 		return Out;
@@ -358,7 +358,7 @@ namespace rc
 	{
 		Pose Out;
 		Out.Pos = At;
-		Out.Rot = FromEuler({0, 0, 0.8 * std::sin(Time / Beat / 4 * Pi * 2)});
+		Out.Rot = FromEuler({0, 0, 0.8 * std::sin(Time / Beat / 4 * ValsPi * 2)});
 		return Out;
 	}
 
@@ -366,7 +366,7 @@ namespace rc
 	Vec3 DragonSpine(const Dragon& Item, double U, double Time, double Beat)
 	{
 		const double Q = std::max(0.0, std::min(1.0, std::min(U, Item.Long - U) / Item.Calm)), Calm = Q * Q * (3 - 2 * Q);
-		const double Turn = (U / Item.Wave + Time / Beat / Item.Cycle) * Pi * 2;
+		const double Turn = (U / Item.Wave + Time / Beat / Item.Cycle) * ValsPi * 2;
 		return {Item.X + Item.Side * Calm * std::sin(Turn), Item.Y + Item.Rise * U / Item.Long + Item.High * Calm * std::sin(Turn + 1.57), -(Item.From + U)};
 	}
 
@@ -390,7 +390,7 @@ namespace rc
 
 	std::vector<Pose> DragonHead(const Vec3& At, double Time, double Beat)
 	{
-		const double Turn = Time / Beat * Pi;
+		const double Turn = Time / Beat * ValsPi;
 		Pose Head;
 		Head.Pos = {At.X, At.Y + 0.35 * std::sin(Turn * 0.5), At.Z};
 		Head.Rot = FromEuler({0, 0.3 + 0.16 * std::sin(Turn), 0.09 * std::sin(Turn + 1)});
@@ -403,7 +403,7 @@ namespace rc
 	Pose DragonPearl(const Vec3& At, double Time, double Beat)
 	{
 		Pose Out;
-		Out.Pos = {At.X, At.Y + 0.5 * std::sin(Time / Beat * Pi), At.Z};
+		Out.Pos = {At.X, At.Y + 0.5 * std::sin(Time / Beat * ValsPi), At.Z};
 		Out.Rot = FromEuler({0, 0.5 * std::sin(Time * 0.9), Time * 0.8});
 		return Out;
 	}
@@ -411,7 +411,7 @@ namespace rc
 	Pose SkyLampAt(const SkyLamp& Item, double Time, double Beat)
 	{
 		Pose Out;
-		Out.Pos = {Item.At.X + std::sin(Time * 0.3 + Item.Turn) * 0.3, Item.At.Y + 0.3 * std::sin(Time / Beat * Pi * 0.5 + Item.Turn), Item.At.Z};
+		Out.Pos = {Item.At.X + std::sin(Time * 0.3 + Item.Turn) * 0.3, Item.At.Y + 0.3 * std::sin(Time / Beat * ValsPi * 0.5 + Item.Turn), Item.At.Z};
 		Out.Rot = FromEuler({0, 0, 0.12 * std::sin(Time + Item.Turn)});
 		Out.Scale = {Item.Size, Item.Size, Item.Size};
 		return Out;
@@ -419,7 +419,7 @@ namespace rc
 
 	bool Sinking(double Phase, double Cycle, double Time, double Beat)
 	{
-		const auto High = [&](double T) { return std::sin((T / Beat + Phase) * Pi * 2 / Cycle); };
+		const auto High = [&](double T) { return std::sin((T / Beat + Phase) * ValsPi * 2 / Cycle); };
 		return High(Time + 0.2) < High(Time);
 	}
 

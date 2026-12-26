@@ -1,4 +1,4 @@
-﻿param($Archivo,$Nivel=0,$Id='nubes')
+﻿param($Archivo,$Nivel=2,$Id='paris')
 $j='F:\CheesyDoesIt\Juego'; $f=$j.Replace('\','/'); & "$j\Tests\un_unreal.ps1"; if($LASTEXITCODE){exit 1}
 $p=Start-Process F:\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe -PassThru -ArgumentList "$j\CheesyDoesIt.uproject",'-game','-windowed','-ResX=1600','-ResY=900','-nosplash',"-RCLightSweep=$f/Saved/Pruebas/$Archivo.txt","-RCLevel=$Nivel","-RCCaptureDir=$f/Saved/Pruebas/$Archivo","-abslog=$j\Saved\Logs\$Archivo.log",'-ExecCmds="r.VSync 0,t.MaxFPS 0"'
 try{if(-not $p.WaitForExit(120000)){'no termino'}}finally{if(-not $p.HasExited){Stop-Process -Id $p.Id -Force}}

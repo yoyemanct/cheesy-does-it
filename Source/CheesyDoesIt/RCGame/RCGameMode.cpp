@@ -49,7 +49,7 @@ namespace RCNames
 
 	const TCHAR* WheelId(int32 Index)
 	{
-		static const TCHAR* const Ids[] = {TEXT("queso"), TEXT("chapa"), TEXT("ficha"), TEXT("dona")};
+		static const TCHAR* const Ids[] = {TEXT("queso")};
 		return Ids[FMath::Clamp(Index, 0, WheelCount - 1)];
 	}
 
@@ -59,16 +59,11 @@ namespace RCNames
 		return Ids[FMath::Clamp(Index, 0, MouseCount - 1)];
 	}
 
-	// Los dos recorridos de prueba se parecen al video de referencia: solo salen con -RCTodos
+	// Los dos primeros recorridos fueron de prueba y ya no están: sus números quedan para no mover los demás
 	bool LevelShown(int32 Index)
 	{
 		const FString Id = LevelId(Index);
-		if (Id != TEXT("nubes") && Id != TEXT("cocina")) return true;
-#if !UE_BUILD_SHIPPING
-		return FParse::Param(FCommandLine::Get(), TEXT("RCTodos"));
-#else
-		return false;
-#endif
+		return Id != TEXT("nubes") && Id != TEXT("cocina");
 	}
 
 	FText LevelName(int32 Index)
@@ -105,26 +100,14 @@ namespace RCNames
 		return Index == 1 ? RCTEXT("LevelKitchenHint", "Libros, ollas y una torta") : RCTEXT("LevelCloudsHint", "Tablones, saltos y péndulos");
 	}
 
-	FText WheelName(int32 Index)
+	FText WheelName(int32)
 	{
-		switch (Index)
-		{
-		case 1: return RCTEXT("WheelCap", "Chapa");
-		case 2: return RCTEXT("WheelChip", "Ficha");
-		case 3: return RCTEXT("WheelDonut", "Dona");
-		default: return RCTEXT("WheelCheese", "Queso");
-		}
+		return RCTEXT("WheelCheese", "Queso");
 	}
 
-	FText WheelHint(int32 Index)
+	FText WheelHint(int32)
 	{
-		switch (Index)
-		{
-		case 1: return RCTEXT("WheelCapHint", "Rápida y nerviosa");
-		case 2: return RCTEXT("WheelChipHint", "Salta más alto");
-		case 3: return RCTEXT("WheelDonutHint", "Lenta y estable");
-		default: return RCTEXT("WheelCheeseHint", "Equilibrada");
-		}
+		return RCTEXT("WheelCheeseHint", "Equilibrada");
 	}
 
 	FText MouseName(int32 Index)
@@ -1036,12 +1019,12 @@ void ARCGameMode::ScriptStart()
 		Script.Reset();
 		return;
 	}
-	Save->LevelIndex = 0;
+	Save->LevelIndex = 2; // París
 	for (int32 Index = 0; Index < RCNames::LevelCount; ++Index)
 	{
 		if (Script->Level == TCHAR_TO_UTF8(RCNames::LevelId(Index))) Save->LevelIndex = Index;
 	}
-	Save->WheelIndex = static_cast<int32>(Script->Wheel);
+	Save->WheelIndex = FMath::Clamp(static_cast<int32>(Script->Wheel), 0, RCNames::WheelCount - 1);
 	Save->bEasy = Script->bEasy;
 	FMath::RandInit(Script->Seed); // solo afecta a partículas: la física no usa azar
 	FMath::SRandInit(Script->Seed);

@@ -10,3 +10,4 @@ Build/*
 !Build/Windows/
 Build/Windows/*
 !Build/Windows/PipelineCaches/
+__pycache__/

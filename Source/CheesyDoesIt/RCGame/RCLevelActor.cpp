@@ -114,7 +114,7 @@ void ARCLevelActor::Load(const FString& LevelId)
 		SimWorld.Finish.R = 1.5;
 	}
 
-	const FString StaticMesh = LevelId.StartsWith(TEXT("cielo")) ? *(TEXT("SM_Cielo") + LevelId.RightChop(5) + TEXT("_Static")) : LevelId == TEXT("japon") ? TEXT("SM_Japon_Static") : LevelId == TEXT("china") ? TEXT("SM_China_Static") : LevelId == TEXT("abuela") ? TEXT("SM_Abuela_Static") : LevelId == TEXT("cocina") ? TEXT("SM_Cocina_Static") : LevelId == TEXT("paris") ? TEXT("SM_Paris_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : LevelId == TEXT("relojero") ? TEXT("SM_Taller_Static") : LevelId == TEXT("cueva") ? TEXT("SM_Cueva_Static") : LevelId == TEXT("puerto") ? TEXT("SM_Puerto_Static") : TEXT("SM_Nubes_Static");
+	const FString StaticMesh = LevelId.StartsWith(TEXT("cielo")) ? *(TEXT("SM_Cielo") + LevelId.RightChop(5) + TEXT("_Static")) : LevelId == TEXT("japon") ? TEXT("SM_Japon_Static") : LevelId == TEXT("china") ? TEXT("SM_China_Static") : LevelId == TEXT("abuela") ? TEXT("SM_Abuela_Static") : LevelId == TEXT("madrid") ? TEXT("SM_Madrid_Static") : LevelId == TEXT("relojero") ? TEXT("SM_Taller_Static") : LevelId == TEXT("cueva") ? TEXT("SM_Cueva_Static") : LevelId == TEXT("puerto") ? TEXT("SM_Puerto_Static") : TEXT("SM_Paris_Static");
 	if (SimWorld.Cols.size() > 1 && RCAssets::MeshExists(StaticMesh)) RCAssets::AddPart(this, Root, StaticMesh, FRCFallback());
 	else
 	{

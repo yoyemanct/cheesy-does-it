@@ -1,3 +1,0 @@
-# salto quieto
-t 1.5 2.4 saltar
-fin 4

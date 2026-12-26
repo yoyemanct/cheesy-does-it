@@ -151,7 +151,7 @@ int main(int Argc, char** Argv)
 	const std::string Tests = Argv[2];
 	for (int I = 3; I < Argc; ++I) Route(Argv[I]);
 	std::printf(" %d rutas\n", Argc - 3);
-	for (const char* Level : {"nubes", "cocina", "paris", "cielo1", "cielo2", "cielo3", "relojero", "cueva", "puerto", "japon", "china", "abuela"}) Monkey(Level);
+	for (const char* Level : {"paris", "cielo1", "cielo2", "cielo3", "relojero", "cueva", "puerto", "japon", "china", "abuela"}) Monkey(Level);
 	for (int Count = 1; Count <= 4; ++Count)
 	{
 		Shared(Tests + "/guiones_vistas/paris_compartido.txt", Tests + "/guiones_vistas/paris_atajo_compartido.txt", Count, 4);

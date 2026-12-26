@@ -7,7 +7,7 @@ Project dir: /home/user/unreal/CheesyDoesIt (CheesyDoesIt.uproject, C++ module C
 Raw assets: CheesyDoesIt/SourceAssets/ ; import script: CheesyDoesIt/Content/Python/import_assets.py
 glTF 2.0 .glb, metres, Y up (Unreal's Interchange importer converts axes and units).
 
-Level data: CheesyDoesIt/Content/Data/{nubes,cocina}.json, metres, original axes:
+Level data: CheesyDoesIt/Content/Data/<id>.json, metres, original axes:
 { "id","name","floor":-7,"start":{"x","y","z","yaw"},"goal":{"x","y","z","r"},
   "checks":[{"x","y","z","yaw","r"}], "bits":[{"x","y","z"}],
   "cols":[ {"t":"b","x0","x1","z0","z1","y0","y1","bot","lost":bool,"mover":int|-1} | {"t":"c","cx","cz","r","y0","y1","bot","lost","mover"} | {"t":"s","cx","cy","cz","r","mover"} ],
@@ -16,8 +16,8 @@ Level data: CheesyDoesIt/Content/Data/{nubes,cocina}.json, metres, original axes
   "moverMeshes":[{"mesh":"SM_...","mover":int,"x","y","z"}], "spinners":[{"mesh","x","y","z","speed","phase"}] }
 
 Static mesh asset paths in Unreal (all origins as noted):
-/Game/Meshes/SM_Nubes_Static, SM_Cocina_Static  (whole baked level, origin at world origin, multi-material)
-/Game/Meshes/SM_Wheel_queso|chapa|ficha|dona    (origin at wheel centre, axle along X in source = right)
+/Game/Meshes/SM_Paris_Static, SM_Cueva_Static, ...  (whole baked level, origin at world origin, multi-material)
+/Game/Meshes/SM_Wheel_queso    (origin at wheel centre, axle along X in source = right)
 /Game/Meshes/SM_Bit, SM_Cup, SM_Mover_* , SM_Spinner_*
 Mouse: separate rigid parts per skin (blanco|canela|gris), pivots at joints, no skeleton:
 /Game/Meshes/SM_Mouse_<skin>_<part>, part = hip, body, head, earL, earR, eyeL, eyeR, armL, armR, legL, legR, scarf0_0..3, scarf1_0..3, tail0..8, stars

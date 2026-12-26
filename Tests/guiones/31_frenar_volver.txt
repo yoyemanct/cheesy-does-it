@@ -1,3 +1,0 @@
-t 0.5 2.0 rodar
-t 2.0 3.6 frenar
-fin 6

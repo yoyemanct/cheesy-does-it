@@ -2,7 +2,7 @@
 // (-RCScript) y fuera de él (Tests/simular.cpp). No cambia la física: solo decide las entradas de cada paso.
 //
 // Una orden por línea; # comenta. Tiempos en segundos de simulación, posiciones en metros del prototipo.
-//   nivel nubes|cocina    rueda queso|chapa|ficha|dona    facil 0|1    semilla N    fase T (reloj inicial de lo móvil)
+//   nivel paris|cueva|...    rueda queso    facil 0|1    semilla N    fase T (reloj inicial de lo móvil)
 //   salida x y z yaw      empezar en otro sitio
 //   fin T                 tiempo máximo
 //   foto T nombre         captura (solo en el motor)
@@ -36,7 +36,7 @@ namespace rc
 		static std::string Row(const Sim& S, long Frame, long StepIndex, size_t FirstEvent, const Input& In);
 
 		struct Photo { double At = 0; std::string Name; };
-		std::string Level = "nubes";
+		std::string Level = "paris";
 		EWheel Wheel = EWheel::Queso;
 		bool bEasy = true, bSpawn = false;
 		int Seed = 1;

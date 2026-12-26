@@ -25,7 +25,7 @@ import unreal
 VERSION = "1"
 DEST = "/Game/Meshes"
 TAG, TURNS_TAG = "RC_SourceHash", "RC_QuarterTurns"
-CALIBRATOR = "SM_Nubes_Static"  # its bounds have no symmetry, so they reveal the real axis conversion
+CALIBRATOR = "SM_Paris_Static"  # its bounds have no symmetry, so they reveal the real axis conversion
 PROJECT = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
 SRC = os.path.join(PROJECT, "SourceAssets")
 TMP = os.path.join(PROJECT, "Saved", "RCImport")
@@ -474,7 +474,7 @@ def main():
     for info in assets:
         for p in check_mesh(info):
             fail("check: " + p)
-    for n in ("nubes", "cocina", "mouse"):
+    for n in ("paris", "cueva", "mouse"):
         if not os.path.isfile(os.path.join(PROJECT, "Content", "Data", n + ".json")):
             fail("check: missing Content/Data/%s.json" % n)
     log("%d imported, %d already up to date, %d expected, %d errors" % (done, skipped, len(assets), len(errors)))

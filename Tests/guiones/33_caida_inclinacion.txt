@@ -1,4 +1,0 @@
-facil 0
-t 1.3 4 rodar
-t 1.3 4 equilibrio 1
-fin 8

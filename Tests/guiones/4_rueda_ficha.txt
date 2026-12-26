@@ -1,5 +1,0 @@
-rueda ficha
-t 0.5 2.6 rodar
-t 2.6 3.6 frenar
-t 5 5.9 saltar
-fin 8

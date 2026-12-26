@@ -1,6 +1,0 @@
-ir 0 -6 4
-parar
-mirar 3.1416
-ir 0 0 4
-parar
-fin 15

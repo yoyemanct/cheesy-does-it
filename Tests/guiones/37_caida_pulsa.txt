@@ -1,6 +1,0 @@
-# caída de lado en t=2,13; pulsación nueva .37 s después: vuelve al momento
-facil 0
-t 1.3 2 rodar
-t 1.3 2.9 equilibrio 1
-t 2.5 2.6 rodar
-fin 6

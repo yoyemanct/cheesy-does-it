@@ -1,0 +1,2091 @@
+diff --git a/Content/Python/make_award_materials.py b/Content/Python/make_award_materials.py
+new file mode 100644
+index 0000000..4743fe7
+--- /dev/null
++++ b/Content/Python/make_award_materials.py
+@@ -0,0 +1,74 @@
++"""Crea /Game/Materials/M_RCCheese (corteza de un queso ganado, teñida) y M_RCGhost (fantasma del récord, translúcido).
++Uso: UnrealEditor-Cmd CheesyDoesIt.uproject -run=pythonscript -script=<este archivo> -unattended -AllowCommandletRendering"""
++import unreal
++
++FOLDER = "/Game/Materials"
++RIND = "/Game/Textures/T_CheeseRind_BC"
++EAL, MEL, MP = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary, unreal.MaterialProperty
++
++
++def fresh(name):
++    path = FOLDER + "/" + name
++    mat = EAL.load_asset(path) if EAL.does_asset_exist(path) else None
++    if mat:
++        MEL.delete_all_material_expressions(mat)
++    else:
++        mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, FOLDER, unreal.Material, unreal.MaterialFactoryNew())
++    return mat
++
++
++def node(mat, cls, x, y, **props):
++    made = MEL.create_material_expression(mat, cls, x, y)
++    for key, value in props.items():
++        made.set_editor_property(key, value)
++    return made
++
++
++def wire(source, target, pin, output=""):
++    if not MEL.connect_material_expressions(source, output, target, pin):
++        raise RuntimeError("no se pudo conectar " + pin)
++
++
++def out(source, prop, output=""):
++    if not MEL.connect_material_property(source, output, prop):
++        raise RuntimeError("no se pudo conectar " + str(prop))
++
++
++def finish(mat):
++    MEL.recompile_material(mat)
++    if not EAL.save_loaded_asset(mat, False):
++        raise RuntimeError("no se pudo guardar " + mat.get_name())
++    unreal.log("[Premios] guardado " + mat.get_path_name())
++
++
++# Corteza: las manchas y agujeros de la textura en gris, por el color ganado. 0,529 es el brillo medio de la textura
++texture = EAL.load_asset(RIND)
++if texture is None:
++    raise RuntimeError("falta " + RIND)
++cheese = fresh("M_RCCheese")
++cheese.set_editor_property("used_with_nanite", True)  # la rueda es Nanite; sin esto sale gris en el paquete
++sample = node(cheese, unreal.MaterialExpressionTextureSample, -900, 0, texture=texture)
++grey = node(cheese, unreal.MaterialExpressionDotProduct, -650, 0)
++wire(sample, grey, "A", "RGB")
++wire(node(cheese, unreal.MaterialExpressionConstant3Vector, -900, 250, constant=unreal.LinearColor(0.3 / 0.529, 0.59 / 0.529, 0.11 / 0.529, 0)), grey, "B")
++tint = node(cheese, unreal.MaterialExpressionMultiply, -400, 0)
++wire(grey, tint, "A")
++wire(node(cheese, unreal.MaterialExpressionVectorParameter, -650, 250, parameter_name="Color", default_value=unreal.LinearColor(1, 1, 1, 1)), tint, "B")
++top = node(cheese, unreal.MaterialExpressionSaturate, -200, 0)
++wire(tint, top, "")
++out(top, MP.MP_BASE_COLOR)
++out(node(cheese, unreal.MaterialExpressionConstant, -200, 200, r=0.42), MP.MP_ROUGHNESS)
++finish(cheese)
++
++# Fantasma: luz propia azul pálido, más marcada en el contorno, y transparente. La opacidad la pone el juego en cada cuadro
++ghost = fresh("M_RCGhost")
++ghost.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
++ghost.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
++ghost.set_editor_property("used_with_nanite", False)  # Nanite no dibuja translúcidos: usa la malla de reserva
++out(node(ghost, unreal.MaterialExpressionVectorParameter, -500, 0, parameter_name="Color", default_value=unreal.LinearColor(0.55, 0.8, 1.0, 1)), MP.MP_EMISSIVE_COLOR)
++edge = node(ghost, unreal.MaterialExpressionFresnel, -700, 250, exponent=2.0, base_reflect_fraction=0.35)
++soft = node(ghost, unreal.MaterialExpressionMultiply, -400, 250)
++wire(edge, soft, "A")
++wire(node(ghost, unreal.MaterialExpressionScalarParameter, -700, 450, parameter_name="Opacity", default_value=0.38), soft, "B")
++out(soft, MP.MP_OPACITY)
++finish(ghost)
+diff --git a/Source/CheesyDoesIt/RCCore/RCAwards.cpp b/Source/CheesyDoesIt/RCCore/RCAwards.cpp
+new file mode 100644
+index 0000000..c242587
+--- /dev/null
++++ b/Source/CheesyDoesIt/RCCore/RCAwards.cpp
+@@ -0,0 +1,181 @@
++#include "RCCore/RCAwards.h"
++
++#include <algorithm>
++#include <cmath>
++
++namespace rc
++{
++	// ---------- medallas ----------
++	const std::vector<MedalTimes>& AllMedals()
++	{
++		static const std::vector<MedalTimes> All = {
++			{"cueva", 43, 52, 68},
++			{"paris", 60, 72, 90},
++			{"cielo1", 31, 37, 50},
++			{"cielo2", 41, 50, 66},
++			{"cielo3", 47, 56, 75},
++			{"relojero", 43, 52, 70},
++			{"puerto", 46, 55, 74},
++			{"japon", 45, 54, 75},
++			{"china", 45, 54, 75},
++			{"abuela", 58, 70, 97},
++		};
++		return All;
++	}
++
++	const MedalTimes* MedalsOf(const std::string& Place)
++	{
++		for (const MedalTimes& One : AllMedals())
++			if (Place == One.Id) return &One;
++		return nullptr;
++	}
++
++	static double Cents(double Time) { return std::floor(Time * 100 + 0.5) / 100; }
++
++	int MedalFor(const std::string& Place, double Time)
++	{
++		const MedalTimes* M = MedalsOf(Place);
++		if (!M || Time < 0) return 0;
++		const double T = Cents(Time);
++		return T <= M->Gold ? 3 : T <= M->Silver ? 2 : T <= M->Bronze ? 1 : 0;
++	}
++
++	// ---------- premios ----------
++	const std::vector<Award>& AllAwards()
++	{
++		static const std::vector<Award> All = {
++			{"queso_campo", EAward::Cheese, ENeed::Free, 0, 0},
++			{"queso_luna", EAward::Cheese, ENeed::Points, 3, 0xf4ecd8},
++			{"queso_brasa", EAward::Cheese, ENeed::Points, 8, 0xe8742c},
++			{"queso_cera", EAward::Cheese, ENeed::Points, 14, 0xb3202c},
++			{"queso_noche", EAward::Cheese, ENeed::Points, 21, 0x3f5f9e},
++			{"queso_oro", EAward::Cheese, ENeed::Golds, 10, 0xffc21a},
++			{"bufanda_propia", EAward::Scarf, ENeed::Free, 0, 0},
++			{"bufanda_mostaza", EAward::Scarf, ENeed::Points, 1, 0xe0a21b},
++			{"bufanda_menta", EAward::Scarf, ENeed::Points, 5, 0x4fb286},
++			{"bufanda_cereza", EAward::Scarf, ENeed::Points, 11, 0xc22a4a},
++			{"bufanda_lavanda", EAward::Scarf, ENeed::Points, 17, 0x9a7fd1},
++			{"bufanda_diario", EAward::Scarf, ENeed::Streak, 3, 0xf07f3c},
++			{"bufanda_semana", EAward::Scarf, ENeed::Streak, 7, 0x2f6fd6},
++			{"bufanda_oro", EAward::Scarf, ENeed::Golds, 5, 0xffd34d},
++		};
++		return All;
++	}
++
++	const Award* FindAward(const std::string& Id)
++	{
++		for (const Award& One : AllAwards())
++			if (Id == One.Id) return &One;
++		return nullptr;
++	}
++
++	int Have(const Award& A, const Progress& P)
++	{
++		const int Value = A.Need == ENeed::Points ? P.Points : A.Need == ENeed::Golds ? P.Golds : A.Need == ENeed::Streak ? P.Streak : 0;
++		return std::max(0, std::min(Value, A.Count));
++	}
++
++	Progress Count(const std::vector<PlaceTime>& Best, int LongestStreak)
++	{
++		Progress Out;
++		Out.Streak = LongestStreak;
++		for (const MedalTimes& One : AllMedals())
++		{
++			int Won = 0;
++			for (const PlaceTime& Each : Best)
++				if (Each.Place == One.Id) Won = std::max(Won, MedalFor(Each.Place, Each.Best));
++			Out.Points += Won;
++			Out.Golds += Won == 3 ? 1 : 0;
++		}
++		return Out;
++	}
++
++	std::vector<const Award*> Fresh(const Progress& Before, const Progress& After)
++	{
++		std::vector<const Award*> Out;
++		for (const Award& One : AllAwards())
++			if (IsWon(One, After) && !IsWon(One, Before)) Out.push_back(&One);
++		return Out;
++	}
++
++	// ---------- desafío del día ----------
++	int DayNumber(int Year, int Month, int DayOfMonth)
++	{
++		// calendario gregoriano, con el año empezando en marzo para que el 29 de febrero quede al final
++		const int Y = Month <= 2 ? Year - 1 : Year, Era = (Y >= 0 ? Y : Y - 399) / 400, Of = Y - Era * 400;
++		const int InYear = (153 * (Month + (Month > 2 ? -3 : 9)) + 2) / 5 + DayOfMonth - 1;
++		const int InEra = Of * 365 + Of / 4 - Of / 100 + InYear;
++		return Era * 146097 + InEra - 730425;
++	}
++
++	static uint64_t DailyDice(uint64_t& State)
++	{
++		State += 0x9e3779b97f4a7c15ull;
++		uint64_t Z = State;
++		Z = (Z ^ (Z >> 30)) * 0xbf58476d1ce4e5b9ull;
++		Z = (Z ^ (Z >> 27)) * 0x94d049bb133111ebull;
++		return Z ^ (Z >> 31);
++	}
++
++	// Orden de los lugares en una vuelta completa
++	static std::vector<int> DailyBag(int Round, int Count)
++	{
++		const auto Mix = [Count](int Which)
++		{
++			std::vector<int> Bag(static_cast<size_t>(Count));
++			for (int I = 0; I < Count; ++I) Bag[static_cast<size_t>(I)] = I;
++			uint64_t State = 0xc4ee5e00ull + static_cast<uint64_t>(static_cast<int64_t>(Which)) * 7919ull;
++			for (int I = Count - 1; I > 0; --I) std::swap(Bag[static_cast<size_t>(I)], Bag[static_cast<size_t>(DailyDice(State) % static_cast<uint64_t>(I + 1))]);
++			return Bag;
++		};
++		std::vector<int> Bag = Mix(Round);
++		// el primero no puede ser el último de la vuelta anterior; al cambiarlo por el segundo, el último de esta no se mueve (salvo con dos lugares)
++		if (Count > 2 && Bag.front() == Mix(Round - 1).back()) std::swap(Bag[0], Bag[1]);
++		if (Count == 2) Bag = {0, 1};
++		return Bag;
++	}
++
++	Daily DailyFor(int Day, const std::vector<std::string>& Places)
++	{
++		Daily Out;
++		Out.Day = Day;
++		const int Count = static_cast<int>(Places.size());
++		if (Count == 0) return Out;
++		const int Round = Day >= 0 ? Day / Count : -((-Day + Count - 1) / Count), At = Day - Round * Count;
++		const int Which = DailyBag(Round, Count)[static_cast<size_t>(At)];
++		Out.Place = Places[static_cast<size_t>(Which)];
++		Out.Goal = static_cast<EDaily>((((Which + Round) % 3) + 3) % 3); // en cada lugar va rotando de una vuelta a la siguiente
++		if (const MedalTimes* M = MedalsOf(Out.Place)) Out.Limit = M->Silver;
++		else if (Out.Goal == EDaily::Silver) Out.Goal = EDaily::Clean;
++		if (Out.Goal != EDaily::Silver) Out.Limit = 0;
++		return Out;
++	}
++
++	bool Meets(const Daily& D, double Time, int Falls, int Bits, int BitsTotal)
++	{
++		if (D.Goal == EDaily::Clean) return Falls == 0;
++		if (D.Goal == EDaily::Bits) return Bits >= BitsTotal;
++		return Cents(Time) <= D.Limit;
++	}
++
++	void DailyLog::Try(int Day)
++	{
++		if (Shown != Day)
++		{
++			Shown = Day;
++			Tries = 0;
++			Best = -1;
++		}
++		++Tries;
++	}
++
++	bool DailyLog::Win(int Day, double Time)
++	{
++		if (Shown == Day && (Best < 0 || Time < Best)) Best = Time;
++		if (Day <= Last) return false; // ya estaba, o el reloj del equipo volvió atrás
++		Streak = Day == Last + 1 ? Streak + 1 : 1;
++		Longest = std::max(Longest, Streak);
++		Last = Day;
++		return true;
++	}
++}
+diff --git a/Source/CheesyDoesIt/RCCore/RCAwards.h b/Source/CheesyDoesIt/RCCore/RCAwards.h
+new file mode 100644
+index 0000000..bef6477
+--- /dev/null
++++ b/Source/CheesyDoesIt/RCCore/RCAwards.h
+@@ -0,0 +1,66 @@
++#pragma once
++// Medallas, premios que se ganan con ellas y desafío del día. Solo cuentas: ni motor, ni textos, ni reloj del equipo.
++#include <cstdint>
++#include <string>
++#include <vector>
++
++namespace rc
++{
++	// ---------- medallas ----------
++	// Tiempos en segundos. PROVISIONALES: salen de los jugadores simulados (oro, cerca de 1,1 veces una vuelta limpia; plata, 1,3; bronce, 1,8). Ajustar con personas.
++	struct MedalTimes { const char* Id; double Gold, Silver, Bronze; };
++	const std::vector<MedalTimes>& AllMedals();
++	const MedalTimes* MedalsOf(const std::string& Place);        // nulo = ese lugar no da medallas
++	int MedalFor(const std::string& Place, double Time);         // 0 nada, 1 bronce, 2 plata, 3 oro; compara centésimas, como se ven en pantalla
++
++	// ---------- premios ----------
++	// Quesos y bufandas: solo cambian el color, nunca cómo rueda. Así los tiempos de todos valen lo mismo.
++	enum class EAward { Cheese, Scarf };
++	enum class ENeed { Free, Points, Golds, Streak };            // puntos de medalla (1, 2 o 3 por lugar), lugares con oro, días seguidos de desafío
++	struct Award
++	{
++		const char* Id;                                          // para el archivo de textos y el guardado: no cambiarlos
++		EAward Kind;
++		ENeed Need;
++		int Count;
++		uint32_t Color;                                          // 0xRRGGBB; 0 = el suyo de siempre
++	};
++	struct Progress { int Points = 0, Golds = 0, Streak = 0; };  // Streak: la racha más larga
++	const std::vector<Award>& AllAwards();                       // el orden de la pantalla; los índices no se guardan
++	const Award* FindAward(const std::string& Id);
++	int Have(const Award& A, const Progress& P);                 // cuánto lleva de lo que pide, sin pasar de Count
++	inline bool IsWon(const Award& A, const Progress& P) { return Have(A, P) >= A.Count; }
++	// Best: por lugar, el mejor tiempo en cualquiera de los dos modos; negativo o ausente = no lo ha terminado
++	struct PlaceTime { std::string Place; double Best = -1; };
++	Progress Count(const std::vector<PlaceTime>& Best, int LongestStreak);
++	std::vector<const Award*> Fresh(const Progress& Before, const Progress& After); // lo que se acaba de ganar
++
++	// ---------- desafío del día ----------
++	// El mismo para todos los que tengan esa fecha en su calendario; no hace falta internet
++	enum class EDaily { Silver, Clean, Bits };                   // llegar en el tiempo de plata; sin caerse; con todos los quesitos
++	struct Daily
++	{
++		int Day = 0;                                             // días desde el 1 de enero de 2000
++		std::string Place;
++		EDaily Goal = EDaily::Silver;
++		double Limit = 0;                                        // segundos, solo en Silver
++	};
++	int DayNumber(int Year, int Month, int DayOfMonth);
++	// Places: los lugares abiertos, siempre en el mismo orden (AllMedals). Pasa por todos antes de repetir, y nunca el mismo dos días seguidos
++	Daily DailyFor(int Day, const std::vector<std::string>& Places);
++	bool Meets(const Daily& D, double Time, int Falls, int Bits, int BitsTotal);
++
++	struct DailyLog
++	{
++		int Last = -1;                                           // último día logrado
++		int Streak = 0, Longest = 0;
++		int Shown = -1;                                          // día al que pertenecen Tries y Best
++		int Tries = 0;
++		double Best = -1;                                        // mejor tiempo de los intentos que lo lograron
++
++		bool IsDone(int Day) const { return Last == Day; }
++		int Now(int Day) const { return Last >= Day - 1 ? Streak : 0; } // racha que se muestra hoy: se corta al saltarse un día entero
++		void Try(int Day);                                       // al empezar un intento
++		bool Win(int Day, double Time);                          // verdadero la primera vez que lo logra ese día
++	};
++}
+diff --git a/Source/CheesyDoesIt/RCCore/RCRace.cpp b/Source/CheesyDoesIt/RCCore/RCRace.cpp
+index 5265e02..8eea9a4 100644
+--- a/Source/CheesyDoesIt/RCCore/RCRace.cpp
++++ b/Source/CheesyDoesIt/RCCore/RCRace.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <cstddef>
+ #include <numeric>
+ #include "RCCore/RCBump.h"
+ 
+@@ -191,6 +192,8 @@ namespace rc
+ 			Events.push_back({ERaceEvent::Lead, First});
+ 		}
+ 		const bool bAll = std::all_of(Finish.begin(), Finish.end(), [](double F) { return F >= 0; });
++		const size_t People = std::min(static_cast<size_t>(std::max(0, Rules.People)), Finish.size());
++		if (People > 0 && Left > Rules.Rush && std::all_of(Finish.begin(), Finish.begin() + static_cast<std::ptrdiff_t>(People), [](double F) { return F >= 0; })) Left = Rules.Rush;
+ 		if (Left >= 0) Left = std::max(0.0, Left - Dt);
+ 		if (!bAll && Left != 0) return;
+ 		bDone = true;
+diff --git a/Source/CheesyDoesIt/RCCore/RCRace.h b/Source/CheesyDoesIt/RCCore/RCRace.h
+index 2eb7e51..029ef14 100644
+--- a/Source/CheesyDoesIt/RCCore/RCRace.h
++++ b/Source/CheesyDoesIt/RCCore/RCRace.h
+@@ -11,6 +11,8 @@ namespace rc
+ 	{
+ 		double Ready = 3;        // cuenta atrás antes de salir
+ 		double LastCall = 30;    // segundos que quedan para los demás cuando llega el primero
++		int People = 0;          // los primeros de la lista son personas; cuando han llegado todas no se espera más a la máquina. 0 = esperar a todos
++		double Rush = 4;         // y esto es lo que queda entonces
+ 		double Bump = 0.62;      // radio de contacto entre ruedas
+ 		double Ghost = 2.5;      // segundos sin choques al salir y al reaparecer
+ 		double Behind = 20;      // el último, si va más atrás que esto, reaparece un control más adelante
+diff --git a/Source/CheesyDoesIt/RCCore/RCReel.cpp b/Source/CheesyDoesIt/RCCore/RCReel.cpp
+new file mode 100644
+index 0000000..5477220
+--- /dev/null
++++ b/Source/CheesyDoesIt/RCCore/RCReel.cpp
+@@ -0,0 +1,118 @@
++#include "RCCore/RCReel.h"
++
++#include <algorithm>
++#include <cmath>
++
++namespace rc
++{
++	void Reel::Begin(const Race& R, int InPeople)
++	{
++		const size_t Count = R.Sims.size();
++		Dolls.clear();
++		Slips.clear();
++		Falls.assign(Count, 0);
++		Rival.assign(Count, -1);
++		Touched.assign(Count, -1e9);
++		People = InPeople;
++		Tapes.assign(Count, Tape());
++		for (size_t I = 0; I < Count; ++I) Tapes[I].Begin(R.Sims[I]->T + FixedDt); // la primera muestra llega después del primer paso
++	}
++
++	void Reel::Step(const Race& R, size_t FirstEvent)
++	{
++		if (Tapes.size() != R.Sims.size()) return;
++		for (size_t I = FirstEvent; I < R.Events.size(); ++I)
++		{
++			const RaceEvent& E = R.Events[I];
++			if ((E.Type != ERaceEvent::Hit && E.Type != ERaceEvent::Stomp) || E.A < 0 || E.B < 0) continue;
++			const auto Touch = [&](int Who, int Other)
++			{
++				Rival[static_cast<size_t>(Who)] = Other;
++				Touched[static_cast<size_t>(Who)] = R.Sims[static_cast<size_t>(Who)]->T;
++			};
++			Touch(E.B, E.A);
++			if (E.Type == ERaceEvent::Hit) Touch(E.A, E.B); // en el pisotón, el de arriba no es la víctima
++		}
++		for (size_t I = 0; I < Tapes.size(); ++I)
++		{
++			const Sim& S = *R.Sims[I];
++			Tapes[I].Step(S, 0);
++			if (S.Falls == Falls[I]) continue;
++			Falls[I] = S.Falls;
++			const auto Has = [&S](EEvent Type) { return std::any_of(S.Events.begin(), S.Events.end(), [Type](const Event& E) { return E.Type == Type; }); };
++			if (Has(EEvent::Respawn) && !Has(EEvent::Fall) && !Has(EEvent::Void)) continue; // pidió volver al control: no es una caída
++			Slip One;
++			One.Player = static_cast<int>(I);
++			One.T = S.T;
++			One.bLeader = R.Order().front() == One.Player;
++			One.Part = R.Progress(One.Player);
++			if (S.T - Touched[I] < 2) One.By = Rival[I];
++			Slips.push_back(One);
++		}
++	}
++
++	Clip Reel::Worst() const
++	{
++		Clip Best;
++		double Top = -1;
++		double Long = 1;
++		for (const Slip& One : Slips) Long = std::max(Long, One.Part);
++		for (const Slip& One : Slips)
++		{
++			const Tape& T = Tapes[static_cast<size_t>(One.Player)];
++			if (T.Shots.empty()) continue;
++			const auto Time = [&T](int I) { return T.Start() + I * Tape::Gap; };
++			const int Last = static_cast<int>(T.Shots.size()) - 1;
++			const int At = std::max(0, std::min(Last, static_cast<int>(std::floor((One.T - T.Start()) / Tape::Gap))));
++			// hacia atrás: el momento en que dejó el suelo
++			int Edge = At;
++			while (Edge > 0 && !T.Shots[static_cast<size_t>(Edge)].bGround && !T.Shots[static_cast<size_t>(Edge)].bCut && At - Edge < 150) --Edge;
++			// hacia delante: hasta que reaparece o se levanta
++			int Stop = At;
++			while (Stop < Last && Stop - At < 60 && !T.Shots[static_cast<size_t>(Stop + 1)].bCut && (Stop == At || T.Shots[static_cast<size_t>(Stop)].State != EState::Play)) ++Stop;
++			int First = Edge;
++			while (First > 0 && Edge - First < 54 && !T.Shots[static_cast<size_t>(First)].bCut) --First; // hasta 1,8 s antes, sin cruzar otra reaparición
++			double High = -1e9, Low = 1e9;
++			for (int I = Edge; I <= Stop; ++I)
++			{
++				High = std::max(High, static_cast<double>(T.Shots[static_cast<size_t>(I)].Y));
++				Low = std::min(Low, static_cast<double>(T.Shots[static_cast<size_t>(I)].Y));
++			}
++			const double Height = std::max(0.0, High - Low);
++			if (Height < 1.5 && One.By < 0) continue; // tumbarse solo en llano no tiene gracia
++			// da más risa si alguien lo tiró, si iba ganando o si le faltaba poco
++			const double Score = std::min(Height, 12.0) + (One.By >= 0 ? 5 : 0) + (One.bLeader ? 2.5 : 0) + 2.5 * One.Part / Long + (One.Player < People ? 100 : One.By >= 0 && One.By < People ? 50 : 0);
++			if (Score <= Top) continue;
++			Top = Score;
++			Best = {One.Player, One.By, Time(First), Time(Edge), Time(Stop), Height};
++		}
++		return Best;
++	}
++
++	void Reel::Open(const Race& R)
++	{
++		Dolls.clear();
++		for (const std::unique_ptr<Sim>& One : R.Sims)
++		{
++			Dolls.push_back(std::make_unique<Sim>(*One));
++			Dolls.back()->Events.clear();
++		}
++	}
++
++	void Reel::See(double T)
++	{
++		if (Dolls.empty()) return;
++		Dolls.front()->MoveWorldTo(T);
++		for (size_t I = 0; I < Dolls.size(); ++I)
++		{
++			Dolls[I]->T = T;
++			Tapes[I].See(T, *Dolls[I]);
++		}
++	}
++
++	void Reel::Close(const Race& R)
++	{
++		if (!Dolls.empty()) Dolls.front()->MoveWorldTo(R.Sims.front()->T);
++		Dolls.clear();
++	}
++}
+diff --git a/Source/CheesyDoesIt/RCCore/RCReel.h b/Source/CheesyDoesIt/RCCore/RCReel.h
+new file mode 100644
+index 0000000..0b576a7
+--- /dev/null
++++ b/Source/CheesyDoesIt/RCCore/RCReel.h
+@@ -0,0 +1,59 @@
++#pragma once
++// La peor caída de una carrera, para volver a verla antes de la tabla. No depende del motor.
++#include <memory>
++#include <vector>
++#include "RCCore/RCRace.h"
++#include "RCCore/RCTape.h"
++
++namespace rc
++{
++	struct Clip
++	{
++		int Player = -1;            // quién cae; -1 = no hubo ninguna que valga la pena
++		int By = -1;                // quién lo empujó o le cayó encima justo antes; -1 = se cayó solo
++		double From = 0, Edge = 0, To = 0; // reloj del mundo: comienzo, momento en que pierde el suelo o el equilibrio, y final
++		double Height = 0;          // metros que cayó
++		bool IsValid() const { return Player >= 0; }
++	};
++
++	class Reel
++	{
++	public:
++		void Begin(const Race& R, int InPeople);       // People: los primeros son personas; una caída suya va antes que una de la máquina
++		// Después de cada Race::Step. FirstEvent: tamaño de Race::Events antes del paso. Los eventos de cada ratón deben ser solo los de ese paso
++		void Step(const Race& R, size_t FirstEvent);
++		Clip Worst() const;
++		static double Speed(const Clip& C, double T) { return T > C.Edge - 0.25 && T < C.Edge + 0.75 ? 0.45 : 1; } // más lento en lo mejor
++
++		// --- ver ---
++		// Muñecos con la pose de esa hora, y el mundo puesto a esa hora. Los ratones de la carrera no se tocan
++		void Open(const Race& R);
++		void See(double T);
++		void Close(const Race& R);                     // devuelve el mundo a la hora de la carrera
++		std::vector<std::unique_ptr<Sim>> Dolls;
++		std::vector<Tape> Tapes;                       // uno por corredor
++
++	private:
++		struct Slip { int Player = 0, By = -1; double T = 0; bool bLeader = false; double Part = 0; };
++		std::vector<Slip> Slips;
++		std::vector<int> Falls, Rival;
++		std::vector<double> Touched;                   // cuándo lo tocó Rival por última vez
++		int People = 0;
++	};
++
++	// Cuentas de una tanda de partidas seguidas: se conservan entre revanchas
++	struct Series
++	{
++		std::vector<int> Wins;
++		int Rounds = 0, Streak = 0, Last = -1;         // Streak: victorias seguidas de Last
++		void Begin(int Players) { Wins.assign(static_cast<size_t>(Players), 0); Rounds = Streak = 0; Last = -1; }
++		void Add(int Winner)
++		{
++			if (Winner < 0 || static_cast<size_t>(Winner) >= Wins.size()) return;
++			++Rounds;
++			++Wins[static_cast<size_t>(Winner)];
++			Streak = Winner == Last ? Streak + 1 : 1;
++			Last = Winner;
++		}
++	};
++}
+diff --git a/Source/CheesyDoesIt/RCCore/RCSim.cpp b/Source/CheesyDoesIt/RCCore/RCSim.cpp
+index 5f901b0..eb663c4 100644
+--- a/Source/CheesyDoesIt/RCCore/RCSim.cpp
++++ b/Source/CheesyDoesIt/RCCore/RCSim.cpp
+@@ -266,6 +266,14 @@ namespace rc
+ 		}
+ 	}
+ 
++	void Sim::MoveWorldTo(double Time)
++	{
++		T = Time;
++		MoveWorld(0);
++		if (W->bTimetable) StepTimetable(1);
++		for (Collider& C : W->Cols) if (C.Mover >= 0) C.VX = C.VY = C.VZ = 0; // no llegó ahí moviéndose
++	}
++
+ 	void Sim::StepReactive(double Dt)
+ 	{
+ 		if (W->bTimetable) return StepTimetable(Dt);
+diff --git a/Source/CheesyDoesIt/RCCore/RCSim.h b/Source/CheesyDoesIt/RCCore/RCSim.h
+index 3cc6729..355ada0 100644
+--- a/Source/CheesyDoesIt/RCCore/RCSim.h
++++ b/Source/CheesyDoesIt/RCCore/RCSim.h
+@@ -133,6 +133,8 @@ namespace rc
+ 
+ 		void Spawn(const Respawn& At);
+ 		void MoveWorld(double Dt);
++		// Pone las piezas donde están a esa hora, hacia delante o hacia atrás. En un mundo a horario, todas; si no, las que siguen el reloj
++		void MoveWorldTo(double Time);
+ 		void Fall();
+ 		void Step(double Dt, Input In);
+ 		// Altura del apoyo bajo la rueda, o NoSupport. Límite = altura máxima aceptada.
+diff --git a/Source/CheesyDoesIt/RCCore/RCTape.cpp b/Source/CheesyDoesIt/RCCore/RCTape.cpp
+new file mode 100644
+index 0000000..944cd10
+--- /dev/null
++++ b/Source/CheesyDoesIt/RCCore/RCTape.cpp
+@@ -0,0 +1,275 @@
++#include "RCCore/RCTape.h"
++
++#include <algorithm>
++#include <cmath>
++#include <cstring>
++
++namespace rc
++{
++	namespace
++	{
++		constexpr double TapePi = 3.14159265358979323846;
++		constexpr size_t TapeMost = 30 * 60 * 10;              // diez minutos: más largo no se guarda
++		constexpr size_t TapeCues = 4000;
++
++		double TapeTurn(double A) { return std::atan2(std::sin(A), std::cos(A)); }
++		float TapeMix(float A, float B, double U) { return static_cast<float>(A + (B - A) * U); }
++
++		// Enteros de menor a mayor peso, igual en cualquier equipo
++		struct TapeWriter
++		{
++			std::string Out;
++			void Put(uint64_t Value, int Bytes) { for (int I = 0; I < Bytes; ++I) Out.push_back(static_cast<char>((Value >> (8 * I)) & 255)); }
++			void Real(double Value) { uint64_t Raw; std::memcpy(&Raw, &Value, 8); Put(Raw, 8); }
++			void Fixed(double Value, double Scale) { Put(static_cast<uint16_t>(static_cast<int16_t>(std::lround(Clamp(Value * Scale, -32767, 32767)))), 2); }
++		};
++		struct TapeReader
++		{
++			const std::string& In;
++			size_t At = 0;
++			bool bOk = true;
++			uint64_t Take(int Bytes)
++			{
++				if (!bOk || In.size() - At < static_cast<size_t>(Bytes)) { bOk = false; return 0; }
++				uint64_t Value = 0;
++				for (int I = 0; I < Bytes; ++I) Value |= static_cast<uint64_t>(static_cast<unsigned char>(In[At++])) << (8 * I);
++				return Value;
++			}
++			double Real() { const uint64_t Raw = Take(8); double Value; std::memcpy(&Value, &Raw, 8); return Value; }
++			float Fixed(double Scale) { return static_cast<float>(static_cast<int16_t>(static_cast<uint16_t>(Take(2))) / Scale); }
++		};
++		uint32_t TapeSum(const std::string& Bytes, size_t Count)
++		{
++			uint32_t Sum = 2166136261u;
++			for (size_t I = 0; I < Count; ++I) Sum = (Sum ^ static_cast<unsigned char>(Bytes[I])) * 16777619u;
++			return Sum;
++		}
++		constexpr double TapeMeter = 100, TapeAngle = 32767 / TapePi, TapeSpeed = 1000;
++	}
++
++	// ---------- cinta ----------
++	void Tape::Begin(double At)
++	{
++		Shots.clear();
++		Cues.clear();
++		From = At;
++		Count = 0;
++		bCutNext = false;
++	}
++
++	bool Tape::IsFull() const { return Shots.size() >= 2 * TapeMost; }
++
++	void Tape::Step(const Sim& S, size_t First)
++	{
++		if (IsFull()) return; // alguien dejó la partida sola: no gasta más memoria
++		const double Now = From + Count * FixedDt;
++		for (size_t I = First; I < S.Events.size(); ++I)
++		{
++			const Event& E = S.Events[I];
++			bCutNext = bCutNext || E.Type == EEvent::Respawn;
++			Cues.push_back({Now, E, S.Falls});
++		}
++		if (Count++ % Every != 0) return;
++		Shot One;
++		One.X = static_cast<float>(S.X); One.Y = static_cast<float>(S.Y); One.Z = static_cast<float>(S.Z);
++		One.Yaw = static_cast<float>(S.Yaw); One.Phi = static_cast<float>(S.Phi); One.V = static_cast<float>(S.V);
++		One.Spin = static_cast<float>(S.Spin); One.Charge = static_cast<float>(S.Charge);
++		One.VX = static_cast<float>(S.VX); One.VY = static_cast<float>(S.VY); One.VZ = static_cast<float>(S.VZ);
++		One.DPhi = static_cast<float>(S.DPhi); One.YawR = static_cast<float>(S.YawR);
++		One.State = S.State;
++		One.bGround = S.bGround; One.bCharging = S.bCharging; One.bJumped = S.bJumped; One.bDone = S.bDone;
++		One.bRight = S.Side >= 0;
++		One.bCut = bCutNext;
++		bCutNext = false;
++		Shots.push_back(One);
++	}
++
++	void Tape::See(double T, Sim& Out) const
++	{
++		if (Shots.empty()) return;
++		const double At = Clamp((T - From) / Gap, 0, static_cast<double>(Shots.size() - 1));
++		const size_t I = static_cast<size_t>(At), J = std::min(I + 1, Shots.size() - 1);
++		const Shot &A = Shots[I], &B = Shots[J];
++		const double U = B.bCut ? 0 : At - static_cast<double>(I);
++		Out.X = TapeMix(A.X, B.X, U); Out.Y = TapeMix(A.Y, B.Y, U); Out.Z = TapeMix(A.Z, B.Z, U);
++		Out.Yaw = A.Yaw + TapeTurn(B.Yaw - A.Yaw) * U;
++		Out.Phi = TapeMix(A.Phi, B.Phi, U); Out.DPhi = TapeMix(A.DPhi, B.DPhi, U);
++		Out.V = TapeMix(A.V, B.V, U); Out.YawR = TapeMix(A.YawR, B.YawR, U);
++		Out.VX = TapeMix(A.VX, B.VX, U); Out.VY = TapeMix(A.VY, B.VY, U); Out.VZ = TapeMix(A.VZ, B.VZ, U);
++		Out.Spin = TapeMix(A.Spin, B.Spin, U); Out.Charge = TapeMix(A.Charge, B.Charge, U);
++		Out.State = A.State;
++		Out.bGround = A.bGround; Out.bCharging = A.bCharging; Out.bJumped = A.bJumped; Out.bDone = A.bDone;
++		Out.Side = A.bRight ? 1 : -1;
++		Out.Air = 0;
++		for (size_t K = I; !A.bGround && K > 0 && !Shots[K].bGround && !Shots[K].bCut && Out.Air < 1; --K) Out.Air += Gap; // decide si se abraza al queso
++	}
++
++	std::vector<Tape::Cue> Tape::Between(double A, double B) const
++	{
++		const auto Later = [](double T, const Cue& C) { return T < C.T; };
++		return {std::upper_bound(Cues.begin(), Cues.end(), A, Later), std::upper_bound(Cues.begin(), Cues.end(), std::max(A, B), Later)};
++	}
++
++	void Tape::Derive()
++	{
++		for (size_t I = 0; I < Shots.size(); ++I)
++		{
++			Shot& One = Shots[I];
++			const Shot& A = I > 0 && !One.bCut ? Shots[I - 1] : One;
++			const Shot& B = I + 1 < Shots.size() && !Shots[I + 1].bCut ? Shots[I + 1] : One;
++			const double Dt = Gap * ((&A != &One ? 1 : 0) + (&B != &One ? 1 : 0));
++			if (Dt <= 0) continue;
++			One.VX = static_cast<float>((B.X - A.X) / Dt);
++			One.VY = One.bGround ? 0 : static_cast<float>((B.Y - A.Y) / Dt);
++			One.VZ = static_cast<float>((B.Z - A.Z) / Dt);
++			One.DPhi = static_cast<float>((B.Phi - A.Phi) / Dt);
++			One.YawR = static_cast<float>(TapeTurn(B.Yaw - A.Yaw) / Dt);
++		}
++	}
++
++	// ---------- fantasma ----------
++	void Ghost::Begin()
++	{
++		Run.Begin();
++		Splits.clear();
++		Total = 0;
++		bRolling = bOver = false;
++	}
++
++	void Ghost::Step(const Sim& S, size_t First)
++	{
++		if (bOver) return;
++		if (!bRolling)
++		{
++			if (!S.bStarted) return;
++			bRolling = true;
++			Place = Stamp(*S.W);
++			Run.Begin(S.Time);
++			Splits.assign(S.W->Checks.size(), -1);
++		}
++		Run.Step(S, First);
++		if (Run.IsFull())
++		{
++			Begin();
++			bOver = true;
++			return;
++		}
++		for (size_t I = First; I < S.Events.size(); ++I)
++			if (S.Events[I].Type == EEvent::Check && S.Events[I].Value >= 0 && S.Events[I].Value < static_cast<double>(Splits.size())) Splits[static_cast<size_t>(S.Events[I].Value)] = S.Time;
++		if (!S.bDone) return;
++		// que la última muestra sea la de la meta
++		while (Run.Shots.empty() || !Run.Shots.back().bDone) Run.Step(S, S.Events.size());
++		Total = S.Time;
++		bOver = true;
++	}
++
++	bool Ghost::Behind(int Check, double Time, double& Out) const
++	{
++		if (Check < 0 || static_cast<size_t>(Check) >= Splits.size() || Splits[static_cast<size_t>(Check)] < 0) return false;
++		Out = Time - Splits[static_cast<size_t>(Check)];
++		return true;
++	}
++
++	uint32_t Ghost::Stamp(const World& W)
++	{
++		TapeWriter Out;
++		const auto Put = [&Out](double Value) { Out.Put(static_cast<uint64_t>(std::llround(Value * 1000)), 8); };
++		Put(static_cast<double>(W.Cols.size()));
++		for (const Collider& C : W.Cols)
++		{
++			Put(C.Mover);
++			if (C.Mover >= 0) continue; // esas se mueven
++			for (const double Value : {C.X0, C.X1, C.Z0, C.Z1, C.Y0, C.Y1, C.CX, C.CY, C.CZ, C.R}) Put(Value);
++		}
++		for (const Mover& M : W.Movers)
++			for (const double Value : {static_cast<double>(M.Kind), static_cast<double>(M.Axis), M.Amp, M.W, M.X, M.Y, M.Z, M.L, M.Ph, M.Beat, M.Cycle, M.Down, M.Ramp, M.Open, M.Hold, M.Shut, M.Start, M.Lag, M.Range, M.VMax, M.Acc, M.Wait}) Put(Value);
++		for (const Respawn& C : W.Checks)
++			for (const double Value : {C.X, C.Y, C.Z, C.R}) Put(Value);
++		for (const double Value : {W.Start.X, W.Start.Y, W.Start.Z, W.Finish.X, W.Finish.Y, W.Finish.Z, W.Finish.R}) Put(Value);
++		return TapeSum(Out.Out, Out.Out.size());
++	}
++
++	std::string Ghost::Save() const
++	{
++		if (!IsComplete() || Run.Shots.size() > TapeMost || Run.Cues.size() > TapeCues) return {};
++		TapeWriter Out;
++		Out.Out = "RCG1";
++		Out.Put(Place, 4);
++		Out.Real(Total);
++		Out.Real(Run.From);
++		Out.Put(Splits.size(), 2);
++		for (const double One : Splits) Out.Real(One);
++		Out.Put(Run.Shots.size(), 4);
++		for (const Tape::Shot& S : Run.Shots)
++		{
++			Out.Fixed(S.X, TapeMeter); Out.Fixed(S.Y, TapeMeter); Out.Fixed(S.Z, TapeMeter);
++			Out.Fixed(TapeTurn(S.Yaw), TapeAngle); Out.Fixed(TapeTurn(S.Phi), TapeAngle); Out.Fixed(TapeTurn(S.Spin), TapeAngle);
++			Out.Fixed(S.V, TapeSpeed);
++			Out.Put(static_cast<uint64_t>(std::lround(Clamp(S.Charge, 0, 1) * 255)), 1);
++			Out.Put(static_cast<uint64_t>((S.bGround ? 1 : 0) | (S.bCharging ? 2 : 0) | (S.bJumped ? 4 : 0) | (S.bDone ? 8 : 0) | (S.bRight ? 16 : 0) | (S.bCut ? 32 : 0) | (static_cast<int>(S.State) << 6)), 1);
++		}
++		Out.Put(Run.Cues.size(), 4);
++		for (const Tape::Cue& C : Run.Cues)
++		{
++			Out.Put(static_cast<uint64_t>(std::llround((C.T - Run.From) / FixedDt)), 4);
++			Out.Put(static_cast<uint64_t>(C.What.Type), 1);
++			Out.Fixed(C.What.Value, 100);
++			Out.Put(static_cast<uint64_t>(std::max(0, std::min(65535, C.Falls))), 2);
++		}
++		const uint32_t Sum = TapeSum(Out.Out, Out.Out.size());
++		Out.Put(Sum, 4);
++		return Out.Out;
++	}
++
++	bool Ghost::Load(const std::string& Bytes, uint32_t InStamp)
++	{
++		*this = Ghost();
++		if (Bytes.size() < 24 || Bytes.compare(0, 4, "RCG1") != 0) return false;
++		TapeReader Tail{Bytes, Bytes.size() - 4};
++		if (static_cast<uint32_t>(Tail.Take(4)) != TapeSum(Bytes, Bytes.size() - 4)) return false;
++		TapeReader In{Bytes, 4};
++		if (static_cast<uint32_t>(In.Take(4)) != InStamp) return false;
++		Ghost Read;
++		Read.Place = InStamp;
++		Read.Total = In.Real();
++		Read.Run.From = In.Real();
++		const size_t Checks = static_cast<size_t>(In.Take(2));
++		for (size_t I = 0; I < Checks && In.bOk; ++I) Read.Splits.push_back(In.Real());
++		const size_t Shots = static_cast<size_t>(In.Take(4));
++		if (!In.bOk || Shots == 0 || Shots > TapeMost) return false;
++		float Spin = 0;
++		for (size_t I = 0; I < Shots && In.bOk; ++I)
++		{
++			Tape::Shot S;
++			S.X = In.Fixed(TapeMeter); S.Y = In.Fixed(TapeMeter); S.Z = In.Fixed(TapeMeter);
++			S.Yaw = In.Fixed(TapeAngle); S.Phi = In.Fixed(TapeAngle);
++			Spin += static_cast<float>(TapeTurn(In.Fixed(TapeAngle) - Spin)); // sigue girando hacia el mismo lado al pasar de una vuelta
++			S.Spin = Spin;
++			S.V = In.Fixed(TapeSpeed);
++			S.Charge = static_cast<float>(In.Take(1)) / 255.f;
++			const int Flags = static_cast<int>(In.Take(1));
++			S.bGround = Flags & 1; S.bCharging = Flags & 2; S.bJumped = Flags & 4; S.bDone = Flags & 8; S.bRight = Flags & 16; S.bCut = Flags & 32;
++			if ((Flags >> 6) > static_cast<int>(EState::Void)) return false;
++			S.State = static_cast<EState>(Flags >> 6);
++			Read.Run.Shots.push_back(S);
++		}
++		const size_t Cues = static_cast<size_t>(In.Take(4));
++		if (!In.bOk || Cues > TapeCues) return false;
++		for (size_t I = 0; I < Cues && In.bOk; ++I)
++		{
++			Tape::Cue C;
++			C.T = Read.Run.From + static_cast<double>(In.Take(4)) * FixedDt;
++			const int Type = static_cast<int>(In.Take(1));
++			if (Type > static_cast<int>(EEvent::Launch)) return false;
++			C.What.Type = static_cast<EEvent>(Type);
++			C.What.Value = In.Fixed(100);
++			C.Falls = static_cast<int>(In.Take(2));
++			Read.Run.Cues.push_back(C);
++		}
++		if (!In.bOk || In.At != Bytes.size() - 4 || !(Read.Total > 0) || !std::isfinite(Read.Total) || !std::isfinite(Read.Run.From)) return false;
++		Read.Run.Derive();
++		Read.bRolling = Read.bOver = true;
++		*this = std::move(Read);
++		return true;
++	}
++}
+diff --git a/Source/CheesyDoesIt/RCCore/RCTape.h b/Source/CheesyDoesIt/RCCore/RCTape.h
+new file mode 100644
+index 0000000..62cbf70
+--- /dev/null
++++ b/Source/CheesyDoesIt/RCCore/RCTape.h
+@@ -0,0 +1,79 @@
++#pragma once
++// Grabación de lo que hace un ratón, para volver a verlo: el fantasma del récord y la repetición de la peor caída.
++// Guarda lo que se dibuja, no los botones: así un cambio en la física no desvía una grabación vieja. No depende del motor.
++#include <cstdint>
++#include <string>
++#include <vector>
++#include "RCCore/RCSim.h"
++
++namespace rc
++{
++	class Tape
++	{
++	public:
++		static constexpr int Every = 4;                        // pasos de física por muestra: 30 por segundo
++		static constexpr double Gap = Every * FixedDt;
++
++		struct Shot
++		{
++			float X = 0, Y = 0, Z = 0, Yaw = 0, Phi = 0, V = 0, Spin = 0, Charge = 0;
++			float VX = 0, VY = 0, VZ = 0, DPhi = 0, YawR = 0;  // no se guardan en disco: salen de las muestras vecinas
++			EState State = EState::Play;
++			bool bGround = true, bCharging = false, bJumped = false, bDone = false, bRight = true;
++			bool bCut = false;                                 // reapareció: no hay camino entre la muestra anterior y esta
++		};
++		struct Cue { double T = 0; Event What{EEvent::Land}; int Falls = 0; };
++
++		void Begin(double At = 0);                             // At: hora de la primera muestra
++		// Después de cada paso de física. First: índice del primer evento de ese paso en S.Events
++		void Step(const Sim& S, size_t First);
++		void Cut() { bCutNext = true; }                        // lo movieron de golpe sin evento (volver al último control)
++		bool IsEmpty() const { return Shots.empty(); }
++		bool IsFull() const;                                   // pasó el tope: dejó de grabar
++		double Start() const { return From; }
++		double End() const { return Shots.empty() ? From : From + static_cast<double>(Shots.size() - 1) * Gap; }
++		// Deja en Out la pose de esa hora. No toca su mundo ni sus eventos
++		void See(double T, Sim& Out) const;
++		// Avisos con A < hora <= B, en orden: hay que pasárselos a PlayerRig::OnEvent después de See, con Out.Falls = Falls
++		std::vector<Cue> Between(double A, double B) const;
++
++		std::vector<Shot> Shots;
++		std::vector<Cue> Cues;
++
++	private:
++		friend class Ghost;
++		void Derive();                                         // vuelve a sacar las velocidades tras leer de disco
++		double From = 0;
++		int Count = 0;
++		bool bCutNext = false;
++	};
++
++	// La mejor vuelta de un lugar: cómo fue y cuánto llevaba en cada control
++	class Ghost
++	{
++	public:
++		// --- grabar ---
++		void Begin();
++		void Step(const Sim& S, size_t First);                 // después de cada paso; empieza sola cuando el reloj echa a andar y para en la meta
++		void Cut() { Run.Cut(); }
++		bool IsComplete() const { return Total > 0; }
++		// --- ver ---
++		// Time es el reloj de la vuelta (Sim::Time), no el del mundo: así compara siempre contra el mismo cronómetro
++		void See(double Time, Sim& Out) const { Run.See(Time, Out); }
++		// Segundos de diferencia al pasar por un control: negativo = va mejor que el récord. Falso si el récord no pasó por él
++		bool Behind(int Check, double Time, double& Out) const;
++		// --- disco ---
++		std::string Save() const;                              // vacío si la vuelta no está completa
++		// Falso, y queda vacía, si no es una grabación entera y sana o si el lugar cambió desde entonces
++		bool Load(const std::string& Bytes, uint32_t InStamp);
++		static uint32_t Stamp(const World& W);                 // huella del recorrido; igual en cualquier momento de la partida
++
++		Tape Run;
++		std::vector<double> Splits;                            // por control; negativo = no lo tocó
++		double Total = 0;
++		uint32_t Place = 0;                                    // huella del recorrido donde se grabó
++
++	private:
++		bool bRolling = false, bOver = false;
++	};
++}
+diff --git a/Source/CheesyDoesIt/RCGame/RCExtras.cpp b/Source/CheesyDoesIt/RCGame/RCExtras.cpp
+new file mode 100644
+index 0000000..c15604b
+--- /dev/null
++++ b/Source/CheesyDoesIt/RCGame/RCExtras.cpp
+@@ -0,0 +1,260 @@
++// Lo que da ganas de volver: repetición, fantasma del récord, desafío del día y premios. Las reglas están en RCCore; aquí se guardan y se dibujan.
++#include "Engine/World.h"
++#include "Kismet/GameplayStatics.h"
++#include "Misc/CommandLine.h"
++#include "Misc/Parse.h"
++#include "RCGame/RCAssets.h"
++#include "RCGame/RCDemo.h"
++#include "RCGame/RCGameMode.h"
++#include "RCGame/RCLevelActor.h"
++#include "RCGame/RCPawn.h"
++#include "RCGame/RCRaceActor.h"
++#include "RCGame/RCSaveGame.h"
++#include "CheesyDoesIt.h"
++
++bool ARCGameMode::Keeps() const
++{
++#if RC_PRUEBAS
++	if (bUnattended && !FCString::Strifind(FCommandLine::Get(), TEXT("RCSaveSlot="))) return false;
++#endif
++	return true;
++}
++
++void ARCGameMode::LoadExtras()
++{
++#if RC_PRUEBAS
++	if (!FParse::Param(FCommandLine::Get(), TEXT("RCTodos")))
++#endif
++	Save->WheelIndex = 0; // las otras ruedas se parecen al video de referencia; ahora se eligen quesos, que ruedan todos igual
++	DailyLog.Last = Save->DailyLast;
++	DailyLog.Streak = Save->DailyStreak;
++	DailyLog.Longest = Save->DailyLongest;
++	DailyLog.Shown = Save->DailyShown;
++	DailyLog.Tries = Save->DailyTries;
++	DailyLog.Best = Save->DailyBest;
++	Daily.Day = -1;
++	RefreshDaily();
++}
++
++// ---------- repetición ----------
++bool ARCGameMode::HasReplay() const { return Race && Mode == ERCMode::End && Race->HasReplay(); }
++
++bool ARCGameMode::Replaying(rc::Clip& Out, double& OutAt) const
++{
++	if (!Race || !Race->IsReplaying()) return false;
++	Out = Race->Replay();
++	OutAt = Race->ReplayAt();
++	return true;
++}
++
++void ARCGameMode::WatchReplay()
++{
++	if (HasReplay() && Race->StartReplay()) SetMode(ERCMode::Play);
++}
++
++void ARCGameMode::StopReplay()
++{
++	if (!Race || !Race->IsReplaying()) return;
++	Race->EndReplay();
++	SetMode(ERCMode::End);
++}
++
++// ---------- desafío del día ----------
++void ARCGameMode::RefreshDaily()
++{
++	const FDateTime Now = FDateTime::Now();
++	const int32 Day = rc::DayNumber(Now.GetYear(), Now.GetMonth(), Now.GetDay());
++	if (Day == Daily.Day) return;
++	std::vector<std::string> Places;
++	for (const rc::MedalTimes& One : rc::AllMedals())
++	{
++		if (RCDemo::CanPlay(UTF8_TO_TCHAR(One.Id))) Places.push_back(One.Id);
++	}
++	Daily = rc::DailyFor(Day, Places);
++}
++
++void ARCGameMode::KeepDaily()
++{
++	Save->DailyLast = DailyLog.Last;
++	Save->DailyStreak = DailyLog.Streak;
++	Save->DailyLongest = DailyLog.Longest;
++	Save->DailyShown = DailyLog.Shown;
++	Save->DailyTries = DailyLog.Tries;
++	Save->DailyBest = DailyLog.Best; // se escribe en disco con el resto, en SaveNow
++}
++
++bool ARCGameMode::InDaily() const { return !Duel && !Race && Daily.Place == TCHAR_TO_UTF8(RCNames::LevelId(Save->LevelIndex)); }
++
++int32 ARCGameMode::DailyMinutesLeft() const
++{
++	const FDateTime Now = FDateTime::Now();
++	return 24 * 60 - (Now.GetHour() * 60 + Now.GetMinute());
++}
++
++void ARCGameMode::PlayDaily()
++{
++	RefreshDaily();
++	for (int32 Index = 0; Index < RCNames::LevelCount; ++Index)
++	{
++		if (Daily.Place != TCHAR_TO_UTF8(RCNames::LevelId(Index))) continue;
++		ChooseLevel(Index);
++		StartRun();
++		return;
++	}
++}
++
++// ---------- premios ----------
++rc::Progress ARCGameMode::MedalProgress() const
++{
++	std::vector<rc::PlaceTime> Best;
++	for (const rc::MedalTimes& One : rc::AllMedals())
++	{
++		// vale el mejor tiempo de cualquiera de los dos modos
++		for (const TCHAR* Suffix : {TEXT(""), TEXT(".real")})
++		{
++			if (const double* Time = Save->BestTimes.Find(FString(UTF8_TO_TCHAR(One.Id)) + Suffix)) Best.push_back({One.Id, *Time});
++		}
++	}
++	return rc::Count(Best, DailyLog.Longest);
++}
++
++FString ARCGameMode::Wearing(rc::EAward Kind) const
++{
++	const FString& Id = Kind == rc::EAward::Cheese ? Save->Cheese : Save->Scarf;
++	const rc::Award* Chosen = rc::FindAward(TCHAR_TO_UTF8(*Id));
++	if (Chosen && Chosen->Kind == Kind && rc::IsWon(*Chosen, MedalProgress())) return Id;
++	for (const rc::Award& One : rc::AllAwards())
++	{
++		if (One.Kind == Kind && One.Need == rc::ENeed::Free) return UTF8_TO_TCHAR(One.Id);
++	}
++	return FString();
++}
++
++void ARCGameMode::Wear(const FString& Id)
++{
++	const rc::Award* One = rc::FindAward(TCHAR_TO_UTF8(*Id));
++	if (Duel || Race || !One || !rc::IsWon(*One, MedalProgress())) return;
++	(One->Kind == rc::EAward::Cheese ? Save->Cheese : Save->Scarf) = Id;
++	BuildRig();
++	NewRun();
++	SaveNow();
++}
++
++// ---------- fantasma del récord ----------
++bool ARCGameMode::HasGhost(int32 LevelIndex) const { return Save->Ghosts.Contains(BestKey(LevelIndex)); }
++bool ARCGameMode::GhostOn() const { return Save->bGhost; }
++
++void ARCGameMode::ChooseGhost(bool bOn)
++{
++	Save->bGhost = bOn;
++	SaveNow();
++}
++
++FString ARCGameMode::GhostSlot(const FString& Key) const { return SaveSlot() + TEXT("_fantasma_") + Key.Replace(TEXT("."), TEXT("_")); }
++
++void ARCGameMode::LoadGhost()
++{
++	const FString Key = BestKey(Save->LevelIndex);
++	if (Key == GhostKey) return;
++	GhostKey = Key;
++	Rival = rc::Ghost();
++	if (!Keeps() || !Save->Ghosts.Contains(Key)) return;
++	const URCGhostSave* File = Cast<URCGhostSave>(UGameplayStatics::LoadGameFromSlot(GhostSlot(Key), 0));
++	// la partida que viene de la demo trae sus récords; sus grabaciones siguen con el nombre de la demo
++	if (!File && !RCDemo::IsOn()) File = Cast<URCGhostSave>(UGameplayStatics::LoadGameFromSlot(RCDemo::Slot(SaveSlot()) + TEXT("_fantasma_") + Key.Replace(TEXT("."), TEXT("_")), 0));
++	const bool bGood = File && Rival.Load(std::string(reinterpret_cast<const char*>(File->Bytes.GetData()), static_cast<size_t>(File->Bytes.Num())), rc::Ghost::Stamp(LevelActor->SimWorld));
++	if (bGood) return;
++	Save->Ghosts.Remove(Key); // se borró, se rompió o el lugar cambió: se graba otra en la próxima llegada
++	UE_LOG(LogCheesyDoesIt, Display, TEXT("[Fantasma] la grabación de %s ya no sirve"), *Key);
++}
++
++void ARCGameMode::KeepGhost()
++{
++	if (!Trail.IsComplete()) return;
++	Rival = Trail;
++	GhostKey = BestKey(Save->LevelIndex);
++	if (!Keeps()) return;
++	const std::string Bytes = Rival.Save();
++	URCGhostSave* File = Cast<URCGhostSave>(UGameplayStatics::CreateSaveGameObject(URCGhostSave::StaticClass()));
++	if (Bytes.empty() || !File) return;
++	File->Bytes.Append(reinterpret_cast<const uint8*>(Bytes.data()), static_cast<int32>(Bytes.size()));
++	if (UGameplayStatics::SaveGameToSlot(File, GhostSlot(GhostKey), 0)) Save->Ghosts.Add(GhostKey);
++	else UE_LOG(LogCheesyDoesIt, Warning, TEXT("[Fantasma] no se pudo guardar %s"), *GhostKey);
++}
++
++// Cada vuelta nueva: se graba desde cero y el fantasma vuelve a la salida
++void ARCGameMode::NewGhostRun()
++{
++	RefreshDaily();
++	bDailyWon = false;
++	Won.Reset();
++	Trail.Begin();
++	LoadGhost();
++	GhostSeen = GapTime = 0;
++	HideGhost();
++	if (!Rival.IsComplete()) return;
++	GhostDoll = MakeUnique<rc::Sim>(*Sim); // comparte el mundo, pero nunca da pasos: solo toma la pose grabada
++	GhostDoll->Events.clear();
++	if (GhostPawn) GhostPawn->Rig.Reset();
++}
++
++void ARCGameMode::HideGhost()
++{
++	if (GhostPawn) GhostPawn->SetActorHiddenInGame(true);
++	GhostDoll.Reset();
++}
++
++void ARCGameMode::UpdateGhost(double Dt)
++{
++	GapTime = FMath::Max(0.0, GapTime - Dt);
++	if (Mode == ERCMode::Pause) return; // se queda donde estaba
++	const bool bRun = Mode == ERCMode::Play && Save->bGhost && GhostDoll && Sim->bStarted && !Sim->bDone;
++	if (!bRun || Sim->Time > Rival.Total + 0.6)
++	{
++		if (GhostPawn) GhostPawn->SetActorHiddenInGame(true);
++		return;
++	}
++	if (!GhostPawn)
++	{
++		FActorSpawnParameters Spawn;
++		Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
++		GhostPawn = GetWorld()->SpawnActor<ARCPawn>(Pawn->GetClass(), FTransform::Identity, Spawn);
++		if (!GhostPawn) return;
++		GhostPawn->BuildRig(rc::EWheel::Queso, TEXT("queso"), TEXT("blanco"));
++		bGhostPaint = GhostPawn->MakeGhost();
++	}
++	const double Now = Sim->Time;
++	Rival.See(Now, *GhostDoll);
++	GhostDoll->T = Sim->T;
++	for (const rc::Tape::Cue& Cue : Rival.Run.Between(GhostSeen, Now))
++	{
++		GhostDoll->Falls = Cue.Falls;
++		GhostPawn->Rig.OnEvent(Cue.What, *GhostDoll);
++	}
++	GhostPawn->UpdateRig(*GhostDoll, Now - GhostSeen, Clock);
++	GhostSeen = Now;
++	// no estorba: se desvanece encima del jugador y pegado a la cámara
++	const double Away = FVector::Dist(GhostPawn->DrawnAt(), Pawn->DrawnAt()) / 100, Eye = FVector::Dist(GhostPawn->DrawnAt(), Pawn->EyeLocation()) / 100;
++	const double Seen = FMath::Min(FMath::Clamp((Away - 0.8) / 1.6, 0.0, 1.0), FMath::Clamp((Eye - 2.0) / 2.0, 0.0, 1.0));
++	GhostPawn->FadeGhost(static_cast<float>(0.38 * Seen));
++	GhostPawn->SetActorHiddenInGame(!bGhostPaint || Seen <= 0 || GhostDoll->State == rc::EState::Void);
++}
++
++bool ARCGameMode::GhostSpot(rcui::Vec3& Out, int32& OutCheck) const
++{
++	if (Mode == ERCMode::Menu || !Save->bGhost || !GhostDoll || !Sim || !Sim->bStarted || Sim->bDone) return false;
++	Out = {GhostDoll->X, GhostDoll->Y, GhostDoll->Z};
++	OutCheck = -1;
++	for (size_t Index = 0; Index < Rival.Splits.size(); ++Index)
++	{
++		if (Rival.Splits[Index] >= 0 && Rival.Splits[Index] <= Sim->Time) OutCheck = static_cast<int32>(Index);
++	}
++	return true;
++}
++
++bool ARCGameMode::GhostGap(double& Out) const
++{
++	if (GapTime <= 0 || !Save->bGhost) return false;
++	Out = Gap;
++	return true;
++}
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+index 5ba72ed..06330de 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+@@ -183,6 +183,7 @@ bool ARCGameMode::Prepare()
+ 	}
+ 	Save->WheelIndex = FMath::Clamp(Save->WheelIndex, 0, RCNames::WheelCount - 1);
+ 	Save->MouseIndex = FMath::Clamp(Save->MouseIndex, 0, RCNames::MouseCount - 1);
++	LoadExtras();
+ 
+ #if RC_PRUEBAS
+ 	int32 CaptureLevel = 0;
+@@ -366,6 +367,7 @@ void ARCGameMode::TuneGraphics()
+ void ARCGameMode::LoadLevel()
+ {
+ 	Sim.Reset(); // apunta al mundo del nivel que se va a borrar
++	HideGhost();
+ 	LevelActor->Load(RCNames::LevelId(Save->LevelIndex));
+ 	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->PreparePlace(RCNames::LevelId(Save->LevelIndex));
+ 	Vals->Load(RCNames::LevelId(Save->LevelIndex), *LevelActor); // [vals]
+@@ -375,7 +377,10 @@ void ARCGameMode::LoadLevel()
+ 
+ void ARCGameMode::BuildRig()
+ {
+-	Pawn->BuildRig(static_cast<rc::EWheel>(Save->WheelIndex), RCNames::WheelId(Save->WheelIndex), RCNames::MouseId(Save->MouseIndex));
++	FRCOutfit Outfit;
++	if (const rc::Award* Cheese = rc::FindAward(TCHAR_TO_UTF8(*Wearing(rc::EAward::Cheese)))) Outfit.Cheese = Cheese->Color;
++	if (const rc::Award* Scarf = rc::FindAward(TCHAR_TO_UTF8(*Wearing(rc::EAward::Scarf)))) Outfit.Scarf = Scarf->Color;
++	Pawn->BuildRig(static_cast<rc::EWheel>(Save->WheelIndex), RCNames::WheelId(Save->WheelIndex), RCNames::MouseId(Save->MouseIndex), Outfit);
+ }
+ 
+ void ARCGameMode::MouseHome()
+@@ -398,6 +403,7 @@ void ARCGameMode::NewRun()
+ 	FadeTarget = 0.f;
+ 	Pawn->Follow.Reset(Sim->Yaw);
+ 	MouseHome();
++	NewGhostRun();
+ }
+ 
+ void ARCGameMode::SetMode(ERCMode NewMode)
+@@ -430,6 +436,7 @@ void ARCGameMode::StartDuel(int32 Players)
+ 	if (!Duel)
+ 	{
+ 		Sim.Reset(); // apunta al mundo del nivel que se va a borrar
++		HideGhost();
+ 		LevelActor->Load(TEXT("madrid"));
+ 		if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->PreparePlace(TEXT("madrid"));
+ 		Vals->Load(TEXT("madrid"), *LevelActor); // [vals] quita lo del nivel anterior
+@@ -447,6 +454,7 @@ void ARCGameMode::StartDuel(int32 Players)
+ 	Accumulator = 0;
+ 	FinishIn = -1;
+ 	FadeTarget = 0.f;
++	if (static_cast<int32>(Series.Wins.size()) != Players) Series.Begin(Players);
+ 	Duel->Begin(this, LevelActor, Burst, DuelInput, Players, DuelMice);
+ 	if (DuelDevices.Num() > 0 && DuelInput.IsValid()) DuelInput->Assign(DuelDevices);
+ 	SetMode(ERCMode::Play);
+@@ -462,6 +470,7 @@ void ARCGameMode::StartFriends(const std::vector<rcui::Seat>& Line)
+ 		DuelMice.Add(Seat.Mouse);
+ 		DuelDevices.Add(Seat.State == rcui::Seat::EState::Free ? FRCDuelInput::Machine : Seat.Device);
+ 	}
++	Series.Begin(DuelMice.Num());
+ 	StartDuel(DuelMice.Num());
+ }
+ 
+@@ -509,6 +518,7 @@ void ARCGameMode::StartRace(const std::vector<rcui::Seat>& Line, int32 LevelInde
+ 	Save->LevelIndex = LevelIndex;
+ 	LoadLevel(); // mundo recién cargado: las piezas móviles parten siempre igual
+ 	Race = GetWorld()->SpawnActor<ARCRaceActor>();
++	Series.Begin(DuelMice.Num());
+ 	BeginRace();
+ }
+ 
+@@ -519,6 +529,7 @@ void ARCGameMode::BeginRace()
+ 	ConfettiTime = 0;
+ 	MessageTime = 0;
+ 	Fade = FadeTarget = 0.f;
++	bReplayShown = false;
+ 	int32 People = 0; // solo ellas tienen vista; la sala las manda primero
+ 	for (const int32 Device : DuelDevices) People += Device != FRCDuelInput::Machine ? 1 : 0;
+ 	if (!Race->Begin(this, LevelActor, Burst, Pawn, DuelInput, RCNames::LevelId(Save->LevelIndex), DuelMice, Save->bEasy, People))
+@@ -555,7 +566,13 @@ void ARCGameMode::FillRace(rcui::RaceView& Out) const
+ void ARCGameMode::RaceTick(double RealDt)
+ {
+ 	double Dt = FMath::Min(RealDt, 0.05);
+-	if (Mode == ERCMode::Play || Mode == ERCMode::End)
++	if (Race->IsReplaying())
++	{
++		// en pausa se queda quieta; la carrera, ya terminada, no avanza mientras tanto
++		if (Mode != ERCMode::Play) Dt = 0;
++		else if (!Race->ReplayFrame(Dt, Clock)) StopReplay();
++	}
++	else if (Mode == ERCMode::Play || Mode == ERCMode::End)
+ 	{
+ 		Accumulator += Dt;
+ 		while (Accumulator >= rc::FixedDt)
+@@ -566,31 +583,38 @@ void ARCGameMode::RaceTick(double RealDt)
+ 		Race->Frame(Dt);
+ 		if (Mode == ERCMode::Play && Race->IsDone())
+ 		{
+-			if (FinishIn < 0) FinishIn = 2.5;
++			if (FinishIn < 0)
++			{
++				FinishIn = 2.5;
++				const int32 First = Race->Rules()->Order().front();
++				Series.Add(Race->Rules()->Finish[static_cast<size_t>(First)] >= 0 ? First : -1);
++			}
+ 			else if ((FinishIn -= Dt) <= 0)
+ 			{
+ 				FinishIn = -1;
+-				SetMode(ERCMode::End);
++				// la peor caída, una vez y antes de la tabla; desde ahí se puede volver a ver
++				if (bReplayShown || !Race->StartReplay()) SetMode(ERCMode::End);
++				bReplayShown = true;
+ 			}
+ 		}
+ 	}
+ 	else Dt = 0;
+ 	Clock += Dt;
+-	Race->UpdateVisuals(Dt, Clock);
++	if (!Race->IsReplaying()) Race->UpdateVisuals(Dt, Clock);
+ 	Burst->Update(Dt);
+ 	LevelActor->UpdateVisuals(Clock);
+-	Vals->Update(Race->WorldTime(), Pawn->EyeLocation(), Mode == ERCMode::Play); // [vals] con el reloj de la física
++	Vals->Update(Race->WorldTime(), Pawn->EyeLocation(), Mode == ERCMode::Play && !Race->IsReplaying()); // [vals] con el reloj de la física
+ 	MessageTime = FMath::Max(0.0, MessageTime - Dt);
+ 
+ 	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>())
+ 	{
+-		const float Charge = Race->TopCharge();
++		const float Charge = Race->IsReplaying() ? -1.f : Race->TopCharge();
+ 		FRCAudioFrame Frame;
+ 		Frame.bPaused = Mode == ERCMode::Pause;
+ 		Frame.MaxSpeed = static_cast<float>(rc::GetWheel(rc::EWheel::Queso).V);
+-		if (Mode == ERCMode::Play) Frame.Speed = Race->TopSpeed();
++		if (Mode == ERCMode::Play) Frame.Speed = Race->IsReplaying() ? 0.f : Race->TopSpeed();
+ 		Frame.Place = RCNames::LevelId(Save->LevelIndex); // música del lugar, al compás de la simulación
+-		if (Mode == ERCMode::Play) Frame.Time = Race->WorldTime();
++		if (Mode == ERCMode::Play) Frame.Time = Race->RaceTime();
+ 		Frame.bCharging = Charge >= 0;
+ 		Frame.Charge = FMath::Max(0.f, Charge);
+ 		Audio->Update(Frame, static_cast<float>(RealDt));
+@@ -604,7 +628,8 @@ bool ARCGameMode::MenuStage() const
+ 
+ void ARCGameMode::DuelStartButton()
+ {
+-	if (Mode == ERCMode::Play) PauseRun();
++	if (Race && Race->IsReplaying() && Mode == ERCMode::Play) StopReplay();
++	else if (Mode == ERCMode::Play) PauseRun();
+ 	else if (Mode == ERCMode::Pause && Interface.IsValid() && !Interface->InSettings()) Resume();
+ }
+ 
+@@ -637,7 +662,11 @@ void ARCGameMode::DuelTick(double RealDt)
+ 		}
+ 		if (Mode == ERCMode::Play && Duel->IsDone())
+ 		{
+-			if (FinishIn < 0) FinishIn = 3;
++			if (FinishIn < 0)
++			{
++				FinishIn = 3;
++				Series.Add(Duel->Rules() ? Duel->Rules()->Winner : -1);
++			}
+ 			else if ((FinishIn -= Dt) <= 0)
+ 			{
+ 				FinishIn = -1;
+@@ -686,6 +715,11 @@ void ARCGameMode::Restart()
+ {
+ 	if (Duel || Race) return; // en la partida se empieza de nuevo desde la pausa
+ 	NewRun();
++	if (InDaily())
++	{
++		DailyLog.Try(Daily.Day);
++		KeepDaily();
++	}
+ 	Say(RCTEXT("Go", "¡A rodar!"), 1.3);
+ }
+ 
+@@ -696,6 +730,7 @@ void ARCGameMode::Retry()
+ 	else if (Sim->State == rc::EState::Play && !Sim->bGround && Sim->Y < Sim->CP.Y - 1) ++Sim->Falls;
+ 	LostIn = 0;
+ 	Sim->Spawn(rc::Respawn(Sim->CP));
++	Trail.Cut();
+ 	FadeTarget = 0.f;
+ 	MouseHome();
+ 	Pawn->Follow.Reset(Sim->Yaw);
+@@ -824,9 +859,7 @@ FString ARCGameMode::SaveSlot() const
+ 
+ void ARCGameMode::SaveNow()
+ {
+-#if RC_PRUEBAS
+-	if (bUnattended && !FCString::Strifind(FCommandLine::Get(), TEXT("RCSaveSlot="))) return;
+-#endif
++	if (!Keeps()) return;
+ 	if (Save && !UGameplayStatics::SaveGameToSlot(Save, SaveSlot(), 0)) UE_LOG(LogCheesyDoesIt, Warning, TEXT("No se pudo guardar la partida."));
+ }
+ 
+@@ -861,12 +894,17 @@ void ARCGameMode::Say(const FText& Text, double Seconds)
+ 
+ void ARCGameMode::KeepRecord()
+ {
++	const rc::Progress Before = MedalProgress();
+ 	OldBest = BestTime(Save->LevelIndex);
+ 	bRecord = OldBest < 0 || Sim->Time < OldBest;
+ 	if (bRecord) Save->BestTimes.Add(BestKey(Save->LevelIndex), Sim->Time);
+ 	int32& Bits = Save->BestBits.FindOrAdd(FString(RCNames::LevelId(Save->LevelIndex)));
+ 	Bits = FMath::Max(Bits, BitsTaken());
+ 	Save->LevelBits.Add(FString(RCNames::LevelId(Save->LevelIndex)), BitsTotal());
++	if (InDaily() && rc::Meets(Daily, Sim->Time, Sim->Falls, BitsTaken(), BitsTotal())) bDailyWon = DailyLog.Win(Daily.Day, Sim->Time);
++	KeepDaily();
++	for (const rc::Award* One : rc::Fresh(Before, MedalProgress())) Won.Add(UTF8_TO_TCHAR(One->Id));
++	if (bRecord || !Rival.IsComplete()) KeepGhost();
+ }
+ 
+ void ARCGameMode::Finish()
+@@ -956,6 +994,7 @@ void ARCGameMode::HandleEvents()
+ 		}
+ 		case rc::EEvent::Check:
+ 			if (S.bStarted) Say(RCTEXT("Checkpoint", "Punto de control"), 1.1);
++			if (S.bStarted && Rival.Behind(static_cast<int>(Event.Value), S.Time, Gap)) GapTime = 2.5;
+ 			Notify(ERCSound::Check, 1, Here);
+ 			break;
+ 		case rc::EEvent::Goal:
+@@ -987,6 +1026,7 @@ void ARCGameMode::UpdateLost(double Dt)
+ 	if (LostIn < 0.3) FadeTarget = 1.f;
+ 	if (LostIn > 0) return;
+ 	Sim->Spawn(rc::Respawn(Sim->CP));
++	Trail.Cut();
+ 	Sim->Events.push_back(rc::Event{rc::EEvent::Respawn, 0});
+ }
+ 
+@@ -1692,6 +1732,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
+ 				In = Script->Next(*Sim, rc::FixedDt);
+ 				const size_t First = Sim->Events.size();
+ 				Sim->Step(rc::FixedDt, In);
++				Trail.Step(*Sim, First);
+ 				SplitStep();
+ 				Watches[0].Step(*Sim, First);
+ 				ScriptRows += rc::Script::Row(*Sim, static_cast<long>(ScriptFrameIndex), static_cast<long>(ScriptStep++), First, In);
+@@ -1699,7 +1740,9 @@ void ARCGameMode::Tick(float DeltaSeconds)
+ 				continue;
+ 			}
+ #endif
++			const size_t First = Sim->Events.size();
+ 			Sim->Step(rc::FixedDt, In);
++			Trail.Step(*Sim, First);
+ 			Accumulator -= rc::FixedDt;
+ 		}
+ 		UpdateLost(Dt);
+@@ -1717,6 +1760,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
+ 	}
+ 	else if (Mode == ERCMode::Menu)
+ 	{
++		RefreshDaily();
+ 		Sim->T += Dt;
+ 		Sim->MoveWorld(Dt);
+ 		Sim->Phi = FMath::Sin(Clock * 1.3) * 0.05;
+@@ -1758,6 +1802,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
+ 		Burst->Emit(5, At.X, At.Y + 0.05, At.Z, FRCBurstParams());
+ 		Notify(ERCSound::Thud, 0.5, RCConv::Position(At));
+ 	}
++	UpdateGhost(Dt);
+ 	Burst->Update(Dt);
+ 	LevelActor->UpdateVisuals(Clock);
+ 	if (MenuStage()) MenuScene->Update(Sim->T);
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.h b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+index 133cc43..6182c0c 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.h
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+@@ -2,6 +2,9 @@
+ 
+ #include "CoreMinimal.h"
+ #include "GameFramework/GameModeBase.h"
++#include "RCCore/RCAwards.h"
++#include "RCCore/RCReel.h"
++#include "RCCore/RCTape.h"
+ #include "RCCore/RCWatch.h"
+ #include "RCCore/RCScript.h"
+ #include "RCCore/RCSim.h"
+@@ -111,6 +114,28 @@ public:
+ 	// Dónde va el número de un jugador, como fracción de la pantalla
+ 	bool DuelTag(int32 Player, FVector2D& OutFraction) const;
+ 
++	// --- tanda, repetición, fantasma, desafío del día y premios (RCExtras.cpp) ---
++	const rc::Series& Tally() const { return Series; }         // victorias entre amigos; se conserva en las revanchas
++	bool HasReplay() const;                                    // en el final de una carrera hay una caída que ver
++	bool Replaying(rc::Clip& Out, double& OutAt) const;        // OutAt: de 0 a 1
++	void WatchReplay();
++	void StopReplay();
++	bool HasGhost(int32 LevelIndex) const;                     // en el modo elegido
++	bool GhostOn() const;
++	void ChooseGhost(bool bOn);
++	bool GhostSpot(rcui::Vec3& Out, int32& OutCheck) const;    // para rcui::Progress; falso si no corre ninguno
++	bool GhostGap(double& Out) const;                          // segundos de diferencia, un rato después de cada control; negativo = va mejor
++	const rc::Daily& Today() const { return Daily; }
++	const rc::DailyLog& DailyState() const { return DailyLog; }
++	bool InDaily() const;                                      // el lugar en que se juega es el de hoy
++	bool DailyJustWon() const { return bDailyWon; }
++	int32 DailyMinutesLeft() const;
++	void PlayDaily();
++	rc::Progress MedalProgress() const;
++	FString Wearing(rc::EAward Kind) const;                    // identificador de rc::AllAwards
++	void Wear(const FString& Id);
++	const TArray<FString>& JustWon() const { return Won; }     // lo que dio la última llegada
++
+ 	// --- lo que usa la partida ---
+ 	void Notify(ERCSound Event, double Strength, const FVector& Location);
+ 	void Say(const FText& Text, double Seconds);
+@@ -139,6 +164,16 @@ private:
+ 	void KeepRecord(); // apunta tiempo y quesitos al tocar la meta; se escriben en disco en Finish o en NewRun
+ 	void UpdateLost(double Dt);
+ 	void SaveNow();
++	bool Keeps() const; // falso en las pruebas automáticas: no tocan la partida guardada
++	void LoadExtras();
++	void RefreshDaily();
++	void KeepDaily();
++	FString GhostSlot(const FString& Key) const;
++	void LoadGhost();
++	void KeepGhost();
++	void NewGhostRun();
++	void UpdateGhost(double Dt);
++	void HideGhost();
+ 	FString SaveSlot() const;
+ 	FString BestKey(int32 LevelIndex) const;
+ 	void OnAppActive(bool bActive);
+@@ -153,6 +188,7 @@ private:
+ 	UPROPERTY() TObjectPtr<ARCDuelActor> Duel;
+ 	UPROPERTY() TObjectPtr<ARCRaceActor> Race;
+ 	UPROPERTY() TObjectPtr<ARCMenuScene> MenuScene;
++	UPROPERTY() TObjectPtr<ARCPawn> GhostPawn;
+ 	TArray<int32> DuelMice, DuelDevices; // INTERFAZ: ratón y control de cada lugar, según la sala; vacíos = reparto automático
+ 	// Referencias duras para que el empaquetado incluya las formas básicas del motor
+ 	UPROPERTY() TArray<TObjectPtr<UObject>> CookReferences;
+@@ -174,6 +210,18 @@ private:
+ 	bool bWasBack = false, bAirJump = false, bAirSqueak = false;
+ 	double SqueakWait = 0;
+ 
++	rc::Series Series;
++	bool bReplayShown = false;
++	rc::Ghost Trail, Rival;                 // la vuelta de ahora y la del récord
++	FString GhostKey;                       // de qué lugar y modo es Rival
++	TUniquePtr<rc::Sim> GhostDoll;
++	double GhostSeen = 0, Gap = 0, GapTime = 0;
++	bool bGhostPaint = false;
++	rc::Daily Daily;
++	rc::DailyLog DailyLog;
++	bool bDailyWon = false;
++	TArray<FString> Won;
++
+ #if RC_PRUEBAS
+ 	// Recorrido automático para revisar imágenes y medir fps: -RCCapture=0|1 [-RCCaptureDir=carpeta]
+ 	void CaptureTick(double RealDt);
+diff --git a/Source/CheesyDoesIt/RCGame/RCPawn.cpp b/Source/CheesyDoesIt/RCGame/RCPawn.cpp
+index d56b0ae..74fc020 100644
+--- a/Source/CheesyDoesIt/RCGame/RCPawn.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCPawn.cpp
+@@ -91,7 +91,7 @@ void ARCPawn::LoadMouseRest()
+ 	}
+ }
+ 
+-void ARCPawn::BuildRig(rc::EWheel InWheel, const FString& WheelName, const FString& MouseSkin)
++void ARCPawn::BuildRig(rc::EWheel InWheel, const FString& WheelName, const FString& MouseSkin, const FRCOutfit& Outfit)
+ {
+ 	LoadMouseRest();
+ 	Wheel = InWheel;
+@@ -118,10 +118,14 @@ void ARCPawn::BuildRig(rc::EWheel InWheel, const FString& WheelName, const FStri
+ 	WheelShape.Color = FLinearColor(0.9f, 0.5f, 0.05f);
+ 	WheelPart = RCAssets::AddPart(this, LeanRoot, TEXT("SM_Wheel_") + WheelName, WheelShape);
+ 	Built.Add(WheelPart);
++	const auto Rgb = [](uint32 Value) { return FLinearColor(FColor(static_cast<uint8>(Value >> 16 & 255), static_cast<uint8>(Value >> 8 & 255), static_cast<uint8>(Value & 255))); };
++	if (Outfit.Cheese != 0 && Dye(WheelPart, TEXT("M_CheeseRind"), Rgb(Outfit.Cheese), TEXT("M_RCCheese")) == 0) UE_LOG(LogCheesyDoesIt, Warning, TEXT("[Premios] no se pudo pintar el queso: falta M_RCCheese o la malla no trae M_CheeseRind"));
+ 
+ 	const bool bCacao = MouseSkin == TEXT("cacao"); // no tiene mallas propias: son las del blanco con otros colores
+ 	const FString MeshSkin = bCacao ? FString(TEXT("blanco")) : MouseSkin;
+ 	const FLinearColor Fur = bCacao ? FLinearColor(FColor(0x5a, 0x40, 0x38)) : MouseSkin == TEXT("canela") ? FLinearColor(0.58f, 0.26f, 0.09f) : MouseSkin == TEXT("gris") ? FLinearColor(0.27f, 0.29f, 0.38f) : FLinearColor(0.95f, 0.9f, 0.85f);
++	const TCHAR* ScarfSlot = MouseSkin == TEXT("canela") ? TEXT("M_d9432f") : MouseSkin == TEXT("gris") ? TEXT("M_f0b429") : TEXT("M_1f9aa0");
++	const FLinearColor CacaoScarf = FLinearColor(FColor(0x8e, 0x5b, 0xd6));
+ 	for (const rc::Joint& Joint : Rig.Mouse.Joints)
+ 	{
+ 		const FString Name = UTF8_TO_TCHAR(Joint.Name.c_str());
+@@ -145,7 +149,10 @@ void ARCPawn::BuildRig(rc::EWheel InWheel, const FString& WheelName, const FStri
+ 		const int32 ParentIndex = Rig.Mouse.Find(Joint.Parent);
+ 		USceneComponent* ParentPart = JointParts.IsValidIndex(ParentIndex) ? JointParts[ParentIndex] : MouseRoot.Get();
+ 		USceneComponent* Part = bBasic ? RCAssets::AddBasic(this, ParentPart, Shape) : RCAssets::AddPart(this, ParentPart, TEXT("SM_Mouse_") + MeshSkin + TEXT("_") + Name, Shape);
+-		if (bCacao) DyeCacao(Part);
++		// la bufanda antes que el pelo: al pintar cambian los nombres de los materiales
++		if (Outfit.Scarf != 0) Dye(Part, ScarfSlot, Rgb(Outfit.Scarf), TEXT("M_RCSimple"));
++		else if (bCacao) Dye(Part, ScarfSlot, CacaoScarf, TEXT("M_RCSimple"));
++		if (bCacao) Dye(Part, TEXT("M_fbf5ee"), Fur, TEXT("M_RCSimple"));
+ 		if (ParentPart == MouseRoot) Built.Add(Part);
+ 		JointParts.Add(Part);
+ 		JointShown.Add(true);
+@@ -153,26 +160,51 @@ void ARCPawn::BuildRig(rc::EWheel InWheel, const FString& WheelName, const FStri
+ 	Rig.Reset();
+ }
+ 
+-// Cambia el pelo y la bufanda del ratón blanco; el resto (hocico, orejas, puntas) queda igual
+-void ARCPawn::DyeCacao(USceneComponent* Part)
++int32 ARCPawn::Dye(USceneComponent* Part, const TCHAR* Slot, const FLinearColor& Color, const TCHAR* Material)
+ {
+-	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RCSimple.M_RCSimple"));
++	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/Game/Materials/%s.%s"), Material, Material));
++	if (!Base || !Part) return 0;
++	int32 Count = 0;
+ 	TArray<USceneComponent*> Below;
+ 	Part->GetChildrenComponents(false, Below);
+ 	for (USceneComponent* Child : Below)
+ 	{
+ 		UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Child);
+-		if (!Mesh || !Base) continue;
+-		for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
++		if (!Mesh) continue;
++		for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
+ 		{
+-			const FString Name = GetNameSafe(Mesh->GetMaterial(Slot));
+-			const bool bFur = Name.StartsWith(TEXT("M_fbf5ee")), bScarf = Name.StartsWith(TEXT("M_1f9aa0"));
+-			if (!bFur && !bScarf) continue;
++			if (!GetNameSafe(Mesh->GetMaterial(Index)).StartsWith(Slot)) continue;
+ 			UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(Base, this);
+-			Paint->SetVectorParameterValue(TEXT("Color"), FLinearColor(bFur ? FColor(0x5a, 0x40, 0x38) : FColor(0x8e, 0x5b, 0xd6)));
+-			Mesh->SetMaterial(Slot, Paint);
++			Paint->SetVectorParameterValue(TEXT("Color"), Color);
++			Mesh->SetMaterial(Index, Paint);
++			++Count;
+ 		}
+ 	}
++	return Count;
++}
++
++bool ARCPawn::MakeGhost()
++{
++	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_RCGhost.M_RCGhost"));
++	if (!Base)
++	{
++		UE_LOG(LogCheesyDoesIt, Warning, TEXT("[Fantasma] falta M_RCGhost: ejecuta Content/Python/make_award_materials.py"));
++		return false;
++	}
++	GhostPaint = UMaterialInstanceDynamic::Create(Base, this);
++	TArray<UStaticMeshComponent*> Meshes;
++	GetComponents(Meshes);
++	for (UStaticMeshComponent* Mesh : Meshes)
++	{
++		Mesh->SetCastShadow(false);
++		for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index) Mesh->SetMaterial(Index, GhostPaint);
++	}
++	return true;
++}
++
++void ARCPawn::FadeGhost(float Opacity)
++{
++	if (GhostPaint) GhostPaint->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+ }
+ 
+ void ARCPawn::UpdateRig(rc::Sim& Sim, double Dt, double /*Time*/)
+diff --git a/Source/CheesyDoesIt/RCGame/RCPawn.h b/Source/CheesyDoesIt/RCGame/RCPawn.h
+index 60cf2e4..641d9bc 100644
+--- a/Source/CheesyDoesIt/RCGame/RCPawn.h
++++ b/Source/CheesyDoesIt/RCGame/RCPawn.h
+@@ -10,8 +10,12 @@ class UPointLightComponent;
+ class UEnhancedInputComponent;
+ class UInputAction;
+ class UInputMappingContext;
++class UMaterialInstanceDynamic;
+ class USceneComponent;
+ 
++// Colores ganados, 0xRRGGBB; 0 = los de siempre
++struct FRCOutfit { uint32 Cheese = 0, Scarf = 0; };
++
+ // Rueda, ratón, cámara y controles. La física la lleva ARCGameMode; aquí solo se dibuja y se leen las entradas.
+ UCLASS()
+ class ARCPawn : public APawn
+@@ -21,7 +25,10 @@ class ARCPawn : public APawn
+ public:
+ 	ARCPawn();
+ 
+-	void BuildRig(rc::EWheel InWheel, const FString& WheelName, const FString& MouseSkin);
++	void BuildRig(rc::EWheel InWheel, const FString& WheelName, const FString& MouseSkin, const FRCOutfit& Outfit = FRCOutfit());
++	// Después de BuildRig: translúcido y sin sombra. Falso si falta el material: entonces no hay que mostrarlo, se confundiría con el jugador
++	bool MakeGhost();
++	void FadeGhost(float Opacity);
+ 	rc::Input ReadInput() const;
+ 	// Mueve las piezas y la cámara según la física. MenuPanel = parte de la pantalla que tapa el menú, 0 si no hay.
+ 	void UpdateRig(rc::Sim& Sim, double Dt, double Time);
+@@ -42,7 +49,8 @@ protected:
+ 
+ private:
+ 	void PlaceCamera(bool bMenu, double MenuPanel);
+-	void DyeCacao(USceneComponent* Part);
++	// Cambia de color los materiales de esa pieza cuyo nombre empieza así; devuelve cuántos
++	int32 Dye(USceneComponent* Part, const TCHAR* Slot, const FLinearColor& Color, const TCHAR* Material);
+ 	void CreateInput();
+ 	UInputAction* MakeAction(const TCHAR* Name, bool bAxis);
+ 	void OnRetry();
+@@ -61,6 +69,7 @@ private:
+ 
+ 	// Hijos que BuildRig vuelve a crear
+ 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Built;
++	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GhostPaint;
+ 	USceneComponent* WheelPart = nullptr;
+ 	TArray<USceneComponent*> JointParts; // mismo orden que Rig.Mouse.Joints
+ 	TArray<bool> JointShown;
+diff --git a/Source/CheesyDoesIt/RCGame/RCRaceActor.cpp b/Source/CheesyDoesIt/RCGame/RCRaceActor.cpp
+index acb3ab1..da80e1b 100644
+--- a/Source/CheesyDoesIt/RCGame/RCRaceActor.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCRaceActor.cpp
+@@ -33,6 +33,8 @@ bool ARCRaceActor::HasRoute(const FString& LevelId) { return FPaths::FileExists(
+ 
+ void ARCRaceActor::EndPlay(const EEndPlayReason::Type Reason)
+ {
++	if (IsReplaying()) OneView(false);
++	Film = rc::Reel(); // sus muñecos también usan el mundo del nivel
+ 	Race.Reset(); // usa el mundo del nivel
+ 	if (UGameInstance* Instance = GetGameInstance())
+ 	{
+@@ -87,6 +89,7 @@ void ARCRaceActor::Layout() const
+ 
+ bool ARCRaceActor::Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst* InBurst, ARCPawn* First, const TSharedPtr<FRCDuelInput>& InInput, const FString& LevelId, const TArray<int32>& Skins, bool bEasy, int32 People)
+ {
++	if (IsReplaying()) EndReplay(); // revancha desde la pausa de la repetición
+ 	Game = InGame;
+ 	Level = InLevel;
+ 	Burst = InBurst;
+@@ -133,7 +136,10 @@ bool ARCRaceActor::Begin(ARCGameMode* InGame, ARCLevelActor* InLevel, ARCBurst*
+ 	Race.Reset(); // antes de crear la nueva: al cerrarse limpia el mundo que comparten
+ 	for (rc::Bit& Bit : Level->SimWorld.Bits) Bit.bGot = false;
+ 	const size_t Total = static_cast<size_t>(Players);
+-	Race = MakeUnique<rc::Race>(Level->SimWorld, std::vector<rc::EWheel>(Total, rc::EWheel::Queso), std::vector<bool>(Total, bEasy), Dice);
++	rc::RaceRules Rules;
++	Rules.People = People > 0 ? Views : 0; // cuando llegan las personas no se espera más a la máquina
++	Race = MakeUnique<rc::Race>(Level->SimWorld, std::vector<rc::EWheel>(Total, rc::EWheel::Queso), std::vector<bool>(Total, bEasy), Dice, Rules);
++	Film.Begin(*Race, Rules.People);
+ 	Feed.Begin(Players);
+ 	Input->Begin(Players);
+ 	Input->CloseSeats();
+@@ -209,10 +215,10 @@ void ARCRaceActor::Step(double Dt)
+ 			Orders.push_back(Input->ReadWheel(Player));
+ 		}
+ 	}
+-#if RC_PRUEBAS
+ 	const size_t Known = Race->Events.size();
+-#endif
++	const bool bFilm = !Race->bDone;
+ 	Race->Step(Dt, Orders);
++	if (bFilm) Film.Step(*Race, Known);
+ #if RC_PRUEBAS
+ 	for (int32 Player = 0; Player < Count(); ++Player)
+ 	{
+@@ -318,6 +324,77 @@ void ARCRaceActor::Frame(double Dt)
+ 	Race->Events.clear();
+ }
+ 
++// ---------- repetición de la peor caída ----------
++void ARCRaceActor::OneView(bool bOne) const
++{
++	UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
++	if (Viewport && Views > 1) Viewport->SetForceDisableSplitscreen(bOne);
++}
++
++bool ARCRaceActor::StartReplay()
++{
++	if (!Race || IsReplaying()) return false;
++	Shown = Film.Worst();
++	if (!Shown.IsValid()) return false;
++	Film.Open(*Race);
++	ShowT = Shown.From;
++	Film.See(ShowT);
++	bSkipReady = false;
++	for (ARCPawn* Mouse : Mice)
++	{
++		Mouse->Rig.Reset();
++		Mouse->Rig.Friend = nullptr;
++	}
++	for (USceneComponent* Ring : Rings) Ring->SetVisibility(false, true);
++	if (APlayerController* PC = Cast<APlayerController>(Mice[0]->GetController())) PC->HiddenActors.Reset();
++	Mice[0]->Follow.Reset(Film.Dolls[static_cast<size_t>(Shown.Player)]->Yaw);
++	OneView(true);
++	return true;
++}
++
++bool ARCRaceActor::ReplayFrame(double Dt, double Time)
++{
++	bool bPressed = false;
++	for (int32 Player = 0; Player < Count(); ++Player) bPressed = bPressed || (!IsBot(Player) && Input->ReadWheel(Player).bJump);
++	if (bPressed && bSkipReady) return false;
++	bSkipReady = bSkipReady || !bPressed; // quien llegó saltando no se la pierde
++
++	const double Before = ShowT;
++	ShowT = FMath::Min(Shown.To, ShowT + Dt * rc::Reel::Speed(Shown, ShowT));
++	Film.See(ShowT);
++	for (int32 Player = 0; Player < Count(); ++Player)
++	{
++		rc::Sim& Doll = *Film.Dolls[static_cast<size_t>(Player)];
++		for (const rc::Tape::Cue& Cue : Film.Tapes[static_cast<size_t>(Player)].Between(Before, ShowT))
++		{
++			Doll.Falls = Cue.Falls;
++			Mice[Player]->Rig.OnEvent(Cue.What, Doll);
++			if (Player != Shown.Player) continue; // solo suena quien se cae
++			const FVector Here = RCConv::Position(Doll.X, Doll.Y, Doll.Z);
++			if (Cue.What.Type == rc::EEvent::Fall) Game->Notify(ERCSound::Fall, 1, Here);
++			else if (Cue.What.Type == rc::EEvent::Void) Game->Notify(ERCSound::Void, 1, Here);
++			else if (Cue.What.Type == rc::EEvent::Bump) Game->Notify(ERCSound::Bump, Cue.What.Value, Here);
++			else if (Cue.What.Type == rc::EEvent::Thud) Game->Notify(ERCSound::Thud, Cue.What.Value, Here);
++		}
++		Mice[Player]->UpdateRig(Doll, ShowT - Before, Time);
++	}
++	Mice[0]->UpdateCamera(*Film.Dolls[static_cast<size_t>(Shown.Player)], false, ShowT - Before, Time, 0, 0);
++	return ShowT < Shown.To;
++}
++
++void ARCRaceActor::EndReplay()
++{
++	if (!IsReplaying()) return;
++	Shown = rc::Clip();
++	Film.Close(*Race);
++	OneView(false);
++	for (int32 Player = 0; Player < Count(); ++Player)
++	{
++		Mice[Player]->Rig.Reset();
++		Mice[Player]->Follow.Reset(Race->Sims[static_cast<size_t>(Player)]->Yaw);
++	}
++}
++
+ void ARCRaceActor::UpdateVisuals(double Dt, double Time)
+ {
+ 	for (int32 Player = 0; Player < Count(); ++Player)
+diff --git a/Source/CheesyDoesIt/RCGame/RCRaceActor.h b/Source/CheesyDoesIt/RCGame/RCRaceActor.h
+index f42ffbd..6148e2a 100644
+--- a/Source/CheesyDoesIt/RCGame/RCRaceActor.h
++++ b/Source/CheesyDoesIt/RCGame/RCRaceActor.h
+@@ -3,6 +3,7 @@
+ #include "CoreMinimal.h"
+ #include "GameFramework/Actor.h"
+ #include "RCCore/RCRaceBot.h"
++#include "RCCore/RCReel.h"
+ #include "RCCore/RCWatch.h"
+ #include "RCUI/RCRaceFeed.h"
+ #include "RCRaceActor.generated.h"
+@@ -39,7 +40,16 @@ public:
+ 	int32 Count() const { return Race ? Race->Count() : 0; }
+ 	bool IsDone() const { return Race && Race->bDone; }
+ 	bool IsBot(int32 Player) const;
+-	double WorldTime() const { return Race ? Race->Sims[0]->T : 0; } // el reloj de las piezas móviles
++	double WorldTime() const { return IsReplaying() ? ShowT : Race ? Race->Sims[0]->T : 0; } // el reloj de las piezas móviles
++	double RaceTime() const { return Race ? Race->Sims[0]->T : 0; }                          // el de la música: sigue su curso durante la repetición
++	// Repetición de la peor caída, a pantalla completa. Mientras dura no se llama a Step ni a Frame
++	bool HasReplay() const { return Race && Race->bDone && Film.Worst().IsValid(); }
++	bool StartReplay();
++	bool IsReplaying() const { return Shown.IsValid(); }
++	bool ReplayFrame(double Dt, double Time);   // falso cuando se acaba o alguien la salta
++	void EndReplay();
++	const rc::Clip& Replay() const { return Shown; }
++	double ReplayAt() const { return IsReplaying() ? FMath::Clamp((ShowT - Shown.From) / FMath::Max(0.01, Shown.To - Shown.From), 0.0, 1.0) : 0.0; }
+ 	const rc::Race* Rules() const { return Race.Get(); }
+ 	// Velocidad y carga más altas entre las personas, para el sonido continuo
+ 	float TopSpeed() const;
+@@ -51,6 +61,7 @@ public:
+ 
+ private:
+ 	void Layout() const;
++	void OneView(bool bOne) const;
+ 	bool Project(int32 View, const FVector& At, rcui::Vec2& Out) const;
+ 
+ 	UPROPERTY() TObjectPtr<USceneComponent> Root;
+@@ -64,6 +75,10 @@ private:
+ 	TUniquePtr<rc::Race> Race;
+ 	std::vector<rc::RaceBot> Bots; // no TArray: guardan std::function, que no se puede mover copiando bytes
+ 	FRCRaceFeed Feed;
++	rc::Reel Film;
++	rc::Clip Shown;                             // la que se está viendo
++	double ShowT = 0;
++	bool bSkipReady = false;                    // ya soltaron el salto: la próxima pulsación la salta
+ 	FRandomStream Random;
+ 	int32 Views = 1;
+ 	double Confetti = 0;
+diff --git a/Source/CheesyDoesIt/RCGame/RCSaveGame.h b/Source/CheesyDoesIt/RCGame/RCSaveGame.h
+index 59ea3e7..eb98e9a 100644
+--- a/Source/CheesyDoesIt/RCGame/RCSaveGame.h
++++ b/Source/CheesyDoesIt/RCGame/RCSaveGame.h
+@@ -27,5 +27,26 @@ public:
+ 	UPROPERTY() bool bShake = true;
+ 	UPROPERTY() bool bTuned = false; // ya se eligió la calidad de imagen según este PC
+ 	UPROPERTY() bool bHints = true;
++	// fantasma, desafío del día y premios. Lo ganado no se guarda: sale de los tiempos y de la racha
++	UPROPERTY() bool bGhost = true;
++	UPROPERTY() TSet<FString> Ghosts; // claves de BestTimes que tienen grabación
++	UPROPERTY() int32 DailyLast = -1;
++	UPROPERTY() int32 DailyStreak = 0;
++	UPROPERTY() int32 DailyLongest = 0;
++	UPROPERTY() int32 DailyShown = -1;
++	UPROPERTY() int32 DailyTries = 0;
++	UPROPERTY() double DailyBest = -1;
++	UPROPERTY() FString Cheese; // identificadores de rc::AllAwards; vacío = el de siempre
++	UPROPERTY() FString Scarf;
+ 	UPROPERTY() FString Language; // código de la tabla de textos; vacío = el del sistema
+ };
++
++// La grabación de un récord (rc::Ghost::Save). Un archivo por lugar y modo, aparte de la partida
++UCLASS()
++class URCGhostSave : public USaveGame
++{
++	GENERATED_BODY()
++
++public:
++	UPROPERTY() TArray<uint8> Bytes;
++};
+diff --git a/Tests/extras.cpp b/Tests/extras.cpp
+new file mode 100644
+index 0000000..833a0a8
+--- /dev/null
++++ b/Tests/extras.cpp
+@@ -0,0 +1,156 @@
++// Prueba fuera del motor lo que rodea a la partida: grabaciones, repetición, revancha, premios y desafío del día.
++// Uso: extras <carpeta de niveles .txt (las deja simular.ps1)> <raíz del proyecto>
++#include <cmath>
++#include <cstdio>
++#include <iterator>
++#include <random>
++#include <set>
++#include "RCCore/RCAwards.h"
++#include "RCCore/RCRaceBot.h"
++#include "RCCore/RCReel.h"
++#include "RCCore/RCRig.h"
++#include "RCCore/RCScript.h"
++#include "mundo.h"
++
++static int Checks = 0, Bad = 0;
++static void Must(bool bOk, const std::string& What) { ++Checks; if (!bOk) { ++Bad; std::printf("  MAL: %s\n", What.c_str()); } }
++static std::string Read(const std::string& File) { std::ifstream In(File, std::ios::binary); return {(std::istreambuf_iterator<char>(In)), {}}; }
++
++static void Ghosts(const std::string& Levels, const std::string& Root)
++{
++	for (const char* Id : {"cueva", "paris", "cielo1", "cielo2", "cielo3", "relojero", "puerto", "japon", "china", "abuela"})
++	{
++		Script Run; std::string Error;
++		const std::string Text = Read(Root + "/Tests/guiones/" + (std::string(Id) == "paris" ? "6_ruta_paris_queso" : Id) + ".txt");
++		if (!Run.Load(Text, Error)) { Must(false, std::string(Id) + ": guion " + Error); continue; }
++		World W = LoadWorld(Levels + "/" + Id + ".txt");
++		const uint32_t Before = Ghost::Stamp(W);
++		Sim S(W, EWheel::Queso, Run.bEasy); S.T = Run.Phase; if (Run.bSpawn) S.Spawn(Run.SpawnAt); Ghost G; G.Begin();
++		std::vector<Sim> Path; std::vector<double> When;
++		std::vector<double> Splits(W.Checks.size(), -1);
++		while (!Run.Finished(S))
++		{
++			const Input Keys = Run.Next(S, FixedDt); const size_t First = S.Events.size();
++			S.Step(FixedDt, Keys); G.Step(S, First);
++			for (size_t I = First; I < S.Events.size(); ++I) if (S.Events[I].Type == EEvent::Check) Splits[static_cast<size_t>(S.Events[I].Value)] = S.Time;
++			if (S.bStarted && !S.bDone) { Path.push_back(S); When.push_back(S.Time); }
++			if (static_cast<int>(S.Events.size()) > 40) S.Events.clear();
++		}
++		Must(S.bDone && G.IsComplete() && G.Total == S.Time, std::string(Id) + ": completa");
++		Must(Before == Ghost::Stamp(W), std::string(Id) + ": la huella no depende de la hora");
++		if (!G.IsComplete()) continue;
++		const std::string Bytes = G.Save(); Ghost Back;
++		Must(!Bytes.empty() && Back.Load(Bytes, Before) && Back.Total == G.Total && Back.Splits == Splits, std::string(Id) + ": ida y vuelta al disco");
++		Must(Back.Save() == Bytes, std::string(Id) + ": guardar lo leído da lo mismo");
++		double Far = 0, FarDisk = 0; int Off12 = 0; Sim Doll(W, EWheel::Queso, true);
++		for (size_t I = 0; I < Path.size(); ++I)
++		{
++			const auto Off = [&](const Ghost& One) { One.See(When[I], Doll); return std::sqrt(std::pow(Doll.X - Path[I].X, 2) + std::pow(Doll.Y - Path[I].Y, 2) + std::pow(Doll.Z - Path[I].Z, 2)); };
++			if (Path[I].State == EState::Void) continue;
++			const double Now = Off(Back); Far = std::max(Far, Off(G)); FarDisk = std::max(FarDisk, Now); Off12 += Now > 0.12;
++			Must(std::isfinite(Doll.Yaw + Doll.Phi + Doll.Spin + Doll.VX), std::string(Id) + ": números");
++		}
++		// al bajar un escalón de golpe, entre dos muestras puede apartarse hasta 0,3 m durante un cuadro o dos
++		Must(FarDisk < 0.35 && Off12 * 500 < static_cast<int>(Path.size()), std::string(Id) + ": el fantasma va por donde fue");
++		double Diff = 9; Must(Back.Behind(0, Splits[0] - 0.5, Diff) && std::fabs(Diff + 0.5) < 1e-9, std::string(Id) + ": diferencia en el control");
++		Must(!Back.Behind(-1, 1, Diff) && !Back.Behind(99, 1, Diff), std::string(Id) + ": control que no existe");
++		// archivos rotos: nunca los acepta ni se cae
++		std::mt19937 Gen(7); Ghost Broken; bool bAny = Broken.Load("", Before) || Broken.Load(Bytes, Before + 1);
++		for (int I = 0; I < 400; ++I) { std::string Cut = Bytes.substr(0, Gen() % Bytes.size()); bAny = bAny || Broken.Load(Cut, Before); std::string Flip = Bytes; Flip[Gen() % Flip.size()] ^= static_cast<char>(1 + Gen() % 255); bAny = bAny || Broken.Load(Flip, Before); }
++		Must(!bAny && !Broken.IsComplete(), std::string(Id) + ": rechaza archivos rotos o de otro recorrido");
++		W.Checks[0].X += 0.5; Must(Ghost::Stamp(W) != Before, std::string(Id) + ": si el lugar cambia, la huella cambia");
++		std::printf("%-9s %6.2f s, %3zu KB, se aparta %.3f m (%.3f leído del disco)\n", Id, G.Total, Bytes.size() / 1024, Far, FarDisk);
++	}
++}
++
++static void Reels(const std::string& Levels, const std::string& Root, int Total)
++{
++	for (const char* Id : {"paris", "puerto", "abuela", "cielo3"})
++	{
++		const std::string Route = Read(Root + "/Content/Data/Rutas/" + Id + ".txt"); int Shown = 0, Pushed = 0, Races = 0; double Long = 0, High = 0; size_t Memory = 0;
++		for (int G = 0; G < Total; ++G, ++Races)
++		{
++			World W = LoadWorld(Levels + "/" + Id + ".txt"); std::mt19937 Gen(static_cast<unsigned>(G * 17 + 3)); std::uniform_real_distribution<double> U(0, 1); const auto Rand = [&] { return std::min(U(Gen), 0.999999); };
++			RaceRules Rules; Rules.People = 2;
++			Race R(W, std::vector<EWheel>(4, EWheel::Queso), std::vector<bool>(4, true), Rand, Rules); std::vector<RaceBot> Bots; for (int I = 0; I < 4; ++I) Bots.emplace_back(Route, I, Rand);
++			Reel Film; Film.Begin(R, 2); int Falls[4] = {}; double Late = -1;
++			while (!R.bDone && R.T < 300)
++			{
++				std::vector<Input> In; for (int I = 0; I < 4; ++I) { In.push_back(Bots[static_cast<size_t>(I)].Next(R, I, FixedDt)); R.Sims[static_cast<size_t>(I)]->Events.clear(); }
++				if (U(Gen) < 0.0003) R.Retry(0);
++				const size_t First = R.Events.size(); R.Step(FixedDt, In); Film.Step(R, First); if (R.Events.size() > 50) R.Events.clear();
++				if (Late < 0 && R.Finish[0] >= 0 && R.Finish[1] >= 0) Late = R.T;
++			}
++			Must(R.bDone, std::string(Id) + ": la carrera termina");
++			Must(Late < 0 || R.T - Late <= Rules.Rush + 0.05, std::string(Id) + ": no espera a la máquina");
++			for (int I = 0; I < 4; ++I) Falls[I] = R.Sims[static_cast<size_t>(I)]->Falls;
++			for (const Tape& T : Film.Tapes) Memory = std::max(Memory, T.Shots.size() * sizeof(Tape::Shot) * 4);
++			const Clip C = Film.Worst(); if (!C.IsValid()) continue;
++			++Shown; Pushed += C.By >= 0; Long += C.To - C.From; High += C.Height;
++			Must(Falls[C.Player] > 0 && C.By != C.Player, std::string(Id) + ": cae quien se cayó");
++			Must(C.From <= C.Edge && C.Edge <= C.To && C.To - C.From < 9 && C.To - C.From > 0.5, std::string(Id) + ": duración");
++			const Sim Was = *R.Sims[0]; const World Then = W; Film.Open(R); PlayerRig Rig; double Last = C.From, Y0 = -1e9, Y1 = 1e9; Vec3 P; bool bJump = false; int Cues = 0;
++			for (double T = C.From; T <= C.To; T += Reel::Speed(C, T) / 60)
++			{
++				Film.See(T); Sim& D = *Film.Dolls[static_cast<size_t>(C.Player)];
++				for (const Tape::Cue& Q : Film.Tapes[static_cast<size_t>(C.Player)].Between(Last, T)) { D.Falls = Q.Falls; Rig.OnEvent(Q.What, D); ++Cues; }
++				Rig.Update(D, EWheel::Queso, T - Last); Must(std::isfinite(Rig.Frame.MousePos.X + Rig.Frame.MousePos.Y), std::string(Id) + ": pose");
++				if (T > C.From) bJump = bJump || Hypot(D.X - P.X, D.Z - P.Z) > 0.6; // un salto de lugar en mitad de la toma
++				P = {D.X, D.Y, D.Z}; Last = T; if (T >= C.Edge) { Y0 = std::max(Y0, D.Y); Y1 = std::min(Y1, D.Y); }
++			}
++			Must(!bJump, std::string(Id) + ": sin saltos de lugar"); Must(Y0 - Y1 > C.Height - 0.6, std::string(Id) + ": se ve la caída"); Must(Cues > 0, std::string(Id) + ": con avisos");
++			Film.Close(R); double Off = 0;
++			for (size_t I = 0; I < W.Cols.size(); ++I) Off = std::max({Off, std::fabs(W.Cols[I].X0 - Then.Cols[I].X0), std::fabs(W.Cols[I].Y0 - Then.Cols[I].Y0), std::fabs(W.Cols[I].Z0 - Then.Cols[I].Z0)});
++			Must(Off < 1e-6 && R.Sims[0]->X == Was.X && R.Sims[0]->T == Was.T, std::string(Id) + ": al cerrar todo vuelve a su sitio");
++		}
++		std::printf("%-9s repetición en %d de %d carreras, %d con empujón; dura %.1f s y cae %.1f m de media; %zu KB en memoria\n", Id, Shown, Races, Pushed, Long / std::max(1, Shown), High / std::max(1, Shown), Memory / 1024);
++	}
++}
++
++static void Counts()
++{
++	Must(DayNumber(2000, 1, 1) == 0 && DayNumber(2000, 3, 1) == 60 && DayNumber(2027, 7, 15) == 10057 && DayNumber(2028, 2, 29) + 1 == DayNumber(2028, 3, 1), "días");
++	std::vector<std::string> All; for (const MedalTimes& M : AllMedals()) All.push_back(M.Id);
++	for (const std::vector<std::string>& Places : {All, std::vector<std::string>{"cueva", "paris"}, std::vector<std::string>{"paris"}, std::vector<std::string>{"cueva", "paris", "japon"}})
++	{
++		std::set<std::string> Seen; std::string Last; const int Start = DayNumber(2027, 1, 1) / static_cast<int>(Places.size()) * static_cast<int>(Places.size());
++		for (int D = Start; D < Start + 1200; ++D)
++		{
++			const Daily One = DailyFor(D, Places), Again = DailyFor(D, Places); Must(One.Place == Again.Place && One.Goal == Again.Goal, "el mismo para todos");
++			Must(Places.size() == 1 || One.Place != Last, "no repite lugar dos días seguidos"); Last = One.Place; Seen.insert(One.Place);
++			Must(One.Goal != EDaily::Silver || One.Limit > 0, "tiempo");
++			if ((D - Start + 1) % static_cast<int>(Places.size()) == 0) { Must(Seen.size() == Places.size(), "pasa por todos"); Seen.clear(); }
++		}
++	}
++	int Kinds[3] = {}; for (int D = 9900; D < 10200; ++D) ++Kinds[static_cast<int>(DailyFor(D, All).Goal)];
++	Must(std::abs(Kinds[0] - 100) < 12 && std::abs(Kinds[1] - 100) < 12, "reparto de retos");
++	Daily D; D.Limit = 52; Must(Meets(D, 52.004, 9, 0, 12) && !Meets(D, 52.01, 0, 12, 12), "límite en centésimas");
++	D.Goal = EDaily::Clean; Must(Meets(D, 500, 0, 0, 12) && !Meets(D, 10, 1, 12, 12), "sin caídas"); D.Goal = EDaily::Bits; Must(Meets(D, 500, 9, 12, 12) && !Meets(D, 10, 0, 11, 12), "quesitos");
++	DailyLog L; L.Try(10); Must(L.Win(10, 50) && !L.Win(10, 40) && L.Streak == 1 && L.Best == 40, "primer día"); L.Try(11); Must(L.Tries == 1 && L.Best < 0 && L.Now(11) == 1, "día nuevo");
++	Must(L.Win(11, 60) && L.Streak == 2 && L.Now(12) == 2 && L.Now(13) == 0, "racha"); L.Try(13); Must(L.Win(13, 60) && L.Streak == 1 && L.Longest == 2, "racha cortada"); Must(!L.Win(5, 1) && L.Streak == 1, "reloj atrás");
++	for (const MedalTimes& M : AllMedals()) Must(MedalFor(M.Id, M.Gold) == 3 && MedalFor(M.Id, M.Gold + 0.01) == 2 && MedalFor(M.Id, M.Silver + 0.01) == 1 && MedalFor(M.Id, M.Bronze + 0.01) == 0 && MedalFor(M.Id, -1) == 0, "medallas");
++	Must(MedalFor("nubes", 5) == 0, "lugar sin medallas");
++	std::vector<PlaceTime> Best; Progress Was = Count(Best, 0); std::set<std::string> Won;
++	for (const Award& A : AllAwards()) if (IsWon(A, Was)) Won.insert(A.Id);
++	Must(Won.size() == 2, "de entrada, un queso y una bufanda");
++	int Steps = 0; for (int Medal = 0; Medal < 3; ++Medal) for (const MedalTimes& M : AllMedals()) { Best.push_back({M.Id, Medal == 0 ? M.Bronze : Medal == 1 ? M.Silver : M.Gold}); const Progress Now = Count(Best, 0); Must(Now.Points == ++Steps, "puntos"); for (const Award* A : Fresh(Was, Now)) { Must(Won.insert(A->Id).second, "se gana una sola vez"); std::printf("  con %2d puntos y %2d oros: %s\n", Now.Points, Now.Golds, A->Id); } Was = Now; }
++	for (const Award* A : Fresh(Was, Count(Best, 7))) Won.insert(A->Id);
++	Must(Won.size() == AllAwards().size(), "todo se puede ganar");
++	std::set<std::string> Ids; for (const Award& A : AllAwards()) Must(Ids.insert(A.Id).second && FindAward(A.Id) == &A, "nombres únicos");
++	{
++		// una partida abandonada deja de grabar y no se guarda
++		World W; Sim S(W, EWheel::Queso, true); S.bStarted = true; Ghost G; Tape L2; L2.Begin();
++		for (int I = 0; I < 120 * 60 * 25; ++I) { S.Time += FixedDt; G.Step(S, S.Events.size()); L2.Step(S, S.Events.size()); }
++		S.bDone = true; G.Step(S, S.Events.size());
++		Must(!G.IsComplete() && G.Save().empty() && L2.IsFull() && L2.Shots.size() == 36000, "tope de grabación");
++	}
++	Series T; T.Begin(3); for (int W : {1, 1, 2, 2, 2, 9, -1}) T.Add(W); Must(T.Rounds == 5 && T.Wins[1] == 2 && T.Wins[2] == 3 && T.Streak == 3 && T.Last == 2, "tanda");
++}
++
++int main(int Argc, char** Argv)
++{
++	if (Argc < 3) return 2;
++	Counts(); Ghosts(Argv[1], Argv[2]); Reels(Argv[1], Argv[2], Argc > 3 ? std::atoi(Argv[3]) : 12);
++	std::printf("%d comprobaciones, %d malas\n", Checks, Bad);
++	return Bad ? 1 : 0;
++}

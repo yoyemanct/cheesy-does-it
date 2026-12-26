@@ -1,0 +1,378 @@
+diff --git a/Source/CheesyDoesIt/RCCore/RCSim.cpp b/Source/CheesyDoesIt/RCCore/RCSim.cpp
+index eb663c4..55d5ce8 100644
+--- a/Source/CheesyDoesIt/RCCore/RCSim.cpp
++++ b/Source/CheesyDoesIt/RCCore/RCSim.cpp
+@@ -266,9 +266,9 @@ namespace rc
+ 		}
+ 	}
+ 
+-	void Sim::MoveWorldTo(double Time)
++	void Sim::MoveWorldTo(double At)
+ 	{
+-		T = Time;
++		T = At;
+ 		MoveWorld(0);
+ 		if (W->bTimetable) StepTimetable(1);
+ 		for (Collider& C : W->Cols) if (C.Mover >= 0) C.VX = C.VY = C.VZ = 0; // no llegó ahí moviéndose
+diff --git a/Source/CheesyDoesIt/RCCore/RCSim.h b/Source/CheesyDoesIt/RCCore/RCSim.h
+index 355ada0..9628a56 100644
+--- a/Source/CheesyDoesIt/RCCore/RCSim.h
++++ b/Source/CheesyDoesIt/RCCore/RCSim.h
+@@ -134,7 +134,7 @@ namespace rc
+ 		void Spawn(const Respawn& At);
+ 		void MoveWorld(double Dt);
+ 		// Pone las piezas donde están a esa hora, hacia delante o hacia atrás. En un mundo a horario, todas; si no, las que siguen el reloj
+-		void MoveWorldTo(double Time);
++		void MoveWorldTo(double At);
+ 		void Fall();
+ 		void Step(double Dt, Input In);
+ 		// Altura del apoyo bajo la rueda, o NoSupport. Límite = altura máxima aceptada.
+diff --git a/Source/CheesyDoesIt/RCGame/RCExtras.cpp b/Source/CheesyDoesIt/RCGame/RCExtras.cpp
+index c15604b..d894848 100644
+--- a/Source/CheesyDoesIt/RCGame/RCExtras.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCExtras.cpp
+@@ -34,6 +34,7 @@ void ARCGameMode::LoadExtras()
+ 	DailyLog.Best = Save->DailyBest;
+ 	Daily.Day = -1;
+ 	RefreshDaily();
++	CountMedals();
+ }
+ 
+ // ---------- repetición ----------
+@@ -104,7 +105,7 @@ void ARCGameMode::PlayDaily()
+ }
+ 
+ // ---------- premios ----------
+-rc::Progress ARCGameMode::MedalProgress() const
++void ARCGameMode::CountMedals()
+ {
+ 	std::vector<rc::PlaceTime> Best;
+ 	for (const rc::MedalTimes& One : rc::AllMedals())
+@@ -115,7 +116,7 @@ rc::Progress ARCGameMode::MedalProgress() const
+ 			if (const double* Time = Save->BestTimes.Find(FString(UTF8_TO_TCHAR(One.Id)) + Suffix)) Best.push_back({One.Id, *Time});
+ 		}
+ 	}
+-	return rc::Count(Best, DailyLog.Longest);
++	Medals = rc::Count(Best, DailyLog.Longest);
+ }
+ 
+ FString ARCGameMode::Wearing(rc::EAward Kind) const
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+index 06330de..e0c986a 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+@@ -894,7 +894,7 @@ void ARCGameMode::Say(const FText& Text, double Seconds)
+ 
+ void ARCGameMode::KeepRecord()
+ {
+-	const rc::Progress Before = MedalProgress();
++	const rc::Progress Before = Medals;
+ 	OldBest = BestTime(Save->LevelIndex);
+ 	bRecord = OldBest < 0 || Sim->Time < OldBest;
+ 	if (bRecord) Save->BestTimes.Add(BestKey(Save->LevelIndex), Sim->Time);
+@@ -903,7 +903,8 @@ void ARCGameMode::KeepRecord()
+ 	Save->LevelBits.Add(FString(RCNames::LevelId(Save->LevelIndex)), BitsTotal());
+ 	if (InDaily() && rc::Meets(Daily, Sim->Time, Sim->Falls, BitsTaken(), BitsTotal())) bDailyWon = DailyLog.Win(Daily.Day, Sim->Time);
+ 	KeepDaily();
+-	for (const rc::Award* One : rc::Fresh(Before, MedalProgress())) Won.Add(UTF8_TO_TCHAR(One->Id));
++	CountMedals();
++	for (const rc::Award* One : rc::Fresh(Before, Medals)) Won.Add(UTF8_TO_TCHAR(One->Id));
+ 	if (bRecord || !Rival.IsComplete()) KeepGhost();
+ }
+ 
+@@ -1386,6 +1387,7 @@ void ARCGameMode::UiTest(double RealDt)
+ 		UiWait = 0.6;
+ 	}
+ 	else if (Part[0] == TEXT("tecla")) Send(Arg, true, true);
++	else if (Part[0] == TEXT("ir") && Interface.IsValid()) Interface->TestOpen(Arg);
+ 	else if (Part[0] == TEXT("baja")) Send(Arg, true, false);
+ 	else if (Part[0] == TEXT("sube")) Send(Arg, false, true);
+ 	else if ((Part[0] == TEXT("mando") || Part[0] == TEXT("palanca")) && Part.Num() > 2)
+@@ -1565,6 +1567,12 @@ void ARCGameMode::RaceTest(double RealDt)
+ 		FScreenshotRequest::RequestScreenshot(CaptureDir / FString::Printf(TEXT("carrera%d_%.0f.png"), Race->Count(), RaceShots[0]), true, false);
+ 		RaceShots.RemoveAt(0);
+ 	}
++	if (!Race->IsReplaying()) bReplayPhoto = false;
++	else if (!bReplayPhoto && Race->ReplayAt() > 0.6)
++	{
++		bReplayPhoto = true;
++		FScreenshotRequest::RequestScreenshot(CaptureDir / FString::Printf(TEXT("carrera%d_repeticion%d.png"), Race->Count(), RacePlayed + 1), true, false);
++	}
+ 	if (Mode != ERCMode::End) return;
+ 	const bool bShoot = RaceAfter < 0.8 && RaceAfter + RealDt >= 0.8;
+ 	RaceAfter += RealDt;
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.h b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+index 6182c0c..30f3efa 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.h
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+@@ -131,7 +131,7 @@ public:
+ 	bool DailyJustWon() const { return bDailyWon; }
+ 	int32 DailyMinutesLeft() const;
+ 	void PlayDaily();
+-	rc::Progress MedalProgress() const;
++	const rc::Progress& MedalProgress() const { return Medals; } // la interfaz lo pide en cada cuadro
+ 	FString Wearing(rc::EAward Kind) const;                    // identificador de rc::AllAwards
+ 	void Wear(const FString& Id);
+ 	const TArray<FString>& JustWon() const { return Won; }     // lo que dio la última llegada
+@@ -166,6 +166,7 @@ private:
+ 	void SaveNow();
+ 	bool Keeps() const; // falso en las pruebas automáticas: no tocan la partida guardada
+ 	void LoadExtras();
++	void CountMedals();
+ 	void RefreshDaily();
+ 	void KeepDaily();
+ 	FString GhostSlot(const FString& Key) const;
+@@ -221,6 +222,7 @@ private:
+ 	rc::DailyLog DailyLog;
+ 	bool bDailyWon = false;
+ 	TArray<FString> Won;
++	rc::Progress Medals;
+ 
+ #if RC_PRUEBAS
+ 	// Recorrido automático para revisar imágenes y medir fps: -RCCapture=0|1 [-RCCaptureDir=carpeta]
+@@ -261,9 +263,11 @@ private:
+ 	void RaceTest(double RealDt);
+ 	int32 RacePlayers = 0, RaceGames = 1, RacePlayed = 0;
+ 	double RaceSettle = 0, RaceAfter = 0;
++	bool bReplayPhoto = false;
+ 	TArray<double> RaceShots;
+ 	// Recorre la interfaz por el camino real de las teclas: -RCUi=archivo [-RCCaptureDir=carpeta]. Una orden por línea:
+-	// 'espera s', 'foto nombre', 'tecla Nombre', 'baja Nombre', 'sube Nombre', 'mando 1|2 Nombre', 'palanca 1|2 x y', 'desconecta 1|2', 'estado texto', 'meta', 'gana jugador'
++	// 'espera s', 'foto nombre', 'tecla Nombre', 'baja Nombre', 'sube Nombre', 'mando 1|2 Nombre', 'palanca 1|2 x y', 'desconecta 1|2', 'estado texto', 'meta', 'gana jugador',
++	// 'ir lugares|desafio|amigos|raton|ajustes' (desde el menú: así un guion no depende del orden de las opciones)
+ 	void UiTest(double RealDt);
+ 	TArray<FString> UiLines;
+ 	int32 UiIndex = 0;
+diff --git a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
+index 2c4dd4b..8b21fb9 100644
+--- a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
++++ b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
+@@ -166,6 +166,14 @@ bool SRCRoot::Playing() const { return Game.IsValid() && Game->GetMode() == ERCM
+ bool SRCRoot::InSettings() const { return Core.IsValid() && Core->Screen() == rcui::EScreen::Settings; }
+ double SRCRoot::MenuFraction() const { return Core.IsValid() ? Core->MenuFraction() : 0.0; }
+ 
++#if RC_PRUEBAS
++void SRCRoot::TestOpen(const FString& Screen)
++{
++	if (Model.Mode != rcui::EMode::Menu) return;
++	Core->Open(Screen == TEXT("lugares") ? rcui::EScreen::Places : Screen == TEXT("desafio") ? rcui::EScreen::Daily : Screen == TEXT("amigos") ? rcui::EScreen::Friends : Screen == TEXT("raton") ? rcui::EScreen::Garage : rcui::EScreen::Settings);
++}
++#endif
++
+ static rcui::EMode RCMode(ERCMode Mode)
+ {
+ 	return Mode == ERCMode::Play ? rcui::EMode::Play : Mode == ERCMode::Pause ? rcui::EMode::Pause : Mode == ERCMode::End ? rcui::EMode::End : rcui::EMode::Menu;
+diff --git a/Source/CheesyDoesIt/RCUI/SRCRoot.h b/Source/CheesyDoesIt/RCUI/SRCRoot.h
+index 050e0aa..2adbd95 100644
+--- a/Source/CheesyDoesIt/RCUI/SRCRoot.h
++++ b/Source/CheesyDoesIt/RCUI/SRCRoot.h
+@@ -23,6 +23,9 @@ public:
+ 	void FocusFirst(ERCMode Mode);
+ 	// Parte del ancho de pantalla que tapa el menú
+ 	double MenuFraction() const;
++#if RC_PRUEBAS
++	void TestOpen(const FString& Screen);
++#endif
+ 	bool InSettings() const; // los ajustes abiertos desde la pausa: Start no los cierra
+ 
+ 	virtual bool SupportsKeyboardFocus() const override { return true; }
+diff --git a/Tests/guiones_interfaz/carrera_sola.txt b/Tests/guiones_interfaz/carrera_sola.txt
+index aac5485..3f1fae1 100644
+--- a/Tests/guiones_interfaz/carrera_sola.txt
++++ b/Tests/guiones_interfaz/carrera_sola.txt
+@@ -1,6 +1,5 @@
+ espera 3
+-tecla Down
+-tecla Enter
++ir amigos
+ espera 0.5
+ tecla Down
+ espera 0.3
+@@ -32,8 +31,7 @@ tecla Enter
+ espera 1.5
+ estado al_menu
+ foto menu
+-tecla Up
+-tecla Enter
++ir lugares
+ espera 0.5
+ tecla Enter
+ espera 2
+diff --git a/Tests/guiones_interfaz/demo.txt b/Tests/guiones_interfaz/demo.txt
+index f73b06e..8e7fec5 100644
+--- a/Tests/guiones_interfaz/demo.txt
++++ b/Tests/guiones_interfaz/demo.txt
+@@ -1,14 +1,12 @@
+ # Demo: con -RCDemo -RCSteam=480 -RCSaveSlot=pruebademo. Menú, lugares con candado, sala, meta de París y despedida. Sin -RCSteam no sale el botón de deseados
+ estado inicio
+ foto menu
+-tecla Down
+-tecla Enter
++ir amigos
+ espera 1
+ foto sala
+ tecla Escape
+ espera 0.5
+-tecla Up
+-tecla Enter
++ir lugares
+ espera 1
+ foto lugares
+ tecla Right
+diff --git a/Tests/guiones_interfaz/idioma.txt b/Tests/guiones_interfaz/idioma.txt
+index 54b0d06..cf345f1 100644
+--- a/Tests/guiones_interfaz/idioma.txt
++++ b/Tests/guiones_interfaz/idioma.txt
+@@ -1,8 +1,5 @@
+ # Cambia el idioma en Ajustes sin salir y vuelve al menú
+-tecla Down
+-tecla Down
+-tecla Down
+-tecla Enter
++ir ajustes
+ espera 0.6
+ tecla Right
+ espera 0.5
+diff --git a/Tests/guiones_interfaz/mando_perdido.txt b/Tests/guiones_interfaz/mando_perdido.txt
+index 60d45cd..797b371 100644
+--- a/Tests/guiones_interfaz/mando_perdido.txt
++++ b/Tests/guiones_interfaz/mando_perdido.txt
+@@ -1,7 +1,6 @@
+ # Un mando que se desconecta pausa la partida, y otro mando puede tomar su lugar
+ espera 1
+-tecla Down
+-tecla Enter
++ir amigos
+ espera 0.6
+ tecla SpaceBar
+ mando 1 Gamepad_FaceButton_Bottom
+diff --git a/Tests/guiones_interfaz/recorrido.txt b/Tests/guiones_interfaz/recorrido.txt
+index db21fff..c345a35 100644
+--- a/Tests/guiones_interfaz/recorrido.txt
++++ b/Tests/guiones_interfaz/recorrido.txt
+@@ -1,14 +1,11 @@
+ # Menú, taller, lugares y ajustes con teclado; París, pausa y meta; «Con amigos» con teclado partido y dos mandos
+ estado inicio
+ foto menu
+-tecla Down
+-tecla Down
+-tecla Enter
++ir raton
+ espera 1
+ foto taller
+ tecla Escape
+-tecla Down
+-tecla Enter
++ir ajustes
+ espera 0.5
+ foto ajustes
+ tecla Tab
+@@ -17,10 +14,7 @@ foto ajustes2
+ tecla Escape
+ espera 0.4
+ foto menu_vuelta
+-tecla Up
+-tecla Up
+-tecla Up
+-tecla Enter
++ir lugares
+ espera 1
+ estado lugares
+ foto lugares
+@@ -57,8 +51,7 @@ espera 1
+ estado tras_meta
+ tecla Escape
+ espera 0.5
+-tecla Down
+-tecla Enter
++ir amigos
+ espera 0.6
+ foto amigos_vacia
+ tecla SpaceBar
+@@ -114,8 +107,7 @@ tecla Up
+ tecla Enter
+ espera 1
+ estado al_menu
+-tecla Down
+-tecla Enter
++ir amigos
+ espera 0.4
+ tecla SpaceBar
+ tecla SpaceBar
+diff --git a/Tests/guiones_interfaz/sonido.txt b/Tests/guiones_interfaz/sonido.txt
+index fdd8b37..1967997 100644
+--- a/Tests/guiones_interfaz/sonido.txt
++++ b/Tests/guiones_interfaz/sonido.txt
+@@ -21,8 +21,7 @@ espera 0.8
+ tecla Escape
+ espera 0.6
+ estado menu_otra_vez
+-tecla Down
+-tecla Enter
++ir amigos
+ espera 0.4
+ tecla SpaceBar
+ tecla SpaceBar
+diff --git a/Tests/guiones_interfaz/volver.txt b/Tests/guiones_interfaz/volver.txt
+new file mode 100644
+index 0000000..07799ab
+--- /dev/null
++++ b/Tests/guiones_interfaz/volver.txt
+@@ -0,0 +1,57 @@
++# Desafío del día, quesos y bufandas, y fantasma. Siempre con -RCSaveSlot=pruebavolver, y borrar esa partida antes
++espera 1
++estado inicio
++foto menu_nuevo
++tecla Enter
++espera 2.5
++estado primer_lugar
++meta
++espera 1
++foto proximo_premio
++tecla Escape
++espera 1
++tecla Escape
++espera 0.6
++estado al_menu
++foto menu_con_desafio
++ir desafio
++espera 0.6
++foto desafio
++tecla Escape
++espera 0.4
++ir raton
++espera 0.6
++foto premios
++tecla Escape
++espera 0.4
++ir desafio
++espera 0.4
++tecla Enter
++espera 1
++baja W
++espera 1
++sube W
++llegada
++baja W
++espera 3
++sube W
++espera 3
++estado llegada_1
++foto final_con_premios
++tecla Escape
++espera 1
++ir desafio
++espera 0.5
++foto desafio_despues
++tecla Enter
++espera 1
++baja W
++espera 0.15
++sube W
++espera 0.7
++foto fantasma_delante
++espera 0.6
++foto fantasma_lejos
++tecla Escape
++espera 0.5
++foto pausa

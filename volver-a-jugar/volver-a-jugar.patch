@@ -1,5 +1,5 @@
 diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
-index 1c7e8f3..eec6934 100644
+index 1c7e8f3..75c4bb2 100644
 --- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
 +++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
 @@ -586,13 +586,20 @@ namespace rcui
@@ -166,7 +166,7 @@ index 1c7e8f3..eec6934 100644
  		const float Wide = Digits(Time(M.Time), TX, Y + 180, 124, Wine);
  		const bool bFaster = M.PreviousBest >= 0 && Rounded(M.PreviousBest) > Rounded(M.Time);
  		if (M.bRecord)
-@@ -1168,6 +1183,14 @@ namespace rcui
+@@ -1168,16 +1183,30 @@ namespace rcui
  			Str(Won == 3 ? T(EText::AllMedals) : T(EText::MissingFor, {Seconds(Rounded(M.Time) - Next, M.Decimal), T(Won == 0 ? EText::TheBronze : Won == 1 ? EText::TheSilver : EText::TheGold)}), TX, At + 152, EFont::Text, 28, Wine, 0, TW);
  			At += 184;
  		}
@@ -181,10 +181,11 @@ index 1c7e8f3..eec6934 100644
  		float FX = TX;
  		if (M.BitsTotal > 0)
  		{
-@@ -1175,9 +1198,15 @@ namespace rcui
+ 			Image("Quesito", FX, At + 12, 46, 40);
  			FX += 58 + Str(T(EText::BitsOf, {std::to_string(M.Bits), std::to_string(M.BitsTotal)}), FX + 58, At + 32, EFont::Bold, 32, Wine) + 54;
  		}
- 		Str(M.Falls == 0 ? T(EText::Falls0) : M.Falls == 1 ? T(EText::Falls1) : T(EText::FallsN, {std::to_string(M.Falls)}), FX, At + 32, EFont::Bold, 32, Wine);
+-		Str(M.Falls == 0 ? T(EText::Falls0) : M.Falls == 1 ? T(EText::Falls1) : T(EText::FallsN, {std::to_string(M.Falls)}), FX, At + 32, EFont::Bold, 32, Wine);
++		const float FallsWide = Str(M.Falls == 0 ? T(EText::Falls0) : M.Falls == 1 ? T(EText::Falls1) : T(EText::FallsN, {std::to_string(M.Falls)}), FX, At + 32, EFont::Bold, 32, Wine);
 +		const float FallsY = At + 32;
  		At += 88;
  		const int Next = M.LevelIndex + 1;
@@ -198,11 +199,12 @@ index 1c7e8f3..eec6934 100644
  		{
  			Button(TX, At, 390, 84, T(EText::NextPlace), true, 0, [this, Next]() { H->PlayLevel(M.Levels[static_cast<size_t>(Next)].GameIndex); });
  			Button(TX + 404, At, 216, 84, T(EText::Again), false, 0, [this]() { H->StartOver(); });
-@@ -1193,12 +1222,120 @@ namespace rcui
+@@ -1193,12 +1222,139 @@ namespace rcui
  			Button(TX, At, 390, 84, T(EText::Again), true, 0, [this]() { H->StartOver(); });
  			Button(TX + 404, At, 446, 84, T(EText::Places), false, 0, [this]() { Return = EScreen::Places; H->ToMenu(); });
  		}
-+		ReplayButton(TX + TW, FallsY, 1, false);
++		if (M.Replay.bReady) ReplayButton(TX + TW, FallsY, 1, false);
++		else if (M.Won.empty()) DrawNextPrize(TX + TW, FallsY, TX + TW - FX - FallsWide - 40);
  		Angle = -7;
  		PivotX = X - 170;
  		PivotY = Y + (bMedals ? 352.f : 260.f);
@@ -217,6 +219,24 @@ index 1c7e8f3..eec6934 100644
 +	std::string UI::GoalText() const
 +	{
 +		return M.Daily.Goal == EGoal::Silver ? T(EText::GoalTime, {Time(M.Daily.Limit)}) : T(M.Daily.Goal == EGoal::Clean ? EText::GoalClean : EText::GoalBits);
++	}
++
++	// El premio que está más cerca, para que siempre haya un motivo a la vista. Los de días seguidos van con el desafío.
++	void UI::DrawNextPrize(float Right, float CenterY, float Space)
++	{
++		const Prize* Next = nullptr;
++		for (const std::vector<Prize>* All : {&M.Cheeses, &M.Scarves})
++			for (const Prize& Each : *All)
++			{
++				if (!Each.bLocked || (Each.Kind == ENeed::Streak) != M.Daily.bActive) continue;
++				if (!Next || Each.Need - Each.Have < Next->Need - Next->Have) Next = &Each;
++			}
++		if (!Next || Space < 120) return;
++		const std::string Says = T(EText::NextPrize, {Next->Name, std::to_string(Next->Have), std::to_string(Next->Need)});
++		const float Wide = std::min(Space - 44, H->Measure(EFont::Bold, 26, Says).X);
++		Box(Right - Wide - 44, CenterY - 16, 32, 32, 16, Wine);
++		Box(Right - Wide - 41, CenterY - 13, 26, 26, 13, Next->Rgb);
++		Str(Says, Right, CenterY, EFont::Bold, 26, Brown, 2, Wide + 1);
 +	}
 +
 +	// Cinta sobre la hoja del final con lo que se acaba de ganar
@@ -316,11 +336,11 @@ index 1c7e8f3..eec6934 100644
 +		PivotY = Y + 46;
 +		Image(M.Folder + "Etiqueta_" + Art(L.Id), PivotX - 113, PivotY - 113, 226, 226);
 +		Angle = 0;
-+		Footer({{T(EText::KeyEnter), "A", T(EText::Play), [this]() { H->PlayDaily(); }}, {T(EText::KeyEsc), "B", T(EText::Back), [this]() { GoBack(); }}});
++		Footer({{T(EText::KeyEnter), "A", T(D.bDone ? EText::Again : EText::Play), [this]() { H->PlayDaily(); }}, {T(EText::KeyEsc), "B", T(EText::Back), [this]() { GoBack(); }}});
  	}
  
  	// ---------- demo ----------
-@@ -1326,6 +1463,7 @@ namespace rcui
+@@ -1326,9 +1482,11 @@ namespace rcui
  	void UI::DrawScores(const std::string& Title, const std::vector<Score>& Rows)
  	{
  		Box(0, 0, W, Hh, 0, Wine, 0.45f);
@@ -328,7 +348,11 @@ index 1c7e8f3..eec6934 100644
  		const float X = W / 2 - 500, Y = 190, Tall = 330 + 70 * static_cast<float>(Rows.size());
  		Paper(X, Y, 1000, Tall);
  		Str(Title, W / 2, Y + 92, EFont::Title, 72, Wax, 1, 900);
-@@ -1336,14 +1474,20 @@ namespace rcui
++		if (bWins) Str(T(EText::Tally), X + 620, Y + 148, EFont::Text, 23, Brown, 1, 220);
+ 		float RowY = Y + 196;
+ 		for (const Score& Each : Rows)
+ 		{
+@@ -1336,14 +1494,20 @@ namespace rcui
  			if (&Each == &Rows.front()) Box(X + 90, RowY - 32, 820, 64, 18, Sand);
  			Str(Each.Place, X + 112, RowY, EFont::Title, 32, Wax2, 0, 84);
  			Tag(Each.Player, X + 135 + Shift, RowY, 46);
@@ -351,7 +375,7 @@ index 1c7e8f3..eec6934 100644
  	}
  
  	void UI::DrawDuelEnd()
-@@ -1354,7 +1498,7 @@ namespace rcui
+@@ -1354,7 +1518,7 @@ namespace rcui
  		for (int Index = 0; Index < Count; ++Index)
  		{
  			const DuelPlayer& P = D.Players[static_cast<size_t>(Index)];
@@ -360,7 +384,7 @@ index 1c7e8f3..eec6934 100644
  		}
  		std::stable_sort(Rows.begin(), Rows.end(), [&](const Score& A, const Score& B) { return A.Player == Best ? B.Player != Best : B.Player != Best && D.Players[static_cast<size_t>(A.Player)].Points > D.Players[static_cast<size_t>(B.Player)].Points; });
  		DrawScores(Count > 0 ? T(EText::Wins, {D.Players[static_cast<size_t>(Best)].Name}) : "", Rows);
-@@ -1591,7 +1735,7 @@ namespace rcui
+@@ -1591,7 +1755,7 @@ namespace rcui
  		for (size_t Index = 0; Index < R.Players.size(); ++Index)
  		{
  			const RacePlayer& P = R.Players[Index];
@@ -369,17 +393,18 @@ index 1c7e8f3..eec6934 100644
  			if (P.Place == 0) First = P.Name;
  		}
  		std::stable_sort(Rows.begin(), Rows.end(), [&](const Score& A, const Score& B) { return R.Players[static_cast<size_t>(A.Player)].Place < R.Players[static_cast<size_t>(B.Player)].Place; });
-@@ -1612,7 +1756,8 @@ namespace rcui
+@@ -1612,7 +1776,9 @@ namespace rcui
  		W = Width;
  		Hh = Height;
  		if (!M.Levels.empty()) M.LevelIndex = std::min(static_cast<int>(M.Levels.size()) - 1, std::max(0, M.LevelIndex));
 -		if (!M.Wheels.empty()) M.WheelIndex = std::min(static_cast<int>(M.Wheels.size()) - 1, std::max(0, M.WheelIndex));
-+		M.Daily.bReady = M.Daily.bReady && M.Daily.Level >= 0 && M.Daily.Level < static_cast<int>(M.Levels.size());
++		// quien nunca terminó un lugar ve primero «Jugar», que lo lleva a la cueva
++		M.Daily.bReady = M.Daily.bReady && !M.bNewcomer && M.Daily.Level >= 0 && M.Daily.Level < static_cast<int>(M.Levels.size());
 +		if (Now == EScreen::Daily && !M.Daily.bReady) Now = EScreen::Menu;
  		if (M.Mode == EMode::Play && !Together())
  		{
  			RollTime = M.bRolling ? RollTime + Dt : RollTime;
-@@ -1635,10 +1780,11 @@ namespace rcui
+@@ -1635,10 +1801,11 @@ namespace rcui
  
  		if (M.Mode == EMode::Play)
  		{
@@ -393,7 +418,7 @@ index 1c7e8f3..eec6934 100644
  		}
  		// en el final no se apaga: caer al vacío después de la meta dejaba el fondo liso
  		if (M.Fade > 0 && M.Mode != EMode::End) Box(0, 0, W, Hh, 0, Wine, Clamp01(M.Fade));
-@@ -1654,6 +1800,7 @@ namespace rcui
+@@ -1654,6 +1821,7 @@ namespace rcui
  			case EScreen::Garage: DrawGarage(); break;
  			case EScreen::Friends: DrawFriends(); break;
  			case EScreen::Credits: DrawCredits(); break;
@@ -401,7 +426,7 @@ index 1c7e8f3..eec6934 100644
  			default: DrawMenu(); break;
  			}
  		}
-@@ -1704,6 +1851,7 @@ namespace rcui
+@@ -1704,6 +1872,7 @@ namespace rcui
  	{
  		// en la pausa, «Menu» es la propia pausa
  		if (M.Mode == EMode::Pause && Now == EScreen::Menu) H->Resume();
@@ -409,7 +434,7 @@ index 1c7e8f3..eec6934 100644
  		else if (M.Mode == EMode::End)
  		{
  			Leave(Together() ? EScreen::Menu : EScreen::Places);
-@@ -1715,15 +1863,15 @@ namespace rcui
+@@ -1715,15 +1884,15 @@ namespace rcui
  			{
  				Now = EScreen::Settings;
  				LastPage = -1;
@@ -429,7 +454,7 @@ index 1c7e8f3..eec6934 100644
  	}
  
 diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.h b/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
-index 04f80ed..5fb0588 100644
+index 04f80ed..5003ed7 100644
 --- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
 +++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
 @@ -42,7 +42,7 @@ namespace rcui
@@ -543,7 +568,7 @@ index 04f80ed..5fb0588 100644
  		virtual void SetEasy(bool bEasy) {}
  		virtual void SetMeter(int Value) {}
  		virtual void SetShake(bool bOn) {}
-@@ -288,6 +334,13 @@ namespace rcui
+@@ -288,6 +334,14 @@ namespace rcui
  		void DrawFriends();
  		void DrawSettings();
  		void DrawCredits();
@@ -552,12 +577,13 @@ index 04f80ed..5fb0588 100644
 +		void DrawWon(float Bottom);
 +		void DrawGhost(float X, float Y);
 +		std::string GoalText() const;
++		void DrawNextPrize(float Right, float CenterY, float Space);
 +		void PrizeRow(const std::vector<Prize>& All, bool bScarf, float TopY, int InRow);
 +		void ReplayButton(float X, float CenterY, int InRow, bool bCenter);
  		void DrawHud(double Dt);
  		void DrawMeter(double Dt);
  		void Meter(double& Show, bool bSees, double Lean, float CX, float CY, float Scale, const std::string& Left, const std::string& Right, bool bRound, double Dt);
-@@ -295,7 +348,7 @@ namespace rcui
+@@ -295,7 +349,7 @@ namespace rcui
  		void DrawTip();
  		void DrawDuel();
  		void DrawDuelEnd();
@@ -567,7 +593,7 @@ index 04f80ed..5fb0588 100644
  		void Tag(int Player, float CX, float CY, float Size);
  		void DrawRace(double Dt);
 diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl b/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
-index ff641e7..ad3b049 100644
+index ff641e7..0f79ffa 100644
 --- a/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
 +++ b/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
 @@ -5,7 +5,7 @@ RCT(PlayHint, "{0}, tu mejor tiempo es {1}")
@@ -590,7 +616,7 @@ index ff641e7..ad3b049 100644
  RCT(CountOf, "{0} de {1}")
  RCT(Pause, "Pausa")
  RCT(PauseInfo, "{0}, {1}, {2}")
-@@ -210,3 +206,32 @@ RCT(CreditsFontsText, "Chango: Copyright (c) 2011 Fontstage. Rubik: Copyright 20
+@@ -210,3 +206,34 @@ RCT(CreditsFontsText, "Chango: Copyright (c) 2011 Fontstage. Rubik: Copyright 20
  RCT(CreditsSounds, "Instrumentos")
  RCT(CreditsSoundsText, "Grabaciones de dominio público (CC0) de VCSL, VSCO 2 CE, FreePats, sfzinstruments y Kenney. ¡Gracias!")
  RCT(PadLost, "Se desconectó un mando. Vuelve a conectarlo o usa otro.")
@@ -601,11 +627,11 @@ index ff641e7..ad3b049 100644
 +RCT(DailyDone, "Cumplido por hoy")
 +RCT(DailyRules, "El mismo desafío para todos. Cambia cada día.")
 +RCT(DailyBack, "¡Cumplido! Mañana hay otro.")
-+RCT(DailyStreak, "{0} días seguidos")
-+RCT(DailyStreak1, "1 día cumplido")
++RCT(DailyStreak, "Racha: {0} días")
++RCT(DailyStreak1, "Racha: 1 día")
 +RCT(DailyLongest, "Tu mejor racha: {0} días")
-+RCT(DailyHours, "Quedan {0} h")
-+RCT(DailyMinutes, "Quedan {0} min")
++RCT(DailyHours, "Termina en {0} h")
++RCT(DailyMinutes, "Termina en {0} min")
 +RCT(DailyMade, "¡Desafío cumplido!")
 +RCT(DailyMissed, "Te faltaron {0} s para el desafío.")
 +RCT(DailyNotYet, "Todavía no: {0}")
@@ -620,11 +646,13 @@ index ff641e7..ad3b049 100644
 +RCT(NeedPoints, "tienes {0} de {1} puntos")
 +RCT(NeedGolds, "tienes {0} de {1} oros")
 +RCT(NeedStreak, "desafío del día: {0} de {1} días seguidos")
-+RCT(PrizeRules, "Puntos por lugar: bronce 1, plata 2, oro 3")
++RCT(PrizeRules, "Cada medalla da puntos: bronce 1, plata 2, oro 3")
 +RCT(WonCheese, "¡Queso nuevo: {0}!")
 +RCT(WonScarf, "¡Bufanda nueva: {0}!")
++RCT(NextPrize, "Próximo premio: {0}, {1} de {2}")
++RCT(Tally, "Victorias")
 diff --git a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
-index 13dc2be..a5c24c8 100644
+index 13dc2be..2c4dd4b 100644
 --- a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
 +++ b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
 @@ -249,31 +249,6 @@ rcui::Vec2 SRCRoot::Measure(rcui::EFont Font, float Size, const std::string& S)
@@ -690,7 +718,7 @@ index 13dc2be..a5c24c8 100644
  	Model.MouseIndex = Save.MouseIndex;
  	Model.bEasy = Save.bEasy;
  	Model.bShake = Save.bShake;
-@@ -370,9 +344,79 @@ void SRCRoot::FillModel()
+@@ -370,9 +344,80 @@ void SRCRoot::FillModel()
  	Game->FillDuel(Model.Duel);
  	Model.Race = rcui::RaceView();
  	Game->FillRace(Model.Race);
@@ -756,7 +784,8 @@ index 13dc2be..a5c24c8 100644
 +		Prize.bLocked = !rc::IsWon(One, Progress);
 +		Prize.Kind = One.Need == rc::ENeed::Golds ? rcui::ENeed::Golds : One.Need == rc::ENeed::Streak ? rcui::ENeed::Streak : rcui::ENeed::Points;
 +		Prize.Need = One.Count;
-+		Prize.Have = rc::Have(One, Progress);
++		// la racha que cuenta para ganar es la de ahora: con la mejor, «2 de 3» seguiría ahí después de perderla
++		Prize.Have = One.Need == rc::ENeed::Streak && Prize.bLocked ? Daily.Streak : rc::Have(One, Progress);
 +		std::vector<rcui::Prize>& Row = bScarf ? Model.Scarves : Model.Cheeses;
 +		const int At = static_cast<int>(Row.size());
 +		const FString Id(UTF8_TO_TCHAR(One.Id));
@@ -770,7 +799,7 @@ index 13dc2be..a5c24c8 100644
  void SRCRoot::FillRun()
  {
  	Model.Message = RCUtf8(Game->Message());
-@@ -381,6 +425,7 @@ void SRCRoot::FillRun()
+@@ -381,6 +426,7 @@ void SRCRoot::FillRun()
  	Model.bMeter = false;
  	Model.Charge = -1;
  	Model.Checks.clear();
@@ -778,7 +807,7 @@ index 13dc2be..a5c24c8 100644
  	const rc::Sim* Sim = Game->GetSim();
  	if (!Sim || !Sim->W) return;
  	Model.Time = Sim->Time;
-@@ -395,6 +440,7 @@ void SRCRoot::FillRun()
+@@ -395,6 +441,7 @@ void SRCRoot::FillRun()
  	Model.bTurning = FMath::Abs(Sim->YawR) > 0.4;
  	Model.bJumped = Sim->bJumped;
  	Model.bLessons = Game->HasLessons();
@@ -786,7 +815,7 @@ index 13dc2be..a5c24c8 100644
  	Model.Lesson = TCHAR_TO_UTF8(*Game->Lesson());
  
  	if (Sim->W->Finish.bValid)
-@@ -404,6 +450,9 @@ void SRCRoot::FillRun()
+@@ -404,6 +451,9 @@ void SRCRoot::FillRun()
  		Route.push_back({Sim->W->Finish.X, Sim->W->Finish.Y, Sim->W->Finish.Z});
  		Model.Progress = Sim->bDone ? 1.0 : rcui::Progress(Route, Sim->CheckIndex, {Sim->X, Sim->Y, Sim->Z});
  		Model.Checks = rcui::CheckMarks(Route);
@@ -796,7 +825,7 @@ index 13dc2be..a5c24c8 100644
  	}
  	else Model.Progress = 0;
  
-@@ -429,9 +478,20 @@ void SRCRoot::FillRun()
+@@ -429,9 +479,20 @@ void SRCRoot::FillRun()
  void SRCRoot::Sound() { if (Game.IsValid()) Game->ButtonSound(); }
  void SRCRoot::Resume() { if (Game.IsValid()) Game->Resume(); }
  void SRCRoot::StartOver() { if (Game.IsValid()) Game->StartRun(); }
@@ -819,7 +848,7 @@ index 13dc2be..a5c24c8 100644
  void SRCRoot::SetMouse(int Index) { if (Game.IsValid()) Game->ChooseMouse(Index); }
  void SRCRoot::SetEasy(bool bEasy) { if (Game.IsValid()) Game->ChooseEasy(bEasy); }
  void SRCRoot::SetMeter(int Value) { if (Game.IsValid()) Game->ChooseMeter(Value); }
-@@ -439,14 +499,15 @@ void SRCRoot::SetShake(bool bOn) { if (Game.IsValid()) Game->ChooseShake(bOn); }
+@@ -439,14 +500,15 @@ void SRCRoot::SetShake(bool bOn) { if (Game.IsValid()) Game->ChooseShake(bOn); }
  void SRCRoot::SetHints(bool bOn) { if (Game.IsValid()) Game->ChooseHints(bOn); }
  void SRCRoot::ChangeLanguage(int Dir) { if (Game.IsValid()) Game->ChooseLanguage(RCLang::Step(Dir)); }
  void SRCRoot::ChangeVolume(int Which, int Step) { if (Game.IsValid()) Game->ChangeVolume(Which, Step); }

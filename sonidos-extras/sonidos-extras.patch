@@ -1,0 +1,388 @@
+diff --git a/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.cpp b/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.cpp
+index a1357f2..d83abf4 100644
+--- a/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.cpp
+@@ -13,7 +13,7 @@
+ namespace
+ {
+ 	// ningún sonido continuo pasa de .05
+-	constexpr float MusicLevel = 0.38f, PlaceMusicLevel = 0.61f, RollLevel = 0.05f, ChargeLevel = 0.30f, ChargeCut = 0.03f;
++	constexpr float MusicLevel = 0.38f, PlaceMusicLevel = 0.61f, RollLevel = 0.05f, ChargeLevel = 0.30f, ChargeCut = 0.03f, MomentCut = 0.08f;
+ 	// las músicas de los lugares: 96 compases a 168 pulsos por minuto
+ 	constexpr double PlaceMusicLength = 96 * 180.0 / 168.0, MusicFade = 0.05, MaxMusicDrift = 0.04;
+ 	constexpr double MusicLead = 0.03; // lo que tarda el motor en empezar a sonar, medido
+@@ -100,6 +100,8 @@ void URCAudioSubsystem::Start()
+ 		if (Info.Variants == 0) Find(Info.Name);
+ 		for (int32 Variant = 1; Variant <= Info.Variants; ++Variant) Find(FString::Printf(TEXT("%s_%d"), Info.Name, Variant));
+ 	}
++	for (const TCHAR* Name : {TEXT("S_Revancha"), TEXT("S_Repeticion"), TEXT("S_Camara_Lenta"), TEXT("S_Todas_Caen"), TEXT("S_Queso_Llega"), TEXT("S_Vas_Bronce"), TEXT("S_Vas_Plata"), TEXT("S_Vas_Oro"), TEXT("S_Desafio"), TEXT("S_Premio")}) Find(Name);
++	PrepareNamed(TEXT("S_Queso_Escapa"), 3);
+ #if RC_PRUEBAS
+ 	bRollMax = FParse::Param(FCommandLine::Get(), TEXT("RCRollMax"));
+ 	FString Text;
+@@ -278,6 +280,30 @@ void URCAudioSubsystem::PlayNamed(const FString& InName, int32 Variants, float I
+ 	if (USoundBase* Asset = Find(Name)) UGameplayStatics::PlaySound2D(GetGameInstance(), Asset, Volume, Pitch);
+ }
+ 
++void URCAudioSubsystem::PlayCut(const FString& Name, float InVolume)
++{
++	Cut();
++	const float Volume = InVolume * MasterVolume * SfxVolume;
++	if (Volume <= 0.001f) return;
++#if RC_PRUEBAS
++	if (Recorder) Recorder->Mark(FString::Printf(TEXT("%s %.3f"), *Name, Volume));
++#endif
++	Moment = Spawn(Name, Volume, true);
++}
++
++void URCAudioSubsystem::Cut()
++{
++	if (IsValid(Moment))
++	{
++#if RC_PRUEBAS
++		if (Recorder) Recorder->Mark(TEXT("corte_repeticion"));
++#endif
++		Moment->SetPaused(false);
++		Moment->FadeOut(MomentCut, 0.f);
++	}
++	Moment = nullptr;
++}
++
+ void URCAudioSubsystem::HushAmbient()
+ {
+ 	for (UAudioComponent* Sound : Ambient)
+@@ -319,6 +345,7 @@ void URCAudioSubsystem::Update(const FRCAudioFrame& Frame, float RealDt)
+ 			Charge = nullptr;
+ 		}
+ 	}
++	if (IsValid(Moment)) Moment->SetPaused(Frame.bPaused);
+ 	SetMusic(Frame.Place, Frame.Time);
+ 	SyncMusic(Frame.Time);
+ 	if (IsValid(Music))
+diff --git a/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.h b/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.h
+index d18e4aa..530814e 100644
+--- a/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.h
++++ b/Source/CheesyDoesIt/RCGame/RCAudioSubsystem.h
+@@ -43,6 +43,9 @@ public:
+ 	void Play(ERCSound Sound, float Strength = 1.f);
+ 	// Sonido propio de un lugar, por su nombre. Variants > 0: uno al azar entre _1, _2...
+ 	void PlayNamed(const FString& Name, int32 Variants, float Volume);
++	// Uno solo a la vez, que se detiene en pausa y se puede cortar: los de las repeticiones
++	void PlayCut(const FString& Name, float Volume);
++	void Cut();
+ 	// Sonido continuo del lugar; con volumen 0 calla. Un nombre vacío lo quita
+ 	void SetAmbient(const FString& Name, float Volume, int32 Slot = 0); // Slot: 0 o 1, para dos a la vez
+ 	void HushAmbient(); // callados, sin perder por dónde iban
+@@ -71,6 +74,7 @@ private:
+ 	FString AmbientName[2];
+ 	TMap<FString, int32> LastNamed;
+ 	UPROPERTY() TObjectPtr<UAudioComponent> Charge;
++	UPROPERTY() TObjectPtr<UAudioComponent> Moment; // el de PlayCut
+ 	FRandomStream Random; // propio, para no alterar el azar de las partículas
+ 	TMap<ERCSound, double> LastPlayed;
+ 	TMap<ERCSound, int32> LastVariant;
+diff --git a/Source/CheesyDoesIt/RCGame/RCExtras.cpp b/Source/CheesyDoesIt/RCGame/RCExtras.cpp
+index 59f4706..c3399d8 100644
+--- a/Source/CheesyDoesIt/RCGame/RCExtras.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCExtras.cpp
+@@ -6,6 +6,7 @@
+ #include "Misc/CommandLine.h"
+ #include "Misc/Parse.h"
+ #include "RCGame/RCAssets.h"
++#include "RCGame/RCAudioSubsystem.h"
+ #include "RCGame/RCBurst.h"
+ #include "RCGame/RCDemo.h"
+ #include "RCGame/RCGameMode.h"
+@@ -63,6 +64,7 @@ void ARCGameMode::StopReplay()
+ 	else if (Race && Race->IsReplaying()) Race->EndReplay();
+ 	else return;
+ 	SetMode(ERCMode::End);
++	Cheer(); // si la repetición salió sola, el festejo esperó hasta aquí
+ }
+ 
+ // ---------- todas las caídas a la vez, jugando solo ----------
+@@ -129,10 +131,14 @@ void ARCGameMode::FilmTick(double RealDt)
+ 		if (!One->Rig.Frame.bMouseHit) continue;
+ 		const rc::Vec3& At = One->Rig.Frame.MousePos;
+ 		Burst->Emit(5, At.X, At.Y + 0.05, At.Z, FRCBurstParams());
+-		if (Noise++ == 0) Notify(ERCSound::Thud, 0.5, RCConv::Position(At)); // uno por cuadro: doce golpes juntos ensucian
++		const bool bInside = FilmAt >= rc::Tumble::Lead && FilmAt < rc::Tumble::Lead + 1.2; // S_Todas_Caen ya trae los rebotes
++		if (!bInside && Noise++ == 0) Notify(ERCSound::Thud, 0.5, RCConv::Position(At)); // uno por cuadro: doce golpes juntos ensucian
+ 	}
+ 	// caen todos a la vez: suena una sola caída
+-	if (Before < rc::Tumble::Lead && FilmAt >= rc::Tumble::Lead) Notify(ERCSound::Fall, 1, RCConv::Position(Film.View.Look));
++	if (Before < rc::Tumble::Lead && FilmAt >= rc::Tumble::Lead)
++	{
++		if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->PlayCut(TEXT("S_Todas_Caen"), 0.50f);
++	}
+ 	Pawn->FixedCamera(Film.View);
+ 	Burst->Update(Dt);
+ 	LevelActor->UpdateVisuals(Clock);
+@@ -151,11 +157,29 @@ void ARCGameMode::EndFilm()
+ 		if (IsValid(One)) One->SetActorHiddenInGame(true);
+ 	}
+ 	if (!Film.IsOpen()) return;
++	if (FilmAt < rc::Tumble::Long()) // la saltaron
++	{
++		if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->Cut();
++	}
+ 	Film.Close();
+ 	Pawn->SetActorHiddenInGame(false);
+ 	if (Sim) Pawn->Follow.Reset(Sim->Yaw);
+ }
+ 
++// ---------- sonidos de todo esto ----------
++void ARCGameMode::PlayExtra(const TCHAR* Name, float Volume, int32 Variants)
++{
++	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->PlayNamed(Name, Variants, Volume);
++}
++
++void ARCGameMode::Cheer()
++{
++	if (bCheered) return;
++	bCheered = true;
++	if (bDailyWon) PlayExtra(TEXT("S_Desafio"), 0.50f);
++	if (Won.Num() > 0) PrizeIn = bDailyWon ? 1.3 : 0.01; // una sola vez aunque haya varios
++}
++
+ // ---------- desafío del día ----------
+ void ARCGameMode::RefreshDaily()
+ {
+@@ -284,6 +308,8 @@ void ARCGameMode::NewGhostRun()
+ {
+ 	RefreshDaily();
+ 	bDailyWon = false;
++	bCheered = true;
++	CheeseIn = PrizeIn = 0;
+ 	Won.Reset();
+ 	Trail.Begin();
+ 	LoadGhost();
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+index fee8465..a4d4da9 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+@@ -866,6 +866,8 @@ void ARCGameMode::ChooseHints(bool bOn)
+ 	SaveNow();
+ }
+ 
++void ARCGameMode::RematchSound() { PlayExtra(TEXT("S_Revancha"), 0.45f); }
++
+ void ARCGameMode::ButtonSound()
+ {
+ 	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->Play(ERCSound::Button);
+@@ -938,7 +940,10 @@ void ARCGameMode::Finish()
+ 	const bool bShow = Keeps() && !Save->FilmsSeen.Contains(Place) && StartFilm();
+ 	if (bShow) Save->FilmsSeen.Add(Place);
+ 	SaveNow();
+-	if (!bShow) SetMode(ERCMode::End);
++	bCheered = false;
++	if (bShow) return;
++	SetMode(ERCMode::End);
++	Cheer();
+ }
+ 
+ void ARCGameMode::Notify(ERCSound Event, double Strength, const FVector& Location)
+@@ -985,6 +990,7 @@ void ARCGameMode::HandleEvents()
+ 			const int32 Which = S.Falls % 3;
+ 			Say(Which == 0 ? RCTEXT("Ouch1", "¡Ay!") : Which == 1 ? RCTEXT("Ouch2", "¡Uy!") : RCTEXT("Ouch3", "¡Al suelo!"), 0.9);
+ 			Notify(ERCSound::Fall, 1, Here);
++			if (Pawn->Rig.bWheelGone) CheeseIn = 0.25; // después del grito
+ 			break;
+ 		}
+ 		case rc::EEvent::Thud:
+@@ -1021,15 +1027,20 @@ void ARCGameMode::HandleEvents()
+ 			break;
+ 		}
+ 		case rc::EEvent::Check:
++		{
++			int32 Pace = 0;
+ 			if (S.bStarted)
+ 			{
+ 				// en la primera vuelta no hay récord con que compararse: se anima con la medalla. Si ya no llega a ninguna, no se dice nada
+-				const int32 Pace = BestTime(Save->LevelIndex) < 0 ? rc::PaceFor(TCHAR_TO_UTF8(RCNames::LevelId(Save->LevelIndex)), static_cast<int>(Event.Value), S.Time) : 0;
++				Pace = BestTime(Save->LevelIndex) < 0 ? rc::PaceFor(TCHAR_TO_UTF8(RCNames::LevelId(Save->LevelIndex)), static_cast<int>(Event.Value), S.Time) : 0;
+ 				Say(Pace == 3 ? RCTEXT("PaceGold", "¡Vas para oro!") : Pace == 2 ? RCTEXT("PaceSilver", "¡Vas para plata!") : Pace == 1 ? RCTEXT("PaceBronze", "¡Vas para bronce!") : RCTEXT("Checkpoint", "Punto de control"), Pace > 0 ? 1.5 : 1.1);
+ 			}
+ 			if (S.bStarted && Rival.Behind(static_cast<int>(Event.Value), S.Time, Gap)) GapTime = 2.5;
+-			Notify(ERCSound::Check, 1, Here);
++			// en la cueva cada control cierra una lección y ya tiene su sonido
++			if (Pace > 0 && !HasLessons()) PlayExtra(Pace == 3 ? TEXT("S_Vas_Oro") : Pace == 2 ? TEXT("S_Vas_Plata") : TEXT("S_Vas_Bronce"), 0.45f);
++			else Notify(ERCSound::Check, 1, Here);
+ 			break;
++		}
+ 		case rc::EEvent::Goal:
+ 			ConfettiTime = 2.2;
+ 			FinishIn = 2.3;
+@@ -1852,7 +1863,13 @@ void ARCGameMode::Tick(float DeltaSeconds)
+ 		Burst->Emit(5, At.X, At.Y + 0.05, At.Z, FRCBurstParams());
+ 		Notify(ERCSound::Thud, 0.5, RCConv::Position(At));
+ 	}
+-	if (Pawn->Rig.Loose.bHome && Mode == ERCMode::Play) Say(RCTEXT("CheeseAlone", "¡El queso llegó sin ti!"), 2.2);
++	if (Pawn->Rig.Loose.bHome && Mode == ERCMode::Play)
++	{
++		Say(RCTEXT("CheeseAlone", "¡El queso llegó sin ti!"), 2.2);
++		PlayExtra(TEXT("S_Queso_Llega"), 0.40f);
++	}
++	if (CheeseIn > 0 && (CheeseIn -= Dt) <= 0 && Pawn->Rig.Loose.bOn) PlayExtra(TEXT("S_Queso_Escapa"), 0.20f, 3);
++	if (PrizeIn > 0 && (PrizeIn -= Dt) <= 0 && Mode == ERCMode::End) PlayExtra(TEXT("S_Premio"), 0.45f);
+ 	if (FinishIn > 0 && FilmPawns.Num() < Film.Count()) AddExtra(); // de a uno por cuadro, mientras cae el confeti
+ 	UpdateGhost(Dt);
+ 	Burst->Update(Dt);
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.h b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+index 58931ea..60d5d45 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.h
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+@@ -85,6 +85,7 @@ public:
+ 	bool HasBots() const { return true; } // la máquina ocupa los puestos vacíos
+ 	void StartFriends(const std::vector<rcui::Seat>& Line); // en orden de jugador; State Free = máquina
+ 	void Rematch() { StartRun(); }
++	void RematchSound();
+ 	// CARRERA: 2 a 4 en el mismo recorrido, con la pantalla dividida
+ 	bool CanRace(int32 LevelIndex) const;
+ 	bool CanPlay(int32 LevelIndex) const; // DEMO: falso en los lugares que solo trae el juego completo
+@@ -157,6 +158,8 @@ private:
+ 	void HandleEvents();
+ 	void MouseSounds(double RealDt);
+ 	void UpdateAudio(double RealDt);
++	void PlayExtra(const TCHAR* Name, float Volume, int32 Variants = 0);
++	void Cheer(); // desafío cumplido y premios, al aparecer el final
+ 	void TuneGraphics();
+ 	void DuelTick(double RealDt);
+ 	void RaceTick(double RealDt);
+@@ -232,7 +235,8 @@ private:
+ 	bool bGhostPaint = false;
+ 	rc::Daily Daily;
+ 	rc::DailyLog DailyLog;
+-	bool bDailyWon = false;
++	bool bDailyWon = false, bCheered = true; // bCheered: el festejo de esta llegada ya sonó
++	double CheeseIn = 0, PrizeIn = 0;       // cuenta atrás para el sonido del queso que se escapa y el del premio
+ 	TArray<FString> Won;
+ 	rc::Progress Medals;
+ 
+diff --git a/Source/CheesyDoesIt/RCGame/RCRaceActor.cpp b/Source/CheesyDoesIt/RCGame/RCRaceActor.cpp
+index da80e1b..b7803f7 100644
+--- a/Source/CheesyDoesIt/RCGame/RCRaceActor.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCRaceActor.cpp
+@@ -339,7 +339,8 @@ bool ARCRaceActor::StartReplay()
+ 	Film.Open(*Race);
+ 	ShowT = Shown.From;
+ 	Film.See(ShowT);
+-	bSkipReady = false;
++	bSkipReady = bSlowHeard = false;
++	if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->PlayNamed(TEXT("S_Repeticion"), 0, 0.40f);
+ 	for (ARCPawn* Mouse : Mice)
+ 	{
+ 		Mouse->Rig.Reset();
+@@ -362,6 +363,11 @@ bool ARCRaceActor::ReplayFrame(double Dt, double Time)
+ 	const double Before = ShowT;
+ 	ShowT = FMath::Min(Shown.To, ShowT + Dt * rc::Reel::Speed(Shown, ShowT));
+ 	Film.See(ShowT);
++	if (!bSlowHeard && rc::Reel::Speed(Shown, ShowT) < 1)
++	{
++		bSlowHeard = true;
++		if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->PlayCut(TEXT("S_Camara_Lenta"), 0.30f);
++	}
+ 	for (int32 Player = 0; Player < Count(); ++Player)
+ 	{
+ 		rc::Sim& Doll = *Film.Dolls[static_cast<size_t>(Player)];
+@@ -385,6 +391,10 @@ bool ARCRaceActor::ReplayFrame(double Dt, double Time)
+ void ARCRaceActor::EndReplay()
+ {
+ 	if (!IsReplaying()) return;
++	if (ShowT < Shown.To) // la saltaron
++	{
++		if (URCAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<URCAudioSubsystem>()) Audio->Cut();
++	}
+ 	Shown = rc::Clip();
+ 	Film.Close(*Race);
+ 	OneView(false);
+diff --git a/Source/CheesyDoesIt/RCGame/RCRaceActor.h b/Source/CheesyDoesIt/RCGame/RCRaceActor.h
+index 6148e2a..383c400 100644
+--- a/Source/CheesyDoesIt/RCGame/RCRaceActor.h
++++ b/Source/CheesyDoesIt/RCGame/RCRaceActor.h
+@@ -78,6 +78,7 @@ private:
+ 	rc::Reel Film;
+ 	rc::Clip Shown;                             // la que se está viendo
+ 	double ShowT = 0;
++	bool bSlowHeard = false; // la cámara lenta de esta repetición ya sonó
+ 	bool bSkipReady = false;                    // ya soltaron el salto: la próxima pulsación la salta
+ 	FRandomStream Random;
+ 	int32 Views = 1;
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+index 8543b6d..b92e036 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+@@ -1526,6 +1526,7 @@ namespace rcui
+ 		}
+ 		const float BY = Y + Tall - 136;
+ 		Button(X + 60, BY, 296, 84, T(EText::Rematch), true, 0, [this]() { H->Rematch(); });
++		Items.back().bRematch = true;
+ 		Button(X + 370, BY, 284, 84, T(EText::ChangeMice), false, 0, [this]() { Return = EScreen::Friends; H->ToMenu(); });
+ 		Button(X + 668, BY, 272, 84, T(EText::MainMenu), false, 0, [this]() { Leave(EScreen::Menu); });
+ 		ReplayButton(W / 2, Y + Tall + 58, 1, true);
+@@ -1923,7 +1924,8 @@ namespace rcui
+ 		// copia: la acción puede cambiar de pantalla y rehacer la lista
+ 		const std::function<void()> Act = Items[static_cast<size_t>(Index)].Act;
+ 		if (!Act) return;
+-		H->Sound();
++		if (Items[static_cast<size_t>(Index)].bRematch) H->RematchSound();
++		else H->Sound();
+ 		Act();
+ 	}
+ 
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.h b/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
+index 78ea7c2..c3bdc41 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
+@@ -231,6 +231,7 @@ namespace rcui
+ 		virtual std::string Text(EText Id) const = 0;
+ 		virtual Vec2 Measure(EFont Font, float Size, const std::string& S) const = 0;
+ 		virtual void Sound() {}
++		virtual void RematchSound() { Sound(); } // el botón «Revancha» tiene el suyo
+ 		virtual void PlayLevel(int GameIndex) {}
+ 		virtual void Resume() {}
+ 		virtual void LastCheck() {}
+@@ -301,6 +302,7 @@ namespace rcui
+ 			std::function<void()> Act;
+ 			std::function<void(int)> Adjust;
+ 			bool bFocus;                        // falso: solo se puede pulsar con el mouse
++			bool bRematch = false;
+ 		};
+ 		struct Hint { std::string Key, Pad, Text; std::function<void()> Act; };
+ 
+diff --git a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
+index 3b18b05..300c517 100644
+--- a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
++++ b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
+@@ -487,6 +487,7 @@ void SRCRoot::FillRun()
+ 
+ // ---------- órdenes ----------
+ void SRCRoot::Sound() { if (Game.IsValid()) Game->ButtonSound(); }
++void SRCRoot::RematchSound() { if (Game.IsValid()) Game->RematchSound(); }
+ void SRCRoot::Resume() { if (Game.IsValid()) Game->Resume(); }
+ void SRCRoot::StartOver() { if (Game.IsValid()) Game->StartRun(); }
+ void SRCRoot::ToMenu() { bFromDaily = false; if (Game.IsValid()) Game->ToMenu(); }
+diff --git a/Source/CheesyDoesIt/RCUI/SRCRoot.h b/Source/CheesyDoesIt/RCUI/SRCRoot.h
+index 2adbd95..84e9345 100644
+--- a/Source/CheesyDoesIt/RCUI/SRCRoot.h
++++ b/Source/CheesyDoesIt/RCUI/SRCRoot.h
+@@ -50,6 +50,7 @@ private:
+ 	virtual std::string Text(rcui::EText Id) const override;
+ 	virtual rcui::Vec2 Measure(rcui::EFont Font, float Size, const std::string& S) const override;
+ 	virtual void Sound() override;
++	virtual void RematchSound() override;
+ 	virtual void PlayLevel(int GameIndex) override;
+ 	virtual void Resume() override;
+ 	virtual void LastCheck() override;
+diff --git a/docs/sonido.md b/docs/sonido.md
+index 1a23b52..585a12a 100644
+--- a/docs/sonido.md
++++ b/docs/sonido.md
+@@ -16,3 +16,7 @@ Los efectos mono se importan en estéreo (import_audio.py): Unreal los bajaba 6
+ Cada lugar usa S_Musica_<id> a .61; sin versión propia, y en el menú, S_Musica a .38. Ningún sonido continuo pasa de .05. Rasgueo .55 al ganar un punto (número = jugador) · Pandereta .22 al caer en una tarima · S_Meta_<lugar> .60; la del cielo sirve para sus tres recorridos.
+ La simulación manda: si la media del desfase pasa de 40 ms, o tras una pausa, la música vuelve a buscar su posición con un cruce de 50 ms. Medido en Unreal (Tests/guiones_interfaz/sonido.txt): 8 ms como máximo en París y 32 ms en la Plaza Mayor.
+ Origen: grabaciones de instrumentos reales de dominio público (CC0): VCSL y VSCO-2-CE de sgossner, spanish-classical-guitar y button-accordion-HN de freepats, aliexpress-erhu de sfzinstruments y RPG Audio de Kenney. Melodía, arreglos y código, escritos con Claude; declararlo en Steam. No hay audio de generadores de IA.
++
++# Volver a jugar (26-12-2026)
++Revancha .45 (en vez de Boton) · Repeticion .40 al empezar la peor caída · Camara_Lenta .30 cuando la repetición se frena · Todas_Caen .50 en vez de Caida, y sin Porrazo 1,2 s · Queso_Escapa_1 a 3 .20, 0,25 s después de Caida · Queso_Llega .40 · Vas_Bronce, Vas_Plata y Vas_Oro .45 en vez de Control; en la cueva sigue Leccion · Desafio .50 y Premio .45 al aparecer el final, el segundo 1,3 s después si van los dos. Al saltar una repetición, Camara_Lenta y Todas_Caen se cortan en 80 ms. El fantasma no suena a propósito.
++Mismos bancos CC0 de los sonidos por lugar, más los chillidos propios Raton y Caida; código escrito con Claude. S_Olas está rehecho.

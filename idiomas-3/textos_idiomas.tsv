@@ -1,0 +1,265 @@
+clave	es	en	pt	ja	zh
+Idioma			Português (Brasil)	日本語	简体中文
+Decimal			,	.	.
+LetraTitulo			Chango-Regular.ttf	DelaGothicOne-Regular.ttf	NotoSansSC-Black.ttf
+LetraNegrita			Rubik-700.ttf	MPLUSRounded1c-ExtraBold.ttf	NotoSansSC-Bold.ttf
+LetraTexto			Rubik-500.ttf	MPLUSRounded1c-Medium.ttf	NotoSansSC-Medium.ttf
+UiPlay			Jogar	プレイ	开始游戏
+UiPlayHint			{0}, seu melhor tempo é {1}	{0}　ベストタイム {1}	{0}，最佳成绩 {1}
+UiPlayFirst			Comece por {0}	まずは「{0}」から	从“{0}”开始
+UiFriends			Com amigos	みんなで遊ぶ	好友同乐
+UiFriendsHint			De 2 a 4 na mesma tela	1つの画面で2〜4人プレイ	2到4人同屏游玩
+UiGarage			Roda e ratinho	カスタマイズ	自定义
+UiSettings			Opções	設定	设置
+UiQuit			Sair	ゲームを終了	退出游戏
+UiMove			Mover	移動	移动
+UiChoose			Escolher	決定	确定
+UiBack			Voltar	戻る	返回
+UiChange			Mudar	変更	更改
+UiWhereTo			Para onde vamos?	どこへ行く？	去哪儿？
+UiBitsOf			{0} de {1}	{0} / {1}	{0} / {1}
+UiChangePlace			Mudar de lugar	場所を変える	切换地点
+UiBalanceEasy			Modo: Relaxado	モード：リラックス	模式：轻松
+UiBalanceReal			Modo: Realista	モード：リアル	模式：真实
+UiDifficulty			Dificuldade {0} de 5	難易度 {0} / 5	难度 {0} / 5
+UiDifficultyShort			{0} de 5, {1}	{0} / 5　{1}	{0} / 5　{1}
+UiGradeBoth	{0}, {1}	{0}, {1}	{0}, {1}	{0}（{1}）	{0}（{1}）
+UiGrade1			Fresco	フレッシュ	鲜酪
+UiGrade2			Macio	若熟成	嫩酪
+UiGrade3			Meia cura	中熟成	半熟成
+UiGrade4			Curado	熟成	熟成
+UiGrade5			Envelhecido	長期熟成	陈年
+UiLevel1			para aprender	入門	入门
+UiLevel2			fácil	やさしい	简单
+UiLevel3			médio	ふつう	普通
+UiLevel4			difícil	むずかしい	困难
+UiLevel5			especialista	上級者向け	专家
+UiYourBest			Seu recorde	自己ベスト	个人最佳
+UiBits			Queijinhos	チーズ	奶酪块
+UiGold			Ouro	金メダル	金牌
+UiMouse			Ratinho	ネズミ	老鼠
+UiWheel			Roda	ホイール	轮子
+UiSpeed			Velocidade	スピード	速度
+UiJump			Pulo	ジャンプ	跳跃
+UiBalance			Equilíbrio	バランス	平衡
+UiCountOf			{0} de {1}	{0} / {1}	{0} / {1}
+UiPause			Pausa	ポーズ	暂停
+UiPauseInfo			{0}, {1}, {2}	{0}　{1}　{2}	{0}，{1}，{2}
+UiFalls0			sem quedas	落下なし	没有摔倒
+UiFalls1			1 queda	落下1回	摔倒1次
+UiFallsN			{0} quedas	落下{0}回	摔倒{0}次
+UiResume			Continuar	つづける	继续
+UiLastCheck			Voltar ao último checkpoint	チェックポイントに戻る	返回上一个检查点
+UiStartOver			Recomeçar	最初からやり直す	重新开始
+UiOtherPlace			Escolher outro lugar	別の場所を選ぶ	选择其他地点
+UiMainMenu			Menu principal	メインメニュー	主菜单
+UiArrived			Você chegou!	ゴール！	到达终点！
+UiNewRecord			Novo recorde!	新記録！	新纪录！
+UiLessTime			{0} s a menos	{0}秒短縮	快了{0}秒
+UiYourBestIs			Seu recorde: {0}	自己ベスト：{0}	个人最佳：{0}
+UiMissingFor			Faltaram {0} s para {1}.	{1}まであと{0}秒！	距离{1}还差{0}秒。
+UiTheGold			o ouro	金メダル	金牌
+UiTheSilver			a prata	銀メダル	银牌
+UiTheBronze			o bronze	銅メダル	铜牌
+UiAllMedals			O ouro é seu. Mais curado, impossível.	金メダル獲得！これ以上の熟成はありません。	金牌到手！没有比这更醇的奶酪了。
+UiNextPlace			Próximo lugar	次の場所へ	下一个地点
+UiAgain			Repetir	もう一度	再玩一次
+UiPlaces			Lugares	場所を選ぶ	选择地点
+UiTabGame			Jogo	ゲーム	游戏
+UiTabSound			Som	サウンド	声音
+UiTabImage			Vídeo	映像	画面
+UiTabControls			Controles	操作	操控
+UiOtherTab			Outra aba	タブ切り替え	切换标签
+UiVolumeAll			Volume geral	全体の音量	主音量
+UiVolumeMusic			Música	音楽	音乐
+UiVolumeSfx			Efeitos	効果音	音效
+UiPercent			{0}%	{0}%	{0}%
+UiWindow			Tela	画面モード	显示模式
+UiResolution			Resolução	解像度	分辨率
+UiQuality			Qualidade	画質	画质
+UiVSync			Sincronização vertical	垂直同期	垂直同步
+UiVSyncHint			Evita cortes na imagem	画面のズレ（ティアリング）を防ぎます	防止画面撕裂
+UiApply			Aplicar vídeo	映像設定を適用	应用画面设置
+UiApplyHint			As mudanças desta aba aparecem ao aplicar	このタブの変更は「適用」すると反映されます	本页的更改在应用后生效
+UiFullscreen			Tela cheia	フルスクリーン	全屏
+UiBorderless			Sem bordas	ボーダーレス	无边框
+UiWindowed			Janela	ウィンドウ	窗口
+UiLow			Baixa	低	低
+UiMedium			Média	中	中
+UiHigh			Alta	高	高
+UiEpic			Épica	最高	极高
+UiYes			Sim	オン	开
+UiNo			Não	オフ	关
+UiLanguage			Idioma	言語	语言
+UiLanguageHint			Language	Language	Language
+UiMode			Modo de jogo	ゲームモード	游戏模式
+UiModeHint			Relaxado ajuda você a não cair. No Realista, é tudo com você	リラックスはバランスを補助。リアルは補助なしです	轻松模式会帮你保持平衡，真实模式全靠自己
+UiEasy			Relaxado	リラックス	轻松
+UiReal			Realista	リアル	真实
+UiMeter			Medidor de equilíbrio	バランスメーター	平衡指示器
+UiMeterHint			Quando aparece ao lado do ratinho	ネズミの横に表示するタイミング	何时显示在老鼠旁边
+UiMeterAuto			Automático	自動	自动
+UiMeterAlways			Sempre	常に表示	始终显示
+UiMeterNever			Nunca	表示しない	从不显示
+UiShake			Tremor da câmera	カメラの揺れ	镜头晃动
+UiHints			Dicas na tela	画面のヒント	屏幕提示
+UiKeyboard			Teclado	キーボード	键盘
+UiPad			Controle	コントローラー	手柄
+UiCtlRoll			Rodar e frear	前進・ブレーキ	前进与刹车
+UiCtlTurn			Virar	曲がる	转向
+UiCtlJump			Pular: segure e solte	ジャンプ：長押しして離す	跳跃：按住后松开
+UiCtlLean			Equilíbrio	バランス	平衡
+UiCtlCamera			Câmera	カメラ	镜头
+UiCtlRetry			Voltar ao último checkpoint	チェックポイントに戻る	返回检查点
+UiCtlRestart			Recomeçar	最初からやり直す	重新开始
+UiCtlPause			Pausa	ポーズ	暂停
+UiKeyRoll			W e S	W / S	W / S
+UiKeyTurn			A e D	A / D	A / D
+UiKeySpace			Espaço	スペース	空格
+UiKeyLean			Q e E	Q / E	Q / E
+UiPadRoll			RT e LT	RT / LT	RT / LT
+UiPadStick			Alavanca esquerda	左スティック	左摇杆
+UiPadLean			LB e RB	LB / RB	LB / RB
+UiPadView			View	View	View
+UiPadMenu			Menu	Menu	Menu
+UiKeyEnter			Enter	Enter	Enter
+UiKeyEsc			Esc	Esc	Esc
+UiKeyTab			Tab	Tab	Tab
+UiTipRoll			Role para a frente	前に転がろう	向前滚动
+UiTipTurn			Vire	曲がろう	转向
+UiTipJump			Segure e solte na zona branca para pular mais alto	長押しして、白いゾーンで離すと高くジャンプ	按住，在白色区域松开可以跳得更高
+UiTipRight			Você está caindo para a direita: endireite	右に傾いています。立て直そう！	正在向右倒，快扶正！
+UiTipLeft			Você está caindo para a esquerda: endireite	左に傾いています。立て直そう！	正在向左倒，快扶正！
+UiFriendsRules			Plaza Mayor, Madri. Sempre há um arco a menos que ratinhos. Ganha quem chegar a {0} pontos.	マドリードのマヨール広場。アーチはいつもネズミより1つ少ない。先に{0}ポイント取れば勝ち！	马德里的马约尔广场。拱门总比老鼠少一个，先得{0}分者获胜。
+UiSeatKeysA			Teclado: A, D e Espaço	キーボード：A / D / スペース	键盘：A、D 和空格
+UiSeatKeysB			Teclado: setas e Enter	キーボード：矢印キー / Enter	键盘：方向键和 Enter
+UiSeatPad			Controle {0}	コントローラー{0}	手柄 {0}
+UiSeatFree			Entrar: Espaço, Enter ou A	スペース、Enter、Aで参加	按空格、Enter 或 A 加入
+UiSeatPicking			Escolhendo ratinho…	ネズミを選択中…	正在选老鼠…
+UiSeatReady			Pronto	準備OK	已准备
+UiSeatBot			Jogador da máquina	コンピューター	电脑玩家
+UiSeatEmpty			Vaga livre	空席	空位
+UiStart			Começar	スタート	开始
+UiReady			Entrar / Pronto	参加 / 準備OK	加入 / 准备
+UiChangeMouse			Mudar ratinho	ネズミを変える	更换老鼠
+UiMatchPoint			{0} a um ponto da vitória	{0}がマッチポイント！	{0}的赛点！
+UiMatchPointMany			Ponto decisivo	マッチポイント！	赛点！
+UiWins			{0} venceu!	{0}の勝ち！	{0}获胜！
+UiRematch			Revanche	もう一回勝負	再来一局
+UiChangeMice			Mudar ratinhos	ネズミを変える	更换老鼠
+UiPoints			{0} pontos	{0}ポイント	{0}分
+UiPoint1			1 ponto	1ポイント	1分
+UiPlazaName			Plaza Mayor	マヨール広場	马约尔广场
+UiPlazaHint			Passe pelos arcos	アーチをくぐろう	冲过拱门
+UiRaceName			Corrida	レース	竞速
+UiRaceRules			Todos na mesma pista, e vale empurrar. Ganha quem chegar primeiro; os outros têm mais {0} segundos.	全員同じコースで、押し合いもOK。最初にゴールすれば勝ち！残りのネズミはあと{0}秒。	所有人同场竞速，可以互相推挤。最先到终点者获胜，其他人还有{0}秒。
+UiChangeGame			Mudar de jogo	ゲームを変える	切换玩法
+UiNeedTwo			São necessárias duas pessoas	2人以上で遊べます	至少需要两名玩家
+UiRaceIn			Corrida: {0}	レース：{0}	竞速：{0}
+UiPlace1			1º	1位	第1
+UiPlace2			2º	2位	第2
+UiPlace3			3º	3位	第3
+UiPlace4			4º	4位	第4
+UiGo			Já!	スタート！	出发！
+UiWaitOthers			Esperando os outros	ほかのネズミを待っています	等待其他玩家
+UiLiftTitle			Atalho!	ショートカット！	捷径！
+UiLiftText			Você volta um checkpoint à frente	1つ先のチェックポイントから再開	从前面一个检查点重新出发
+UiFirstHome			{0} já chegou!	{0}がゴール！	{0}已到达终点！
+UiTimeLeft			Faltam {0} segundos	残り{0}秒	还剩{0}秒
+UiNotArrived			Não chegou	ゴールならず	未完成
+UiBotName			{0} (máquina)	{0}（CPU）	{0}（电脑）
+UiKeyBackspace			Backspace	Backspace	Backspace
+UiKeyboard2			Setas (com amigos)	矢印キー（みんなで）	方向键（好友同乐）
+UiKeyRoll2			Cima e baixo	上 / 下	上 / 下
+UiKeyTurn2			Esquerda e direita	左 / 右	左 / 右
+UiKeyLean2			N e M	N / M	N / M
+UiCuevaName			A caverna	洞窟	洞穴
+UiCuevaText			A casa da Migalha. Aprenda a rodar, virar e pular.	クラムのおうち。転がる、曲がる、跳ぶを覚えよう。	碎碎的家。学会滚动、转向和跳跃。
+UiParisName			Paris	パリ	巴黎
+UiParisText			Telhados ao entardecer, dois cestos com roldana e um balão que leva você.	夕暮れの屋根、2つの滑車のかご、そして気球の旅。	黄昏的屋顶、两只滑轮吊篮，还有载你飞行的热气球。
+UiRelojeroName			O relojoeiro	時計職人	钟表匠
+UiRelojeroText			Engrenagens que giram e pêndulos que varrem o caminho.	回る歯車と、道をなぎ払う振り子。	转动的齿轮，横扫道路的钟摆。
+UiJaponName			Japão	日本	日本
+UiJaponText			Bambus que levantam você e um gato gigante que dá uma patinha.	持ち上げてくれる竹と、手を貸してくれる巨大な猫。	把你托起的竹筒，还有伸爪相助的巨猫。
+UiChinaName			China	中国	中国
+UiChinaText			O caminho é um dragão de papel, e ele não para quieto.	道は紙の龍。じっとしていません。	脚下的路是一条纸龙，它可不会老实待着。
+UiCielo1Name			A valsa do céu	空のワルツ	天空圆舞曲
+UiCielo1Text			Um acordeão gigante entre as nuvens. Mova-se no ritmo da valsa.	雲に浮かぶ巨大なアコーディオン。ワルツに合わせて進もう。	云间的巨型手风琴，跟着圆舞曲的节拍前进。
+UiCielo2Name			A valsa do céu II	空のワルツ II	天空圆舞曲 II
+UiCielo2Text			Sob a aurora, os botões afundam no ritmo da valsa.	オーロラの下、ワルツに合わせてボタンが沈む。	极光之下，琴键随圆舞曲起落。
+UiCielo3Name			A valsa do céu III	空のワルツ III	天空圆舞曲 III
+UiCielo3Text			Só para especialistas: chegue antes do sol.	上級者向け。日の出より先にたどり着こう。	仅限高手：赶在日出之前到达。
+UiNocheName			Paris à noite	夜のパリ	巴黎之夜
+UiNocheText			Os mesmos telhados, sem luz e sem perdão.	同じ屋根でも、明かりなし、容赦なし。	同样的屋顶，没有灯光，毫不留情。
+LevelParis			Sobre os telhados de Paris	パリの屋根の上	巴黎屋顶之上
+LevelKitchen			A cozinha	キッチン	厨房
+LevelClouds			Acima das nuvens	雲の上	云端之上
+LevelParisHint			Um gato, um balão e um gramofone gigante	猫と気球と巨大な蓄音機	一只猫、一个热气球和一台巨型留声机
+LevelKitchenHint			Livros, panelas e um bolo	本と鍋とケーキ	书本、锅子和蛋糕
+LevelCloudsHint			Tábuas, pulos e pêndulos	板とジャンプと振り子	木板、跳跃和钟摆
+WheelCheese			Queijo	チーズ	奶酪
+WheelCap			Tampinha	王冠	瓶盖
+WheelChip			Ficha	チップ	筹码
+WheelDonut			Rosquinha	ドーナツ	甜甜圈
+WheelCheeseHint			Equilibrada	バランス型	均衡
+WheelCapHint			Rápida e nervosa	速いけど気まぐれ	速度快，难驾驭
+WheelChipHint			Pula mais alto	高くジャンプ	跳得更高
+WheelDonutHint			Lenta e estável	遅いけど安定	慢而稳
+MouseCrumb			Migalha	クラム	碎碎
+MouseCinnamon			Canela	シナモン	肉桂
+MouseSmoke			Fumaça	スモーキー	小灰
+MouseCocoa			Cacau	ココア	可可
+Go			Bora rolar!	転がれ！	滚起来！
+Ouch1			Ai!	いてっ！	哎哟！
+Ouch2			Opa!	おっと！	哎呀！
+Ouch3			Pro chão!	すってん！	摔倒啦！
+Lost			Aperte F (ou X no controle) para voltar	F（コントローラーはX）で戻る	按 F（手柄按 X）返回
+Checkpoint			Checkpoint	チェックポイント	检查点
+GoalReached			Chegada!	ゴール！	终点！
+RoofDown			Telhado abaixo!	屋根から落ちた！	掉下屋顶啦！
+DuelTwo			Um arco, dois ratinhos	アーチ1つ、ネズミ2匹	一个拱门，两只老鼠
+DuelMore			{0} arcos, {1} ratinhos	アーチ{0}つ、ネズミ{1}匹	{0}个拱门，{1}只老鼠
+Stomp			Pisão!	踏みつけ！	踩扁！
+DuelTie			Empate! Mais um ponto	同点！あと1ポイント	平局！再决一分
+DuelWin			Jogador {0} venceu!	プレイヤー{0}の勝ち！	玩家{0}获胜！
+LevelWaltz1			A valsa do céu	空のワルツ	天空圆舞曲
+LevelWaltz2			A valsa do céu II	空のワルツ II	天空圆舞曲 II
+LevelWaltz3			A valsa do céu III	空のワルツ III	天空圆舞曲 III
+LevelClock			O relojoeiro	時計職人	钟表匠
+LevelWaltz1Hint			Role sobre um acordeão gigante	巨大なアコーディオンの上を転がろう	在巨型手风琴上滚动
+LevelWaltz2Hint			Botões que afundam sob a aurora	オーロラの下で沈むボタン	极光下起落的琴键
+LevelWaltz3Hint			Só para especialistas: chegue antes do sol	上級者向け。日の出より先にたどり着こう	仅限高手：赶在日出之前到达
+LevelClockHint			Pêndulos, engrenagens e uma valsa à meia-noite	振り子と歯車と真夜中のワルツ	钟摆、齿轮和午夜圆舞曲
+LevelCave			A caverna	洞窟	洞穴
+LevelCaveHint			A casa da Migalha: aprenda a rodar e a pular	クラムのおうち。転がり方と跳び方を覚えよう	碎碎的家：学会滚动和跳跃
+UiLessonLean			Não caia para o lado	横に倒れないで	别往旁边倒
+UiLessonBrake			Freie e espere	ブレーキをかけて待とう	刹车，等一等
+UiLessonJump			Toque e solte para pular	押して離すとジャンプ	按一下松开即可跳跃
+UiLessonCharge			Segure e solte: quanto mais tempo, mais longe	長押しして離す。長いほど遠くへ跳べる	按住后松开：按得越久，跳得越远
+UiLessonAll			O último! Pegue impulso e pule longe	これで最後！助走をつけて大ジャンプ	最后一关！加速，然后远远一跳
+UiPuertoName			O porto dos morros	丘の港	山城海港
+UiPuertoText			Toldos que se abrem com a luz do farol e um funicular ao entardecer.	灯台の光で開く日よけと、夕暮れのケーブルカー。	随灯塔光束展开的遮阳篷，还有黄昏的缆车。
+LevelHarbor			O porto dos morros	丘の港	山城海港
+LevelHarborHint			Siga a luz do farol	灯台の光を追いかけよう	跟着灯塔的光走
+LevelJapan			Japão ao amanhecer	夜明けの日本	黎明的日本
+LevelJapanHint			Bambus que fazem toc e um gato bem grande	コンと鳴る竹と、とても大きな猫	咚咚作响的竹筒和一只大大的猫
+LevelChina			O dragão de papel	紙の龍	纸龙
+LevelChinaHint			O dorso dele não para quieto	その背中はじっとしていない	它的脊背动个不停
+LevelGrandma			A cozinha da vovó	おばあちゃんの台所	奶奶的厨房
+LevelGrandmaHint			Chuva, pão torrado e uma valsa no rádio	雨とトーストと、ラジオのワルツ	雨声、烤面包和收音机里的圆舞曲
+UiAbuelaName			A cozinha da vovó	おばあちゃんの台所	奶奶的厨房
+UiAbuelaText			Tampas com vapor, uma torradeira e um rádio que toca a valsa.	湯気で浮くふた、トースター、ワルツが流れるラジオ。	被蒸汽顶起的锅盖、烤面包机和播放圆舞曲的收音机。
+UiDemoTag			DEMO	体験版	试玩版
+UiFullGame			No jogo completo	製品版で遊べます	完整版中开放
+UiWishlist			Lista de desejos	ウィッシュリストに追加	加入愿望单
+UiThanksTitle			Obrigado por jogar!	遊んでくれてありがとう！	感谢游玩！
+UiThanksText			A demo termina aqui. No jogo completo, a viagem da Migalha continua por estes lugares.	体験版はここまで。製品版では、クラムの旅がこれらの場所へ続きます。	试玩版到此结束。在完整版中，碎碎的旅程将继续前往这些地方。
+UiThanksWish			Gostou? Adicione Cheesy Does It à sua lista de desejos no Steam.	気に入ったら、SteamでCheesy Does Itをウィッシュリストに追加してください。	喜欢吗？欢迎在 Steam 上将 Cheesy Does It 加入愿望单。
+UiCredits			Créditos	クレジット	制作信息
+UiCreditsEngine			Motor	エンジン	引擎
+UiCreditsEngineText			Cheesy Does It uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere. Unreal® Engine, Copyright 1998-2027, Epic Games, Inc. All rights reserved.	Cheesy Does It uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere. Unreal® Engine, Copyright 1998-2027, Epic Games, Inc. All rights reserved.	Cheesy Does It uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere. Unreal® Engine, Copyright 1998-2027, Epic Games, Inc. All rights reserved.
+UiCreditsFonts			Fontes	フォント	字体
+UiCreditsFontsText	Chango: Copyright (c) 2011 Fontstage. Rubik: Copyright 2015 The Rubik Project Authors. Dela Gothic One: Copyright 2020 The Dela Gothic Project Authors. Rounded M+ 1c: Copyright 2016 The Rounded M+ Project Authors. Noto Sans SC: Copyright 2014-2021 Adobe. Todas con la SIL Open Font License 1.1, que está en la carpeta Licencias del juego.	Chango: Copyright (c) 2011 Fontstage. Rubik: Copyright 2015 The Rubik Project Authors. Dela Gothic One: Copyright 2020 The Dela Gothic Project Authors. Rounded M+ 1c: Copyright 2016 The Rounded M+ Project Authors. Noto Sans SC: Copyright 2014-2021 Adobe. All under the SIL Open Font License 1.1, included in the Licencias folder of the game.	Chango: Copyright (c) 2011 Fontstage. Rubik: Copyright 2015 The Rubik Project Authors. Dela Gothic One: Copyright 2020 The Dela Gothic Project Authors. Rounded M+ 1c: Copyright 2016 The Rounded M+ Project Authors. Noto Sans SC: Copyright 2014-2021 Adobe. Todas com a SIL Open Font License 1.1, que está na pasta Licencias do jogo.	Chango: Copyright (c) 2011 Fontstage. Rubik: Copyright 2015 The Rubik Project Authors. Dela Gothic One: Copyright 2020 The Dela Gothic Project Authors. Rounded M+ 1c: Copyright 2016 The Rounded M+ Project Authors. Noto Sans SC: Copyright 2014-2021 Adobe. すべてSIL Open Font License 1.1。ライセンスはゲームのLicenciasフォルダーにあります。	Chango: Copyright (c) 2011 Fontstage. Rubik: Copyright 2015 The Rubik Project Authors. Dela Gothic One: Copyright 2020 The Dela Gothic Project Authors. Rounded M+ 1c: Copyright 2016 The Rounded M+ Project Authors. Noto Sans SC: Copyright 2014-2021 Adobe. 均采用 SIL Open Font License 1.1，许可文件位于游戏的 Licencias 文件夹。
+UiCreditsSounds			Instrumentos	楽器	乐器
+UiCreditsSoundsText			Gravações em domínio público (CC0) de VCSL, VSCO 2 CE, FreePats, sfzinstruments e Kenney. Obrigado!	VCSL、VSCO 2 CE、FreePats、sfzinstruments、Kenneyによるパブリックドメイン（CC0）の録音を使用しています。ありがとうございます！	使用了 VCSL、VSCO 2 CE、FreePats、sfzinstruments 和 Kenney 的公共领域（CC0）录音。谢谢！
+UiPadLost			Um controle foi desconectado. Reconecte-o ou use outro.	コントローラーの接続が切れました。つなぎ直すか、別のものを使ってください。	手柄已断开。请重新连接或换一个手柄。

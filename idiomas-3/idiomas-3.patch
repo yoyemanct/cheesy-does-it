@@ -1,0 +1,43 @@
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+index 7753db6..1c7e8f3 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+@@ -83,7 +83,7 @@ namespace rcui
+ 	// la puntuación de cierre nunca empieza una línea y la de apertura nunca la termina.
+ 	std::vector<std::string> Pieces(const std::string& S)
+ 	{
+-		static const std::string Closing = "、。，．：；！？）」』】〉》…ー々ぁぃぅぇぉっゃゅょァィゥェォッャュョ％", Opening = "（「『【〈《";
++		static const std::string Closing = "、。，．：；！？）」』】〉》…ー々ぁぃぅぇぉっゃゅょァィゥェォッャュョ％”’・～〜", Opening = "“‘（「『【〈《";
+ 		std::vector<std::string> Out;
+ 		std::string Word;
+ 		bool bWideBefore = false, bOpenBefore = false;
+@@ -680,7 +680,7 @@ namespace rcui
+ 			TY += Para(L.Text, TX, TY, TW, EFont::Text, 26, Wine) + 14;
+ 			Wedges(TX + 25, TY + 36, 50, L.Grade);
+ 			Str(T(EText::Difficulty, {std::to_string(L.Grade)}), TX + 64, TY + 18, EFont::Bold, 27, Wine, 0, TW - 64);
+-			Str(T(GradeName(L.Grade)) + ", " + T(GradeHint(L.Grade)), TX + 64, TY + 54, EFont::Text, 27, Wine, 0, TW - 64);
++			Str(Fill(T(EText::GradeBoth), {T(GradeName(L.Grade)), T(GradeHint(L.Grade))}), TX + 64, TY + 54, EFont::Text, 27, Wine, 0, TW - 64);
+ 			TY += 96;
+ 			// récord y oro juntos, que se comparan; los tres letreros, del mismo tamaño
+ 			const float Column[4] = {0, 154, 308, 440};
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl b/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
+index cdde31e..ff641e7 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
+@@ -19,6 +19,7 @@ RCT(BalanceEasy, "Modo: Relajado")
+ RCT(BalanceReal, "Modo: Real")
+ RCT(Difficulty, "Dificultad {0} de 5")
+ RCT(DifficultyShort, "{0} de 5, {1}")
++RCT(GradeBoth, "{0}, {1}")
+ RCT(Grade1, "Fresco")
+ RCT(Grade2, "Tierno")
+ RCT(Grade3, "Semicurado")
+@@ -205,7 +206,7 @@ RCT(Credits, "Créditos")
+ RCT(CreditsEngine, "Motor")
+ RCT(CreditsEngineText, "Cheesy Does It uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere. Unreal® Engine, Copyright 1998-2027, Epic Games, Inc. All rights reserved.")
+ RCT(CreditsFonts, "Letras")
+-RCT(CreditsFontsText, "Chango: Copyright (c) 2011 Fontstage. Rubik: Copyright 2015 The Rubik Project Authors. Las dos con la SIL Open Font License 1.1, que está en la carpeta Licencias del juego.")
++RCT(CreditsFontsText, "Chango: Copyright (c) 2011 Fontstage. Rubik: Copyright 2015 The Rubik Project Authors. Dela Gothic One: Copyright 2020 The Dela Gothic Project Authors. Rounded M+ 1c: Copyright 2016 The Rounded M+ Project Authors. Noto Sans SC: Copyright 2014-2021 Adobe. Todas con la SIL Open Font License 1.1, que está en la carpeta Licencias del juego.")
+ RCT(CreditsSounds, "Instrumentos")
+ RCT(CreditsSoundsText, "Grabaciones de dominio público (CC0) de VCSL, VSCO 2 CE, FreePats, sfzinstruments y Kenney. ¡Gracias!")
+ RCT(PadLost, "Se desconectó un mando. Vuelve a conectarlo o usa otro.")

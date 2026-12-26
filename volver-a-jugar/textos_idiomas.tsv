@@ -1,0 +1,45 @@
+clave	es	en	pt	ja	zh
+UiGarage	Ratón y queso		Ratinho e queijo		
+UiDaily	Desafío del día	Daily Challenge	Desafio do dia	今日のチャレンジ	每日挑战
+UiGoalTime	Llega en {0} o menos	Finish in {0} or less	Chegue em {0} ou menos	{0}以内にゴールしよう	在{0}内到达终点
+UiGoalClean	Llega sin caerte ni una vez	Finish without falling	Chegue sem cair nenhuma vez	一度も落ちずにゴールしよう	一次不摔到达终点
+UiGoalBits	Junta todos los quesitos y llega	Get every cheese bit and finish	Junte todos os queijinhos e chegue	チーズを全部集めてゴールしよう	集齐所有奶酪块并到达终点
+UiDailyDone	Cumplido por hoy	Done for today	Cumprido por hoje	本日は達成済み	今日已完成
+UiDailyRules	El mismo desafío para todos. Cambia cada día.	The same challenge for everyone. It changes every day.	O mesmo desafio para todos. Muda todo dia.	全員が同じチャレンジに挑戦。毎日変わります。	所有人挑战相同，每天更换。
+UiDailyBack	¡Cumplido! Mañana hay otro.	Done! There's a new one tomorrow.	Cumprido! Amanhã tem outro.	達成！明日は新しいチャレンジが待っています。	已完成！明天还有新的挑战。
+UiDailyStreak	{0} días seguidos	{0} days in a row	{0} dias seguidos	{0}日連続	连续{0}天
+UiDailyStreak1	1 día cumplido	1 day done	1 dia cumprido	1日達成	已完成1天
+UiDailyLongest	Tu mejor racha: {0} días	Your best streak: {0} days	Sua melhor sequência: {0} dias	最長記録：{0}日	最长连续：{0}天
+UiDailyHours	Quedan {0} h	{0} h left	Faltam {0} h	残り{0}時間	还剩{0}小时
+UiDailyMinutes	Quedan {0} min	{0} min left	Faltam {0} min	残り{0}分	还剩{0}分钟
+UiDailyMade	¡Desafío cumplido!	Challenge complete!	Desafio cumprido!	チャレンジ達成！	挑战成功！
+UiDailyMissed	Te faltaron {0} s para el desafío.	You missed the challenge by {0} s.	Faltaram {0} s para o desafio.	チャレンジ達成まであと{0}秒！	距离挑战目标还差{0}秒。
+UiDailyNotYet	Todavía no: {0}	Not yet: {0}	Ainda não: {0}	まだ未達成：{0}	尚未完成：{0}
+UiGhost	Fantasma	Ghost	Fantasma	ゴースト	幽灵
+UiGhostHint	Tu mejor carrera, para correr contra ella	Race against your best run	Corra contra a sua melhor corrida	自己ベストの走りと競争	与自己的最佳记录赛跑
+UiReplay	Repetición	Replay	Replay	リプレイ	回放
+UiWorstFall	La peor caída	Worst fall	A pior queda	最悪の転倒	最惨一摔
+UiPushedBy	Empujón de {0}	Pushed by {0}	Empurrão de {0}	{0}に押された！	被{0}推下去
+UiSkip	Saltar	Skip	Pular	スキップ	跳过
+UiCheese	Queso	Cheese	Queijo	チーズ	奶酪
+UiScarf	Bufanda	Scarf	Cachecol	マフラー	围巾
+UiNeedPoints	tienes {0} de {1} puntos	{0} of {1} points	você tem {0} de {1} pontos	{0} / {1} ポイント	{0} / {1} 分
+UiNeedGolds	tienes {0} de {1} oros	{0} of {1} golds	você tem {0} de {1} ouros	金メダル {0} / {1}	金牌 {0} / {1}
+UiNeedStreak	desafío del día: {0} de {1} días seguidos	daily challenge: {0} of {1} days in a row	desafio do dia: {0} de {1} dias seguidos	今日のチャレンジ：{0} / {1}日連続	每日挑战：连续 {0} / {1} 天
+UiPrizeRules	Puntos por lugar: bronce 1, plata 2, oro 3	Points per place: bronze 1, silver 2, gold 3	Pontos por lugar: bronze 1, prata 2, ouro 3	場所ごとのポイント：銅1、銀2、金3	每个地点的分数：铜牌1，银牌2，金牌3
+UiWonCheese	¡Queso nuevo: {0}!	New cheese: {0}!	Queijo novo: {0}!	新しいチーズ：{0}！	新奶酪：{0}！
+UiWonScarf	¡Bufanda nueva: {0}!	New scarf: {0}!	Cachecol novo: {0}!	新しいマフラー：{0}！	新围巾：{0}！
+Award_queso_campo	De campo	Farmhouse	Da fazenda	農家のチーズ	农家奶酪
+Award_queso_luna	Luna	Moon	Lua	月のチーズ	月亮奶酪
+Award_queso_brasa	Brasa	Ember	Brasa	炎のチーズ	火焰奶酪
+Award_queso_cera	Cera roja	Red wax	Cera vermelha	赤ワックスのチーズ	红蜡奶酪
+Award_queso_noche	Noche	Midnight	Noite	夜のチーズ	夜色奶酪
+Award_queso_oro	Oro	Golden	Ouro	黄金のチーズ	黄金奶酪
+Award_bufanda_propia	La de siempre	The usual	A de sempre	いつもの	平时那条
+Award_bufanda_mostaza	Mostaza	Mustard	Mostarda	マスタード	芥末黄
+Award_bufanda_menta	Menta	Mint	Menta	ミント	薄荷绿
+Award_bufanda_cereza	Cereza	Cherry	Cereja	チェリー	樱桃红
+Award_bufanda_lavanda	Lavanda	Lavender	Lavanda	ラベンダー	薰衣草紫
+Award_bufanda_diario	Mandarina	Tangerine	Tangerina	みかん	橘子橙
+Award_bufanda_semana	Mar	Ocean	Mar	オーシャン	海洋蓝
+Award_bufanda_oro	Oro	Gold	Ouro	ゴールド	金色

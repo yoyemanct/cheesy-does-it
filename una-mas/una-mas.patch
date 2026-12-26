@@ -1,0 +1,1328 @@
+diff --git a/Source/CheesyDoesIt/RCCore/RCAwards.cpp b/Source/CheesyDoesIt/RCCore/RCAwards.cpp
+index c242587..7b1bcd2 100644
+--- a/Source/CheesyDoesIt/RCCore/RCAwards.cpp
++++ b/Source/CheesyDoesIt/RCCore/RCAwards.cpp
+@@ -40,6 +40,32 @@ namespace rc
+ 		return T <= M->Gold ? 3 : T <= M->Silver ? 2 : T <= M->Bronze ? 1 : 0;
+ 	}
+ 
++	int PaceFor(const std::string& Place, int Check, double Time)
++	{
++		// parte de una vuelta limpia que se lleva al tocar cada control, medida con los guiones de Tests/guiones. Si cambia un recorrido, volver a medir
++		static const struct { const char* Id; std::vector<double> Parts; } All[] = {
++			{"cueva", {0.124, 0.307, 0.390, 0.444, 0.727, 0.793, 0.831, 0.910}},
++			{"paris", {0.120, 0.199, 0.332, 0.507, 0.665, 0.835, 0.888, 0.959}},
++			{"cielo1", {0.181, 0.322, 0.470, 0.669, 0.771, 0.920}},
++			{"cielo2", {0.167, 0.252, 0.389, 0.500, 0.709, 0.790, 0.914}},
++			{"cielo3", {0.149, 0.223, 0.347, 0.438, 0.663, 0.734, 0.831, 0.928}},
++			{"relojero", {0.209, 0.527, 0.806, 0.889}},
++			{"puerto", {0.106, 0.352, 0.601, 0.720, 0.918}},
++			{"japon", {0.113, 0.250, 0.398, 0.504, 0.737, 0.824}},
++			{"china", {0.106, 0.176, 0.231, 0.423, 0.552}},
++			{"abuela", {0.114, 0.201, 0.310, 0.469, 0.562, 0.862}},
++		};
++		const MedalTimes* M = MedalsOf(Place);
++		if (!M || Check < 0 || Time <= 0) return 0;
++		for (const auto& One : All)
++		{
++			if (Place != One.Id || static_cast<size_t>(Check) >= One.Parts.size()) continue;
++			const double Part = One.Parts[static_cast<size_t>(Check)] * 1.03; // algo de manga ancha: es para animar
++			return Time <= M->Gold * Part ? 3 : Time <= M->Silver * Part ? 2 : Time <= M->Bronze * Part ? 1 : 0;
++		}
++		return 0;
++	}
++
+ 	// ---------- premios ----------
+ 	const std::vector<Award>& AllAwards()
+ 	{
+diff --git a/Source/CheesyDoesIt/RCCore/RCAwards.h b/Source/CheesyDoesIt/RCCore/RCAwards.h
+index bef6477..4bc0d7f 100644
+--- a/Source/CheesyDoesIt/RCCore/RCAwards.h
++++ b/Source/CheesyDoesIt/RCCore/RCAwards.h
+@@ -11,6 +11,8 @@ namespace rc
+ 	struct MedalTimes { const char* Id; double Gold, Silver, Bronze; };
+ 	const std::vector<MedalTimes>& AllMedals();
+ 	const MedalTimes* MedalsOf(const std::string& Place);        // nulo = ese lugar no da medallas
++	// La mejor medalla que todavía se alcanza al tocar un control con ese tiempo: 0 = ninguna, o no se sabe. Es para animar: nunca decir que ya no llega
++	int PaceFor(const std::string& Place, int Check, double Time);
+ 	int MedalFor(const std::string& Place, double Time);         // 0 nada, 1 bronce, 2 plata, 3 oro; compara centésimas, como se ven en pantalla
+ 
+ 	// ---------- premios ----------
+diff --git a/Source/CheesyDoesIt/RCCore/RCRig.cpp b/Source/CheesyDoesIt/RCCore/RCRig.cpp
+index 1583e8a..c6d37dd 100644
+--- a/Source/CheesyDoesIt/RCCore/RCRig.cpp
++++ b/Source/CheesyDoesIt/RCCore/RCRig.cpp
+@@ -115,6 +115,11 @@ namespace rc
+ 		case EEvent::Fall:
+ 			Mouse.Alive.Cue(ECue::Fly, 0, 0, S.Falls + FallShift);
+ 			BeginFly(S);
++			if (bEscapes && !S.bDone && std::fabs(S.V) > 2.2)
++			{
++				Loose.Start(S);
++				bWheelGone = true;
++			}
+ 			break;
+ 		case EEvent::Respawn:
+ 		case EEvent::GetUp:
+@@ -125,8 +130,59 @@ namespace rc
+ 		}
+ 	}
+ 
++	void Runaway::Start(const Sim& S)
++	{
++		X = S.X; Y = S.Y; Z = S.Z; Yaw = S.Yaw; Spin = S.Spin;
++		V = S.V * 1.05;
++		VY = S.bGround ? 0 : S.VY;
++		Wobble = S.Side * 0.35;
++		Life = 5;
++		Size = 1;
++		bOn = true;
++		bHome = bArrived = false;
++	}
++
++	void Runaway::Step(const World& W, double Dt, bool bGoal)
++	{
++		bHome = false;
++		if (!bOn || Dt <= 0) return;
++		Life -= Dt;
++		if (Blocked(W, X, Y, Z)) Life = std::min(Life, 0.12); // una pieza móvil se le metió encima
++		Size = Clamp(Life / 0.35, 0.02, 1);
++		const int Pieces = std::max(1, static_cast<int>(std::ceil(Dt * 60))); // a pocos cuadros por segundo tampoco cruza una pared
++		const double H = Dt / Pieces;
++		for (int I = 0; I < Pieces; ++I)
++		{
++			Yaw += Wobble * H * 0.5;
++			V *= std::exp(-0.12 * H);
++			const double FX = std::sin(Yaw), FZ = -std::cos(Yaw), NX = X + FX * V * H, NZ = Z + FZ * V * H, Nose = Radius * Sign(V);
++			if (Blocked(W, NX + FX * Nose, Y, NZ + FZ * Nose) || Blocked(W, NX, Y, NZ))
++			{
++				V *= -0.55;
++				if (VY == 0) VY = 1.8;
++			}
++			else
++			{
++				X = NX;
++				Z = NZ;
++			}
++			VY -= Gravity * H;
++			Y += VY * H;
++			const double G = GroundAt(W, X, Z, Yaw, Y - VY * H + StepHeight);
++			if (G > -1e8 && Y <= G)
++			{
++				Y = G;
++				VY = VY < -3 ? -VY * 0.35 : 0;
++			}
++			Spin += V * H / Radius;
++		}
++		if (bGoal && !bArrived && W.Finish.bValid && Hypot(X - W.Finish.X, Z - W.Finish.Z) < W.Finish.R && std::fabs(Y - W.Finish.Y) < 0.6) bHome = bArrived = true;
++		if (Life <= 0 || Y < W.Floor - 6) bOn = false;
++	}
++
+ 	void PlayerRig::Update(Sim& S, EWheel Wheel, double Dt)
+ 	{
++		Loose.Step(*S.W, Dt, !S.bDone);
+ 		RigFrame& F = Frame;
+ 		F.bMouseHit = false;
+ 		F.Pos = {S.X, S.Y, S.Z};
+@@ -173,7 +229,7 @@ namespace rc
+ 				P.Y += FlyVel.Y * Dt;
+ 				P.Z += FlyVel.Z * Dt;
+ 				double G = S.Support(P.X, P.Z, P.Y + 0.7);
+-				const bool bOver = std::fabs(S.Phi) > 1.2 && Hypot(P.X - QX, P.Z - QZ) < Radius + 0.04;
++				const bool bOver = !bWheelGone && std::fabs(S.Phi) > 1.2 && Hypot(P.X - QX, P.Z - QZ) < Radius + 0.04;
+ 				if (bOver) G = std::max(G, S.Y + HW * 2); // cae sobre el queso, no dentro
+ 				if (FlyVel.Y < 0 && G > -1e8 && P.Y <= G)
+ 				{
+diff --git a/Source/CheesyDoesIt/RCCore/RCRig.h b/Source/CheesyDoesIt/RCCore/RCRig.h
+index 8948213..8ec6a47 100644
+--- a/Source/CheesyDoesIt/RCCore/RCRig.h
++++ b/Source/CheesyDoesIt/RCCore/RCRig.h
+@@ -72,10 +72,24 @@ namespace rc
+ 		bool bMouseHit = false;   // el ratón acaba de tocar el suelo
+ 	};
+ 
++	// El queso que sigue solo cuando el ratón se cae de lado. Solo dibujo: ni choca con nadie ni cuenta
++	struct Runaway
++	{
++		bool bOn = false, bHome = false;              // bHome: llegó a la meta en este cuadro
++		double X = 0, Y = 0, Z = 0, Yaw = 0, V = 0, VY = 0, Spin = 0, Wobble = 0, Life = 0, Size = 1;
++		void Start(const Sim& S);
++		void Step(const World& W, double Dt, bool bGoal);
++	private:
++		bool bArrived = false;
++	};
++
+ 	class PlayerRig
+ 	{
+ 	public:
+-		void Reset() { bFlying = false; Frame.bMouseInWorld = false; Frame.MousePos = {0, Radius * 2, 0}; Mouse.Alive.Turn = 0; }
++		bool bEscapes = false;                        // se le escapa el queso; apagado entre amigos, porque ahí el queso tumbado todavía estorba
++		Runaway Loose;
++		bool bWheelGone = false;                      // el queso del ratón está suelto: no dibujar el suyo
++		void Reset() { bFlying = false; bWheelGone = false; Frame.bMouseInWorld = false; Frame.MousePos = {0, Radius * 2, 0}; Mouse.Alive.Turn = 0; }
+ 		void OnEvent(const Event& E, const Sim& S);   // llamar con cada evento de la física; incluye BeginFly y Reset
+ 		void Gesture(EGesture What, double Seconds) { Mouse.Alive.Cue(ECue::Gesture, Seconds, 0, static_cast<int>(What)); }
+ 		void BeginFly(const Sim& S);
+diff --git a/Source/CheesyDoesIt/RCCore/RCSim.cpp b/Source/CheesyDoesIt/RCCore/RCSim.cpp
+index 55d5ce8..90b44b3 100644
+--- a/Source/CheesyDoesIt/RCCore/RCSim.cpp
++++ b/Source/CheesyDoesIt/RCCore/RCSim.cpp
+@@ -352,18 +352,18 @@ namespace rc
+ 		}
+ 	}
+ 
+-	double Sim::Support(double PX, double PZ, double Limit)
++	double GroundAt(const World& W, double X, double Z, double Yaw, double Limit, int* Which)
+ 	{
+ 		double Best = NoSupport;
+ 		int Index = -1;
+ 		const double SX = std::sin(Yaw), SZ = -std::cos(Yaw);
+ 		for (int I = -5; I <= 5; ++I)
+ 		{
+-			const double D = I * 0.104, QX = PX + SX * D, QZ = PZ + SZ * D;
++			const double D = I * 0.104, QX = X + SX * D, QZ = Z + SZ * D;
+ 			const double Lift = std::sqrt(Radius * Radius - D * D) - Radius;
+-			for (size_t J = 0; J < W->Cols.size(); ++J)
++			for (size_t J = 0; J < W.Cols.size(); ++J)
+ 			{
+-				const Collider& C = W->Cols[J];
++				const Collider& C = W.Cols[J];
+ 				if (C.Shape == EShape::Sphere || !Inside(C, QX, QZ)) continue;
+ 				const double H = TopAt(C, QZ);
+ 				if (H <= Limit && H + Lift > Best)
+@@ -373,10 +373,33 @@ namespace rc
+ 				}
+ 			}
+ 		}
+-		SupportIndex = Index;
++		if (Which) *Which = Index;
+ 		return Best;
+ 	}
+ 
++	bool Blocked(const World& W, double X, double Y, double Z)
++	{
++		for (const Collider& C : W.Cols)
++		{
++			if (C.Shape == EShape::Sphere)
++			{
++				const double DX = X - C.CX, DY = Y + Radius - C.CY, DZ = Z - C.CZ;
++				if (DX * DX + DY * DY + DZ * DZ < C.R * C.R) return true;
++			}
++			else if (Inside(C, X, Z) && TopAt(C, Z) > Y + StepHeight && C.Bot < Y + 2 * Radius) return true;
++		}
++		return false;
++	}
++
++	bool Fits(const World& W, double X, double Y, double Z, double Yaw, bool bGround)
++	{
++		for (const Collider& C : W.Cols)
++			if (C.Mover >= 0 && C.Shape != EShape::Sphere && Inside(C, X, Z) && TopAt(C, Z) > Y + StepHeight + 0.1 && C.Bot < Y + 1) return false;
++		return !bGround || std::fabs(GroundAt(W, X, Z, Yaw, Y + StepHeight) - Y) < 0.25;
++	}
++
++	double Sim::Support(double PX, double PZ, double Limit) { return GroundAt(*W, PX, PZ, Yaw, Limit, &SupportIndex); }
++
+ 	void Sim::Fall()
+ 	{
+ 		if (State != EState::Play) return;
+diff --git a/Source/CheesyDoesIt/RCCore/RCSim.h b/Source/CheesyDoesIt/RCCore/RCSim.h
+index 9628a56..912350a 100644
+--- a/Source/CheesyDoesIt/RCCore/RCSim.h
++++ b/Source/CheesyDoesIt/RCCore/RCSim.h
+@@ -126,6 +126,14 @@ namespace rc
+ 
+ 	enum class EState { Play, Fall, Void };
+ 
++	// ---------- preguntas al mundo tal como está ahora, sin ningún jugador ----------
++	// Altura del apoyo bajo una rueda que mira hacia Yaw, o NoSupport; no acepta nada por encima de Limit
++	double GroundAt(const World& W, double X, double Z, double Yaw, double Limit, int* Which = nullptr);
++	// Hay algo sólido en ese punto que una rueda apoyada en Y no puede subir
++	bool Blocked(const World& W, double X, double Y, double Z);
++	// Un ratón grabado en esa pose calza con las piezas de ahora: ni flota ni queda dentro de una que se mueve
++	bool Fits(const World& W, double X, double Y, double Z, double Yaw, bool bGround);
++
+ 	class Sim
+ 	{
+ 	public:
+diff --git a/Source/CheesyDoesIt/RCCore/RCTumble.cpp b/Source/CheesyDoesIt/RCCore/RCTumble.cpp
+new file mode 100644
+index 0000000..c0cb9e8
+--- /dev/null
++++ b/Source/CheesyDoesIt/RCCore/RCTumble.cpp
+@@ -0,0 +1,292 @@
++#include "RCCore/RCTumble.h"
++
++#include <algorithm>
++#include <cmath>
++
++namespace rc
++{
++	// Qué parte del camino de A a B está libre, de 0 a 1
++	static double Sight(const World& W, const Vec3& A, const Vec3& B)
++	{
++		constexpr int Steps = 48;
++		for (int I = 1; I <= Steps; ++I)
++		{
++			const double U = static_cast<double>(I) / Steps, X = A.X + (B.X - A.X) * U, Y = A.Y + (B.Y - A.Y) * U, Z = A.Z + (B.Z - A.Z) * U;
++			if (Blocked(W, X, Y - Radius, Z)) return static_cast<double>(I - 1) / Steps;
++		}
++		return 1;
++	}
++
++	// ---------- grabar ----------
++	void Tumble::Begin()
++	{
++		Close();
++		Run.Begin();
++		Slips.clear();
++		Cast.clear();
++		bRolling = bDown = false;
++	}
++
++	void Tumble::Cut()
++	{
++		Run.Cut();
++		bDown = false;
++	}
++
++	void Tumble::Step(const Sim& S, size_t First)
++	{
++		if (!S.bStarted || S.bDone || Run.IsFull()) return;
++		if (!bRolling) Run.Begin(S.T); // con el reloj del mundo: así se sabe dónde estaban las piezas
++		bRolling = true;
++		Run.Step(S, First);
++		for (size_t I = First; I < S.Events.size(); ++I)
++		{
++			const EEvent Type = S.Events[I].Type;
++			if (Type == EEvent::Respawn || Type == EEvent::GetUp) bDown = false;
++			// caer de lado y resbalar al vacío es una sola caída. Lost solo cuenta donde el juego lo devuelve
++			const bool bSlip = Type == EEvent::Fall || Type == EEvent::Void || (Type == EEvent::Lost && S.W->Drop > 0);
++			if (!bSlip || bDown) continue;
++			bDown = true;
++			Slips.push_back({S.T, S.CheckIndex, Type == EEvent::Fall});
++		}
++	}
++
++	size_t Tumble::Shot(double T) const
++	{
++		return static_cast<size_t>(Clamp(std::floor((T - Run.Start()) / Tape::Gap + 1e-6), 0, static_cast<double>(Run.Shots.size() - 1)));
++	}
++
++	// ---------- elegir ----------
++	bool Tumble::Frame(const Slip& One, Take& Out) const
++	{
++		const std::vector<Tape::Shot>& All = Run.Shots;
++		if (All.empty()) return false;
++		const auto Time = [this](size_t I) { return Run.Start() + static_cast<double>(I) * Tape::Gap; };
++		const size_t At = Shot(One.T);
++		Out.Check = One.Check;
++		Out.bSide = One.bSide;
++		size_t Edge = At;
++		if (!One.bSide)
++		{
++			// el instante en que ya se ve que no llega: medio metro por debajo de donde dejó el suelo
++			size_t Left = At;
++			while (Left > 0 && All[Left].bGround && !All[Left].bCut) --Left;     // sobre el tejado sin salida
++			while (Left > 0 && !All[Left].bGround && !All[Left].bCut) --Left;
++			while (Edge > Left + 1 && All[Edge - 1].Y < All[Left].Y - 0.5) --Edge;
++		}
++		Out.Edge = One.bSide ? One.T : Time(Edge);
++		size_t Stop = At;
++		while (Stop + 1 < All.size() && !All[Stop + 1].bCut && (All[Stop].State == EState::Play || All[Stop + 1].State != EState::Play) && Time(Stop) < Out.Edge + Tail) ++Stop;
++		Out.To = Time(Stop);
++		size_t Start = Edge;
++		while (Start > 0 && !All[Start].bCut && All[Start - 1].State == EState::Play && Time(Start) > Out.Edge - Lead) --Start;
++		Out.From = std::max(Time(Start), Out.Edge - Lead);
++		return Out.Edge - Out.From > 0.3;
++	}
++
++	void Tumble::Pick(Sim& S)
++	{
++		Cast.clear();
++		std::vector<Take> Takes;
++		for (const Slip& One : Slips)
++		{
++			Take Out;
++			if (Frame(One, Out)) Takes.push_back(Out);
++		}
++		// Cada caída pasó a otra hora y las piezas móviles estaban en otro sitio. Solo se juntan las que calzan con las piezas de una misma hora:
++		// si no, se vería a alguien rodando por el aire
++		constexpr int Looks = 33;
++		std::vector<std::vector<Take>> Groups;
++		for (const Take& One : Takes)
++		{
++			auto Same = std::find_if(Groups.begin(), Groups.end(), [&One](const std::vector<Take>& G) { return G.front().Check == One.Check; });
++			if (Same == Groups.end()) Groups.push_back({One});
++			else Same->push_back(One);
++		}
++		std::stable_sort(Groups.begin(), Groups.end(), [](const std::vector<Take>& A, const std::vector<Take>& B) { return A.size() > B.size(); });
++		const double Was = S.T;
++		for (std::vector<Take>& Group : Groups)
++		{
++			if (Group.size() > Most) Group.erase(Group.begin(), Group.end() - static_cast<std::ptrdiff_t>(Most));
++			if (Group.size() <= Cast.size()) break;
++			for (size_t Which = Group.size(); Which-- > 0 && Cast.size() < Group.size();)
++			{
++				const double Hour = Group[Which].Edge;
++				std::vector<Take> Fit = Group;
++				std::vector<bool> bBad(Fit.size(), false);
++				for (int Look = 0; Look < Looks; ++Look) // de la caída hacia atrás
++				{
++					const double Back = Look * Lead / (Looks - 1);
++					S.MoveWorldTo(Hour - Back);
++					for (size_t I = 0; I < Fit.size(); ++I)
++					{
++						Take& One = Fit[I];
++						if (bBad[I] || One.Edge - Back < One.From) continue;
++						const Tape::Shot& Pose = Run.Shots[Shot(One.Edge - Back)];
++						if (Pose.State != EState::Play || Fits(*S.W, Pose.X, Pose.Y, Pose.Z, Pose.Yaw, Pose.bGround)) continue;
++						One.From = One.Edge - Back + 1.5 * Lead / (Looks - 1); // entra a escena cuando ya calza
++						bBad[I] = One.Edge - One.From < 0.55;
++					}
++					if (S.W->Movers.empty()) break;
++				}
++				std::vector<Take> Good;
++				for (size_t I = 0; I < Fit.size(); ++I)
++					if (!bBad[I]) Good.push_back(Fit[I]);
++				if (Good.size() <= Cast.size()) continue;
++				Cast = Good;
++				Anchor = Hour;
++			}
++		}
++		S.MoveWorldTo(Was);
++	}
++
++	// ---------- ver ----------
++	void Tumble::Open(const Sim& S)
++	{
++		Close();
++		Home = S.T;
++		for (size_t I = 0; I < Cast.size(); ++I)
++		{
++			Actor One;
++			One.Doll = std::make_unique<Sim>(S);
++			One.Doll->Events.clear();
++			One.Doll->bDone = false;
++			One.Doll->Falls = static_cast<int>(I); // para que no se quejen todos igual
++			Actors.push_back(std::move(One));
++			VFall[I] = 0;
++		}
++		Seen = -1e-6;
++		if (!IsOpen()) return;
++		Aim();
++		See(0);
++	}
++
++	void Tumble::Close()
++	{
++		if (IsOpen()) Actors.front().Doll->MoveWorldTo(Home);
++		Actors.clear();
++	}
++
++	void Tumble::See(double At)
++	{
++		if (!IsOpen()) return;
++		At = std::max(Seen, Clamp(At, 0, Long()));
++		const double Dt = At - std::max(0.0, Seen);
++		Now = Anchor - Lead + At;
++		Actors.front().Doll->MoveWorldTo(Now);
++		double Low = 0;
++		int Shown = 0;
++		for (size_t I = 0; I < Actors.size(); ++I)
++		{
++			const Take& One = Cast[I];
++			Actor& Who = Actors[I];
++			Sim& D = *Who.Doll;
++			const double T = One.Edge - Lead + At, Before = One.Edge - Lead + Seen;
++			Who.Cues.clear();
++			Who.bShown = T >= One.From;
++			if (!Who.bShown) continue;
++			for (Tape::Cue Cue : Run.Between(std::max(Before, One.From), std::min(T, One.To)))
++			{
++				if (Cue.What.Type == EEvent::Respawn || Cue.What.Type == EEvent::GetUp || Cue.What.Type == EEvent::Lost) continue;
++				Cue.Falls = static_cast<int>(I);
++				Who.Cues.push_back(Cue);
++			}
++			const double Y = D.Y;
++			const bool bOn = T <= One.To || One.bSide;
++			if (T <= One.To) Run.See(T, D);
++			D.T = Now;
++			if (One.bSide && T > One.Edge)
++			{
++				// tumbado: se apoya en lo que haya ahora debajo, no en lo que había
++				if (T > One.To)
++				{
++					D.Phi += D.Side * std::max(3.0, std::fabs(D.DPhi)) * Dt;
++					D.V = D.VX = D.VZ = 0;
++				}
++				D.Phi = Clamp(D.Phi, -1.5708, 1.5708);
++				if (D.bGround || T > One.To)
++				{
++					const double G = D.Support(D.X, D.Z, D.Y + StepHeight);
++					if (G > D.Y - 0.35) { D.Y = G; D.bGround = true; VFall[I] = 0; }
++					else D.bGround = false;
++				}
++			}
++			if (!bOn || (One.bSide && T > One.To && !D.bGround))
++			{
++				// se acabó su toma y sigue cayendo
++				VFall[I] = std::min(VFall[I], D.VY) - Gravity * Dt;
++				D.VY = VFall[I];
++				D.Y = Y + D.VY * Dt;
++				D.X += D.VX * Dt;
++				D.Z += D.VZ * Dt;
++				D.State = EState::Void;
++			}
++			else if (!One.bSide) VFall[I] = D.VY;
++			Who.bShown = D.Y > Middle.Y - 30;
++			Low += std::max(-4.0, std::min(0.0, D.Y - Middle.Y));
++			++Shown;
++		}
++		// acompaña un poco a los que se van al vacío
++		const double Drop = Shown > 0 ? Low / Shown : 0;
++		View.Look.Y = Damp(View.Look.Y, Middle.Y + 0.7 + Drop * 0.55, 4, Dt);
++		View.Pos.X += (View.Look.X - View.Pos.X) * 0.05 * Dt;
++		View.Pos.Z += (View.Look.Z - View.Pos.Z) * 0.05 * Dt;
++		Seen = At;
++	}
++
++	// Cámara quieta que tiene a todos en la franja vertical del centro: así el clip también sirve recortado para el teléfono
++	void Tumble::Aim()
++	{
++		std::vector<Tape::Shot> Spots;
++		for (const Take& One : Cast) Spots.push_back(Run.Shots[Shot(One.Edge)]);
++		// el grupo más apretado manda; a los que cayeron lejos se los ve pequeños
++		std::vector<Tape::Shot> Best;
++		for (const Tape::Shot& A : Spots)
++		{
++			std::vector<Tape::Shot> Near;
++			for (const Tape::Shot& B : Spots)
++				if (Hypot(A.X - B.X, A.Z - B.Z) < 4.5 && std::fabs(A.Y - B.Y) < 4) Near.push_back(B);
++			if (Near.size() > Best.size()) Best = Near;
++		}
++		Middle = Vec3();
++		double SX = 0, SZ = 0, Top = -1e9;
++		for (const Tape::Shot& One : Best)
++		{
++			Middle.X += One.X / static_cast<double>(Best.size());
++			Middle.Z += One.Z / static_cast<double>(Best.size());
++			Top = std::max(Top, static_cast<double>(One.Y));
++			SX += std::sin(static_cast<double>(One.Yaw));
++			SZ += std::cos(static_cast<double>(One.Yaw));
++		}
++		Middle.Y = Top;
++		const double Yaw = std::atan2(SX, SZ);
++		View.FovY = 50;
++		const double Slim = std::tan(25 * 3.14159265358979 / 180) * 9 / 16; // medio ancho de la franja, por metro de distancia
++		const World& W = *Actors.front().Doll->W;
++		Actors.front().Doll->MoveWorldTo(Anchor);
++		double Clear = -1;
++		for (const double Side : {0.55, -0.55, 0.0, 1.1, -1.1, 1.8, -1.8, 2.6, -2.6})
++		{
++			const double A = Yaw + Side, FX = std::sin(A), FZ = -std::cos(A);
++			double Far = 4.4;
++			for (const Tape::Shot& One : Best)
++			{
++				const double DX = One.X - Middle.X, DZ = One.Z - Middle.Z;
++				Far = std::max(Far, (std::fabs(-DX * FZ + DZ * FX) + 0.6) / Slim - (DX * FX + DZ * FZ));
++			}
++			Far = std::min(Far, 13.0);
++			const Vec3 From{Middle.X - FX * Far, Middle.Y + 1.5 + Far * 0.33, Middle.Z - FZ * Far}, To{Middle.X, Middle.Y + 0.9, Middle.Z};
++			const double Free = Sight(W, To, From);
++			if (Free <= Clear + 1e-6) continue;
++			Clear = Free;
++			View.Pos = From;
++			if (Clear < 1) // hay algo en medio: se queda delante
++			{
++				const double Keep = std::max(0.2, Clear - 0.06);
++				View.Pos = {To.X + (From.X - To.X) * Keep, To.Y + (From.Y - To.Y) * Keep, To.Z + (From.Z - To.Z) * Keep};
++			}
++			if (Clear >= 1) break;
++		}
++		View.Look = {Middle.X, Middle.Y + 0.7, Middle.Z};
++	}
++}
+diff --git a/Source/CheesyDoesIt/RCCore/RCTumble.h b/Source/CheesyDoesIt/RCCore/RCTumble.h
+new file mode 100644
+index 0000000..bdacc21
+--- /dev/null
++++ b/Source/CheesyDoesIt/RCCore/RCTumble.h
+@@ -0,0 +1,59 @@
++#pragma once
++// Para quien juega solo: todas las caídas del tramo donde más se cayó, a la vez y en el mismo instante. No depende del motor.
++#include <memory>
++#include <vector>
++#include "RCCore/RCRig.h"
++#include "RCCore/RCTape.h"
++
++namespace rc
++{
++	class Tumble
++	{
++	public:
++		static constexpr double Lead = 1.6, Tail = 2.1;    // segundos antes y después de la caída
++		static constexpr size_t Most = 12;                 // ratones a la vez: los últimos
++
++		// --- grabar una vuelta ---
++		void Begin();
++		void Step(const Sim& S, size_t First);             // después de cada paso; First: índice del primer evento de ese paso
++		void Cut();                                        // volvió al control sin que la física lo avisara
++		size_t Falls() const { return Slips.size(); }
++
++		// --- elegir ---
++		// Al llegar. Mueve las piezas del mundo mientras busca y las deja como estaban
++		void Pick(Sim& S);
++		int Count() const { return static_cast<int>(Cast.size()); } // cuántas se van a ver; 0 = nada que enseñar
++		static double Long() { return Lead + Tail; }
++
++		// --- ver ---
++		struct Actor
++		{
++			std::unique_ptr<Sim> Doll;
++			std::vector<Tape::Cue> Cues;                   // avisos de este cuadro, para PlayerRig::OnEvent
++			bool bShown = false;                           // todavía no empieza su toma, o cayó lejos
++		};
++		void Open(const Sim& S);
++		void See(double At);                               // At: de 0 a Long(). Siempre hacia delante
++		void Close();                                      // devuelve las piezas a la hora de la partida
++		bool IsOpen() const { return !Actors.empty(); }
++		double WorldTime() const { return Now; }
++		std::vector<Actor> Actors;
++		CameraView View;
++
++	private:
++		struct Slip { double T = 0; int Check = -1; bool bSide = false; };
++		struct Take { double From = 0, Edge = 0, To = 0; int Check = -1; bool bSide = false; };
++		bool Frame(const Slip& One, Take& Out) const;
++		void Aim();
++		size_t Shot(double T) const;
++
++		Tape Run;
++		std::vector<Slip> Slips;
++		std::vector<Take> Cast;                            // las elegidas
++		double Anchor = 0;                                 // hora del mundo en que caen todas
++		double Now = 0, Seen = 0, Home = 0;
++		double VFall[Most] = {};
++		Vec3 Middle;
++		bool bRolling = false, bDown = false;
++	};
++}
+diff --git a/Source/CheesyDoesIt/RCGame/RCExtras.cpp b/Source/CheesyDoesIt/RCGame/RCExtras.cpp
+index d894848..59f4706 100644
+--- a/Source/CheesyDoesIt/RCGame/RCExtras.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCExtras.cpp
+@@ -1,15 +1,19 @@
+ // Lo que da ganas de volver: repetición, fantasma del récord, desafío del día y premios. Las reglas están en RCCore; aquí se guardan y se dibujan.
+ #include "Engine/World.h"
++#include "GameFramework/PlayerController.h"
++#include "InputCoreTypes.h"
+ #include "Kismet/GameplayStatics.h"
+ #include "Misc/CommandLine.h"
+ #include "Misc/Parse.h"
+ #include "RCGame/RCAssets.h"
++#include "RCGame/RCBurst.h"
+ #include "RCGame/RCDemo.h"
+ #include "RCGame/RCGameMode.h"
+ #include "RCGame/RCLevelActor.h"
+ #include "RCGame/RCPawn.h"
+ #include "RCGame/RCRaceActor.h"
+ #include "RCGame/RCSaveGame.h"
++#include "RCGame/RCValsActor.h"
+ #include "CheesyDoesIt.h"
+ 
+ bool ARCGameMode::Keeps() const
+@@ -38,7 +42,7 @@ void ARCGameMode::LoadExtras()
+ }
+ 
+ // ---------- repetición ----------
+-bool ARCGameMode::HasReplay() const { return Race && Mode == ERCMode::End && Race->HasReplay(); }
++bool ARCGameMode::HasReplay() const { return Mode == ERCMode::End && (Race ? Race->HasReplay() : FilmFalls() > 0); }
+ 
+ bool ARCGameMode::Replaying(rc::Clip& Out, double& OutAt) const
+ {
+@@ -50,16 +54,108 @@ bool ARCGameMode::Replaying(rc::Clip& Out, double& OutAt) const
+ 
+ void ARCGameMode::WatchReplay()
+ {
+-	if (HasReplay() && Race->StartReplay()) SetMode(ERCMode::Play);
++	if (HasReplay() && (Race ? Race->StartReplay() : StartFilm())) SetMode(ERCMode::Play);
+ }
+ 
+ void ARCGameMode::StopReplay()
+ {
+-	if (!Race || !Race->IsReplaying()) return;
+-	Race->EndReplay();
++	if (Film.IsOpen()) EndFilm();
++	else if (Race && Race->IsReplaying()) Race->EndReplay();
++	else return;
+ 	SetMode(ERCMode::End);
+ }
+ 
++// ---------- todas las caídas a la vez, jugando solo ----------
++bool ARCGameMode::InFilm(double& OutAt) const
++{
++	if (!Film.IsOpen()) return false;
++	OutAt = FMath::Clamp(FilmAt / rc::Tumble::Long(), 0.0, 1.0);
++	return true;
++}
++
++bool ARCGameMode::AddExtra()
++{
++	FActorSpawnParameters Spawn;
++	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
++	ARCPawn* One = GetWorld()->SpawnActor<ARCPawn>(Pawn->GetClass(), FTransform::Identity, Spawn);
++	if (!One) return false;
++	DressPawn(One);
++	One->SetActorHiddenInGame(true);
++	FilmPawns.Add(One);
++	return true;
++}
++
++bool ARCGameMode::StartFilm()
++{
++	if (!Sim || Film.Count() == 0) return false;
++	while (FilmPawns.Num() < Film.Count())
++	{
++		if (!AddExtra()) return false;
++	}
++	Film.Open(*Sim);
++	FilmAt = 0;
++	bFilmSkip = false;
++	for (ARCPawn* One : FilmPawns)
++	{
++		One->Rig.Reset();
++		One->Rig.Loose.bOn = false;
++		One->Rig.bEscapes = true;
++	}
++	Pawn->SetActorHiddenInGame(true);
++	if (GhostPawn) GhostPawn->SetActorHiddenInGame(true);
++	return true;
++}
++
++void ARCGameMode::FilmTick(double RealDt)
++{
++	const double Dt = Mode == ERCMode::Play ? FMath::Min(RealDt, 0.05) : 0.0; // en pausa se queda quieta
++	const APlayerController* PC = Cast<APlayerController>(Pawn->GetController());
++	const bool bPressed = Mode == ERCMode::Play && (Pawn->ReadInput().bJump || (PC && PC->IsInputKeyDown(EKeys::Enter)));
++	const bool bSkip = bPressed && bFilmSkip && FilmAt > 0.4;
++	bFilmSkip = bFilmSkip || (Mode == ERCMode::Play && !bPressed); // quien llegó saltando no se la pierde
++	Clock += Dt;
++	const double Before = FilmAt;
++	FilmAt = FMath::Min(rc::Tumble::Long(), FilmAt + Dt);
++	Film.See(FilmAt);
++	int32 Noise = 0;
++	for (int32 Index = 0; Index < Film.Count(); ++Index)
++	{
++		rc::Tumble::Actor& Who = Film.Actors[static_cast<size_t>(Index)];
++		ARCPawn* One = FilmPawns[Index];
++		One->SetActorHiddenInGame(!Who.bShown);
++		if (!Who.bShown) continue;
++		for (const rc::Tape::Cue& Cue : Who.Cues) One->Rig.OnEvent(Cue.What, *Who.Doll);
++		One->UpdateRig(*Who.Doll, FilmAt - Before, Clock);
++		if (!One->Rig.Frame.bMouseHit) continue;
++		const rc::Vec3& At = One->Rig.Frame.MousePos;
++		Burst->Emit(5, At.X, At.Y + 0.05, At.Z, FRCBurstParams());
++		if (Noise++ == 0) Notify(ERCSound::Thud, 0.5, RCConv::Position(At)); // uno por cuadro: doce golpes juntos ensucian
++	}
++	// caen todos a la vez: suena una sola caída
++	if (Before < rc::Tumble::Lead && FilmAt >= rc::Tumble::Lead) Notify(ERCSound::Fall, 1, RCConv::Position(Film.View.Look));
++	Pawn->FixedCamera(Film.View);
++	Burst->Update(Dt);
++	LevelActor->UpdateVisuals(Clock);
++	Vals->Update(Film.WorldTime(), Pawn->EyeLocation(), false); // [vals] las piezas, a la hora de las caídas
++	MessageTime = FMath::Max(0.0, MessageTime - Dt);
++	Fade = FMath::FInterpConstantTo(Fade, 0.f, static_cast<float>(Dt), 3.6f);
++	UpdateAudio(RealDt);
++	if (bSkip || FilmAt >= rc::Tumble::Long()) StopReplay();
++}
++
++// También la corta empezar otra vuelta o salir al menú desde la pausa
++void ARCGameMode::EndFilm()
++{
++	for (ARCPawn* One : FilmPawns)
++	{
++		if (IsValid(One)) One->SetActorHiddenInGame(true);
++	}
++	if (!Film.IsOpen()) return;
++	Film.Close();
++	Pawn->SetActorHiddenInGame(false);
++	if (Sim) Pawn->Follow.Reset(Sim->Yaw);
++}
++
+ // ---------- desafío del día ----------
+ void ARCGameMode::RefreshDaily()
+ {
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+index e0c986a..fee8465 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.cpp
+@@ -366,6 +366,8 @@ void ARCGameMode::TuneGraphics()
+ 
+ void ARCGameMode::LoadLevel()
+ {
++	EndFilm();
++	Film.Begin();
+ 	Sim.Reset(); // apunta al mundo del nivel que se va a borrar
+ 	HideGhost();
+ 	LevelActor->Load(RCNames::LevelId(Save->LevelIndex));
+@@ -376,11 +378,21 @@ void ARCGameMode::LoadLevel()
+ }
+ 
+ void ARCGameMode::BuildRig()
++{
++	for (ARCPawn* One : FilmPawns)
++	{
++		if (IsValid(One)) One->Destroy(); // llevaban el aspecto de antes
++	}
++	FilmPawns.Reset();
++	DressPawn(Pawn);
++}
++
++void ARCGameMode::DressPawn(ARCPawn* One) const
+ {
+ 	FRCOutfit Outfit;
+ 	if (const rc::Award* Cheese = rc::FindAward(TCHAR_TO_UTF8(*Wearing(rc::EAward::Cheese)))) Outfit.Cheese = Cheese->Color;
+ 	if (const rc::Award* Scarf = rc::FindAward(TCHAR_TO_UTF8(*Wearing(rc::EAward::Scarf)))) Outfit.Scarf = Scarf->Color;
+-	Pawn->BuildRig(static_cast<rc::EWheel>(Save->WheelIndex), RCNames::WheelId(Save->WheelIndex), RCNames::MouseId(Save->MouseIndex), Outfit);
++	One->BuildRig(static_cast<rc::EWheel>(Save->WheelIndex), RCNames::WheelId(Save->WheelIndex), RCNames::MouseId(Save->MouseIndex), Outfit);
+ }
+ 
+ void ARCGameMode::MouseHome()
+@@ -391,6 +403,8 @@ void ARCGameMode::MouseHome()
+ 
+ void ARCGameMode::NewRun()
+ {
++	EndFilm();
++	Film.Begin();
+ 	for (rc::Bit& Bit : LevelActor->SimWorld.Bits) Bit.bGot = false;
+ 	LevelActor->SimWorld.Sims.clear();
+ 	Sim = MakeUnique<rc::Sim>(LevelActor->SimWorld, static_cast<rc::EWheel>(Save->WheelIndex), Save->bEasy);
+@@ -403,6 +417,8 @@ void ARCGameMode::NewRun()
+ 	FadeTarget = 0.f;
+ 	Pawn->Follow.Reset(Sim->Yaw);
+ 	MouseHome();
++	Pawn->Rig.Loose.bOn = false;
++	Pawn->Rig.bEscapes = true;
+ 	NewGhostRun();
+ }
+ 
+@@ -433,6 +449,9 @@ void ARCGameMode::StartDuel(int32 Players)
+ {
+ 	if (!RCDemo::HasPlaza()) return;
+ 	EndRace();
++	EndFilm();
++	Film.Begin();
++	Pawn->Rig.Loose.bOn = Pawn->Rig.bEscapes = false; // entre amigos el queso tumbado sigue estorbando: no se escapa
+ 	if (!Duel)
+ 	{
+ 		Sim.Reset(); // apunta al mundo del nivel que se va a borrar
+@@ -524,6 +543,9 @@ void ARCGameMode::StartRace(const std::vector<rcui::Seat>& Line, int32 LevelInde
+ 
+ void ARCGameMode::BeginRace()
+ {
++	EndFilm();
++	Film.Begin();
++	Pawn->Rig.Loose.bOn = Pawn->Rig.bEscapes = false; // entre amigos el queso tumbado sigue estorbando: no se escapa
+ 	Accumulator = 0;
+ 	FinishIn = -1;
+ 	ConfettiTime = 0;
+@@ -731,6 +753,7 @@ void ARCGameMode::Retry()
+ 	LostIn = 0;
+ 	Sim->Spawn(rc::Respawn(Sim->CP));
+ 	Trail.Cut();
++	Film.Cut();
+ 	FadeTarget = 0.f;
+ 	MouseHome();
+ 	Pawn->Follow.Reset(Sim->Yaw);
+@@ -910,8 +933,12 @@ void ARCGameMode::KeepRecord()
+ 
+ void ARCGameMode::Finish()
+ {
++	// la primera vez que llega con caídas a cada lugar se las enseña; después quedan en un botón
++	const FString Place(RCNames::LevelId(Save->LevelIndex));
++	const bool bShow = Keeps() && !Save->FilmsSeen.Contains(Place) && StartFilm();
++	if (bShow) Save->FilmsSeen.Add(Place);
+ 	SaveNow();
+-	SetMode(ERCMode::End);
++	if (!bShow) SetMode(ERCMode::End);
+ }
+ 
+ void ARCGameMode::Notify(ERCSound Event, double Strength, const FVector& Location)
+@@ -994,7 +1021,12 @@ void ARCGameMode::HandleEvents()
+ 			break;
+ 		}
+ 		case rc::EEvent::Check:
+-			if (S.bStarted) Say(RCTEXT("Checkpoint", "Punto de control"), 1.1);
++			if (S.bStarted)
++			{
++				// en la primera vuelta no hay récord con que compararse: se anima con la medalla. Si ya no llega a ninguna, no se dice nada
++				const int32 Pace = BestTime(Save->LevelIndex) < 0 ? rc::PaceFor(TCHAR_TO_UTF8(RCNames::LevelId(Save->LevelIndex)), static_cast<int>(Event.Value), S.Time) : 0;
++				Say(Pace == 3 ? RCTEXT("PaceGold", "¡Vas para oro!") : Pace == 2 ? RCTEXT("PaceSilver", "¡Vas para plata!") : Pace == 1 ? RCTEXT("PaceBronze", "¡Vas para bronce!") : RCTEXT("Checkpoint", "Punto de control"), Pace > 0 ? 1.5 : 1.1);
++			}
+ 			if (S.bStarted && Rival.Behind(static_cast<int>(Event.Value), S.Time, Gap)) GapTime = 2.5;
+ 			Notify(ERCSound::Check, 1, Here);
+ 			break;
+@@ -1002,6 +1034,7 @@ void ARCGameMode::HandleEvents()
+ 			ConfettiTime = 2.2;
+ 			FinishIn = 2.3;
+ 			KeepRecord();
++			Film.Pick(*Sim);
+ 			Say(RCTEXT("GoalReached", "¡Meta!"), 1.8);
+ 			Notify(ERCSound::Goal, 1, Here);
+ 			break;
+@@ -1028,6 +1061,7 @@ void ARCGameMode::UpdateLost(double Dt)
+ 	if (LostIn > 0) return;
+ 	Sim->Spawn(rc::Respawn(Sim->CP));
+ 	Trail.Cut();
++	Film.Cut();
+ 	Sim->Events.push_back(rc::Event{rc::EEvent::Respawn, 0});
+ }
+ 
+@@ -1424,6 +1458,7 @@ void ARCGameMode::UiTest(double RealDt)
+ 		Finish();
+ 	}
+ 	else if (Part[0] == TEXT("gana") && Duel) Duel->TestWin(FCString::Atoi(*Arg) - 1);
++	else if (Part[0] == TEXT("cae") && Sim) Sim->Phi = 1.3;
+ 	else if (Part[0] == TEXT("estado"))
+ 	{
+ 		static const TCHAR* const Names[] = {TEXT("menu"), TEXT("juego"), TEXT("pausa"), TEXT("final")};
+@@ -1719,6 +1754,11 @@ void ARCGameMode::Tick(float DeltaSeconds)
+ 		RaceTick(DeltaSeconds);
+ 		return;
+ 	}
++	if (Film.IsOpen())
++	{
++		FilmTick(DeltaSeconds);
++		return;
++	}
+ 	double Dt = FMath::Min(static_cast<double>(DeltaSeconds), 0.05);
+ 	Clock += Dt;
+ 	if (Mode == ERCMode::Play || Mode == ERCMode::End)
+@@ -1741,6 +1781,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
+ 				const size_t First = Sim->Events.size();
+ 				Sim->Step(rc::FixedDt, In);
+ 				Trail.Step(*Sim, First);
++				Film.Step(*Sim, First);
+ 				SplitStep();
+ 				Watches[0].Step(*Sim, First);
+ 				ScriptRows += rc::Script::Row(*Sim, static_cast<long>(ScriptFrameIndex), static_cast<long>(ScriptStep++), First, In);
+@@ -1751,6 +1792,7 @@ void ARCGameMode::Tick(float DeltaSeconds)
+ 			const size_t First = Sim->Events.size();
+ 			Sim->Step(rc::FixedDt, In);
+ 			Trail.Step(*Sim, First);
++			Film.Step(*Sim, First);
+ 			Accumulator -= rc::FixedDt;
+ 		}
+ 		UpdateLost(Dt);
+@@ -1810,6 +1852,8 @@ void ARCGameMode::Tick(float DeltaSeconds)
+ 		Burst->Emit(5, At.X, At.Y + 0.05, At.Z, FRCBurstParams());
+ 		Notify(ERCSound::Thud, 0.5, RCConv::Position(At));
+ 	}
++	if (Pawn->Rig.Loose.bHome && Mode == ERCMode::Play) Say(RCTEXT("CheeseAlone", "¡El queso llegó sin ti!"), 2.2);
++	if (FinishIn > 0 && FilmPawns.Num() < Film.Count()) AddExtra(); // de a uno por cuadro, mientras cae el confeti
+ 	UpdateGhost(Dt);
+ 	Burst->Update(Dt);
+ 	LevelActor->UpdateVisuals(Clock);
+diff --git a/Source/CheesyDoesIt/RCGame/RCGameMode.h b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+index 30f3efa..58931ea 100644
+--- a/Source/CheesyDoesIt/RCGame/RCGameMode.h
++++ b/Source/CheesyDoesIt/RCGame/RCGameMode.h
+@@ -5,6 +5,7 @@
+ #include "RCCore/RCAwards.h"
+ #include "RCCore/RCReel.h"
+ #include "RCCore/RCTape.h"
++#include "RCCore/RCTumble.h"
+ #include "RCCore/RCWatch.h"
+ #include "RCCore/RCScript.h"
+ #include "RCCore/RCSim.h"
+@@ -116,7 +117,9 @@ public:
+ 
+ 	// --- tanda, repetición, fantasma, desafío del día y premios (RCExtras.cpp) ---
+ 	const rc::Series& Tally() const { return Series; }         // victorias entre amigos; se conserva en las revanchas
+-	bool HasReplay() const;                                    // en el final de una carrera hay una caída que ver
++	bool HasReplay() const;                                    // en el final hay algo que ver: la peor caída de la carrera, o las de quien juega solo
++	int32 FilmFalls() const { return Race || Duel ? 0 : Film.Count(); } // jugando solo: cuántas caídas se ven a la vez
++	bool InFilm(double& OutAt) const;                          // se están viendo; OutAt: de 0 a 1
+ 	bool Replaying(rc::Clip& Out, double& OutAt) const;        // OutAt: de 0 a 1
+ 	void WatchReplay();
+ 	void StopReplay();
+@@ -147,6 +150,7 @@ private:
+ 	bool Prepare();
+ 	void LoadLevel();
+ 	void BuildRig();
++	void DressPawn(ARCPawn* One) const; // el ratón, el queso y la bufanda elegidos
+ 	void NewRun();
+ 	void MouseHome();
+ 	void SetMode(ERCMode NewMode);
+@@ -175,6 +179,10 @@ private:
+ 	void NewGhostRun();
+ 	void UpdateGhost(double Dt);
+ 	void HideGhost();
++	bool StartFilm();
++	void FilmTick(double RealDt);
++	void EndFilm();
++	bool AddExtra(); // un ratón más para la repetición
+ 	FString SaveSlot() const;
+ 	FString BestKey(int32 LevelIndex) const;
+ 	void OnAppActive(bool bActive);
+@@ -190,6 +198,7 @@ private:
+ 	UPROPERTY() TObjectPtr<ARCRaceActor> Race;
+ 	UPROPERTY() TObjectPtr<ARCMenuScene> MenuScene;
+ 	UPROPERTY() TObjectPtr<ARCPawn> GhostPawn;
++	UPROPERTY() TArray<TObjectPtr<ARCPawn>> FilmPawns;
+ 	TArray<int32> DuelMice, DuelDevices; // INTERFAZ: ratón y control de cada lugar, según la sala; vacíos = reparto automático
+ 	// Referencias duras para que el empaquetado incluya las formas básicas del motor
+ 	UPROPERTY() TArray<TObjectPtr<UObject>> CookReferences;
+@@ -213,6 +222,9 @@ private:
+ 
+ 	rc::Series Series;
+ 	bool bReplayShown = false;
++	rc::Tumble Film;                        // las caídas de esta vuelta, jugando solo
++	double FilmAt = 0;
++	bool bFilmSkip = false;                 // ya soltaron el botón: la próxima pulsación la salta
+ 	rc::Ghost Trail, Rival;                 // la vuelta de ahora y la del récord
+ 	FString GhostKey;                       // de qué lugar y modo es Rival
+ 	TUniquePtr<rc::Sim> GhostDoll;
+@@ -266,7 +278,7 @@ private:
+ 	bool bReplayPhoto = false;
+ 	TArray<double> RaceShots;
+ 	// Recorre la interfaz por el camino real de las teclas: -RCUi=archivo [-RCCaptureDir=carpeta]. Una orden por línea:
+-	// 'espera s', 'foto nombre', 'tecla Nombre', 'baja Nombre', 'sube Nombre', 'mando 1|2 Nombre', 'palanca 1|2 x y', 'desconecta 1|2', 'estado texto', 'meta', 'gana jugador',
++	// 'espera s', 'foto nombre', 'tecla Nombre', 'baja Nombre', 'sube Nombre', 'mando 1|2 Nombre', 'palanca 1|2 x y', 'desconecta 1|2', 'estado texto', 'meta', 'gana jugador', 'cae' (de lado),
+ 	// 'ir lugares|desafio|amigos|raton|ajustes' (desde el menú: así un guion no depende del orden de las opciones)
+ 	void UiTest(double RealDt);
+ 	TArray<FString> UiLines;
+diff --git a/Source/CheesyDoesIt/RCGame/RCPawn.cpp b/Source/CheesyDoesIt/RCGame/RCPawn.cpp
+index 74fc020..a9e3806 100644
+--- a/Source/CheesyDoesIt/RCGame/RCPawn.cpp
++++ b/Source/CheesyDoesIt/RCGame/RCPawn.cpp
+@@ -120,6 +120,13 @@ void ARCPawn::BuildRig(rc::EWheel InWheel, const FString& WheelName, const FStri
+ 	Built.Add(WheelPart);
+ 	const auto Rgb = [](uint32 Value) { return FLinearColor(FColor(static_cast<uint8>(Value >> 16 & 255), static_cast<uint8>(Value >> 8 & 255), static_cast<uint8>(Value & 255))); };
+ 	if (Outfit.Cheese != 0 && Dye(WheelPart, TEXT("M_CheeseRind"), Rgb(Outfit.Cheese), TEXT("M_RCCheese")) == 0) UE_LOG(LogCheesyDoesIt, Warning, TEXT("[Premios] no se pudo pintar el queso: falta M_RCCheese o la malla no trae M_CheeseRind"));
++	LoosePart = RCAssets::AddPart(this, Root, TEXT("SM_Wheel_") + WheelName, WheelShape);
++	Built.Add(LoosePart);
++	if (Outfit.Cheese != 0) Dye(LoosePart, TEXT("M_CheeseRind"), Rgb(Outfit.Cheese), TEXT("M_RCCheese"));
++	LoosePart->SetVisibility(false, true);
++	bLooseShown = false;
++	bWheelShown = true;
++	Rig.Loose.bOn = false;
+ 
+ 	const bool bCacao = MouseSkin == TEXT("cacao"); // no tiene mallas propias: son las del blanco con otros colores
+ 	const FString MeshSkin = bCacao ? FString(TEXT("blanco")) : MouseSkin;
+@@ -207,7 +214,7 @@ void ARCPawn::FadeGhost(float Opacity)
+ 	if (GhostPaint) GhostPaint->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+ }
+ 
+-void ARCPawn::UpdateRig(rc::Sim& Sim, double Dt, double /*Time*/)
++void ARCPawn::UpdateRig(rc::Sim& Sim, double Dt, double Time)
+ {
+ 	Rig.CameraYaw = Follow.Facing; // con cámara fija nadie llama a Follow.Update y queda en 0
+ 	Rig.Update(Sim, Wheel, Dt);
+@@ -222,6 +229,24 @@ void ARCPawn::UpdateRig(rc::Sim& Sim, double Dt, double /*Time*/)
+ 	{
+ 		WheelPart->SetRelativeTransform(FTransform(RCConv::Rotation(rc::Vec3{F.WheelRotX, 0, 0}), RCConv::Position(0, rc::Radius, 0), RCConv::Scale(rc::Vec3{F.WheelScaleX, 1, 1})));
+ 	}
++	if (WheelPart && bWheelShown == Rig.bWheelGone)
++	{
++		bWheelShown = !Rig.bWheelGone;
++		WheelPart->SetVisibility(bWheelShown, true);
++	}
++	if (LoosePart && bLooseShown != Rig.Loose.bOn)
++	{
++		bLooseShown = Rig.Loose.bOn;
++		LoosePart->SetVisibility(bLooseShown, true);
++	}
++	if (LoosePart && bLooseShown)
++	{
++		const rc::Runaway& Loose = Rig.Loose;
++		const FTransform Turn(RCConv::Rotation(rc::Vec3{-Loose.Spin, 0, 0}), FVector::ZeroVector, FVector(Loose.Size));
++		const FTransform Wave(RCConv::Rotation(rc::Vec3{0, 0, FMath::Sin(Time * 7) * 0.1}), RCConv::Position(0, rc::Radius, 0));
++		const FTransform Place(RCConv::Rotation(rc::Vec3{0, -Loose.Yaw, 0}), RCConv::Position(Loose.X, Loose.Y, Loose.Z));
++		LoosePart->SetWorldTransform(Turn * Wave * Place);
++	}
+ 	for (int32 Index = 0; Index < JointParts.Num(); ++Index)
+ 	{
+ 		const rc::Joint& Joint = Rig.Mouse.Joints[Index];
+diff --git a/Source/CheesyDoesIt/RCGame/RCPawn.h b/Source/CheesyDoesIt/RCGame/RCPawn.h
+index 641d9bc..88fce5e 100644
+--- a/Source/CheesyDoesIt/RCGame/RCPawn.h
++++ b/Source/CheesyDoesIt/RCGame/RCPawn.h
+@@ -71,6 +71,8 @@ private:
+ 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Built;
+ 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GhostPaint;
+ 	USceneComponent* WheelPart = nullptr;
++	USceneComponent* LoosePart = nullptr; // el queso que se escapa
++	bool bWheelShown = true, bLooseShown = false;
+ 	TArray<USceneComponent*> JointParts; // mismo orden que Rig.Mouse.Joints
+ 	TArray<bool> JointShown;
+ 	rc::EWheel Wheel = rc::EWheel::Queso;
+diff --git a/Source/CheesyDoesIt/RCGame/RCSaveGame.h b/Source/CheesyDoesIt/RCGame/RCSaveGame.h
+index eb98e9a..de6810c 100644
+--- a/Source/CheesyDoesIt/RCGame/RCSaveGame.h
++++ b/Source/CheesyDoesIt/RCGame/RCSaveGame.h
+@@ -30,6 +30,7 @@ public:
+ 	// fantasma, desafío del día y premios. Lo ganado no se guarda: sale de los tiempos y de la racha
+ 	UPROPERTY() bool bGhost = true;
+ 	UPROPERTY() TSet<FString> Ghosts; // claves de BestTimes que tienen grabación
++	UPROPERTY() TSet<FString> FilmsSeen; // lugares donde las caídas a la vez ya salieron solas
+ 	UPROPERTY() int32 DailyLast = -1;
+ 	UPROPERTY() int32 DailyStreak = 0;
+ 	UPROPERTY() int32 DailyLongest = 0;
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+index 75c4bb2..8543b6d 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.cpp
+@@ -1155,7 +1155,8 @@ namespace rcui
+ 		Box(0, 0, W, Hh, 0, Wine, 0.4f);
+ 		const float X = W / 2 - 320, Y = 170, TX = X + 230, TW = 850;
+ 		Paper(X, Y, 1130, bMedals ? 704.f : bToday ? 580.f : 520.f);
+-		Str(T(M.Daily.bActive ? EText::Daily : EText::Arrived), TX, Y + 74, EFont::Title, 54, Wax, 0, TW);
++		const bool bAlone = M.Replay.bReady && M.Replay.Falls > 0; // sus caídas van junto al título; abajo sigue el próximo premio
++		Str(T(M.Daily.bActive ? EText::Daily : EText::Arrived), TX, Y + 74, EFont::Title, 54, Wax, 0, bAlone ? TW - ReplayWide() - 30 : TW);
+ 		const float Wide = Digits(Time(M.Time), TX, Y + 180, 124, Wine);
+ 		const bool bFaster = M.PreviousBest >= 0 && Rounded(M.PreviousBest) > Rounded(M.Time);
+ 		if (M.bRecord)
+@@ -1222,8 +1223,8 @@ namespace rcui
+ 			Button(TX, At, 390, 84, T(EText::Again), true, 0, [this]() { H->StartOver(); });
+ 			Button(TX + 404, At, 446, 84, T(EText::Places), false, 0, [this]() { Return = EScreen::Places; H->ToMenu(); });
+ 		}
+-		if (M.Replay.bReady) ReplayButton(TX + TW, FallsY, 1, false);
+-		else if (M.Won.empty()) DrawNextPrize(TX + TW, FallsY, TX + TW - FX - FallsWide - 40);
++		if (M.Replay.bReady) ReplayButton(TX + TW, bAlone ? Y + 74 : FallsY, 1, false);
++		if ((!M.Replay.bReady || bAlone) && M.Won.empty()) DrawNextPrize(TX + TW, FallsY, TX + TW - FX - FallsWide - 40);
+ 		Angle = -7;
+ 		PivotX = X - 170;
+ 		PivotY = Y + (bMedals ? 352.f : 260.f);
+@@ -1291,11 +1292,18 @@ namespace rcui
+ 	}
+ 
+ 	// Discreto: no es el botón principal del final. X es el borde derecho, o el centro.
++	float UI::ReplayWide() const { return std::min(420.f, H->Measure(EFont::Bold, 26, ReplayLabel()).X + 92); }
++
++	std::string UI::ReplayLabel() const
++	{
++		return M.Replay.Falls <= 0 ? T(EText::WorstFall) : M.Replay.Falls == 1 ? T(EText::SeeTumble1) : T(EText::SeeTumbles, {std::to_string(M.Replay.Falls)});
++	}
++
+ 	void UI::ReplayButton(float X, float CenterY, int InRow, bool bCenter)
+ 	{
+ 		if (!M.Replay.bReady) return;
+-		const std::string Label = T(EText::WorstFall);
+-		const float Wide = std::min(420.f, H->Measure(EFont::Bold, 26, Label).X + 92), Left = bCenter ? X - Wide / 2 : X - Wide, Y = CenterY - 29;
++		const std::string Label = ReplayLabel();
++		const float Wide = ReplayWide(), Left = bCenter ? X - Wide / 2 : X - Wide, Y = CenterY - 29;
+ 		const bool bOn = On(Add(Left, Y, Wide, 58, InRow, [this]() { H->WatchReplay(); }, nullptr, true, Label));
+ 		if (bOn) Box(Left, Y + 5, Wide, 58, 29, CheeseShade);
+ 		Box(Left, Y, Wide, 58, 29, bOn ? Cheese : Sand);
+@@ -1303,8 +1311,21 @@ namespace rcui
+ 		Str(Label, Left + 58, CenterY, EFont::Bold, 26, Wine, 0, Wide - 82);
+ 	}
+ 
++	// Casi sin interfaz, y todo en la franja vertical del centro: así lo que se graba sirve tal cual para compartir
++	void UI::DrawTumble()
++	{
++		const float Strip = std::min(W, Hh * 9 / 16) - 40;
++		Str(M.Replay.Falls == 1 ? T(EText::Tumble1) : T(EText::Tumbles, {std::to_string(M.Replay.Falls)}), W / 2, 150, EFont::Title, 54, Cheese, 1, Strip, 6, Clamp01(M.Replay.At * 12));
++		Image("Logo", W / 2 - 152, Hh - 176, 304, 120);
++	}
++
+ 	void UI::DrawReplay()
+ 	{
++		if (M.Replay.Falls > 0)
++		{
++			DrawTumble();
++			return;
++		}
+ 		Box(0, 0, W, 112, 0, Wine);
+ 		Box(0, Hh - 112, W, 112, 0, Wine);
+ 		Box(Side, 45, 22, 22, 11, Danger);
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUICore.h b/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
+index 5003ed7..78ea7c2 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUICore.h
+@@ -73,6 +73,7 @@ namespace rcui
+ 		bool bReady = false, bActive = false;   // hay una para ver (en el final); se está viendo
+ 		double At = 0;                          // 0 a 1
+ 		int Player = -1, By = -1;               // con amigos: quién se cae y quién lo empujó
++		int Falls = 0;                          // jugando solo: cuántas caídas se ven a la vez
+ 	};
+ 
+ 	// Un reto por día, igual para todos
+@@ -341,6 +342,9 @@ namespace rcui
+ 		std::string GoalText() const;
+ 		void DrawNextPrize(float Right, float CenterY, float Space);
+ 		void PrizeRow(const std::vector<Prize>& All, bool bScarf, float TopY, int InRow);
++		void DrawTumble();
++		float ReplayWide() const;
++		std::string ReplayLabel() const;
+ 		void ReplayButton(float X, float CenterY, int InRow, bool bCenter);
+ 		void DrawHud(double Dt);
+ 		void DrawMeter(double Dt);
+diff --git a/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl b/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
+index 0f79ffa..2f7c1c6 100644
+--- a/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
++++ b/Source/CheesyDoesIt/RCUI/Core/RCUITexts.inl
+@@ -225,6 +225,10 @@ RCT(Ghost, "Fantasma")
+ RCT(GhostHint, "Tu mejor carrera, para correr contra ella")
+ RCT(Replay, "Repetición")
+ RCT(WorstFall, "La peor caída")
++RCT(Tumbles, "{0} caídas a la vez")
++RCT(Tumble1, "¡Así te caíste!")
++RCT(SeeTumbles, "Ver mis {0} caídas")
++RCT(SeeTumble1, "Ver mi caída")
+ RCT(PushedBy, "Empujón de {0}")
+ RCT(Skip, "Saltar")
+ RCT(Cheese, "Queso")
+diff --git a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
+index 8b21fb9..3b18b05 100644
+--- a/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
++++ b/Source/CheesyDoesIt/RCUI/SRCRoot.cpp
+@@ -367,6 +367,8 @@ void SRCRoot::FillExtras()
+ 
+ 	Model.Replay = rcui::ReplayView();
+ 	Model.Replay.bReady = Game->HasReplay();
++	Model.Replay.Falls = Game->FilmFalls();
++	Model.Replay.bActive = Game->InFilm(Model.Replay.At);
+ 	rc::Clip Clip;
+ 	if (Game->Replaying(Clip, Model.Replay.At))
+ 	{
+diff --git a/Tests/extras.cpp b/Tests/extras.cpp
+index 833a0a8..78361b1 100644
+--- a/Tests/extras.cpp
++++ b/Tests/extras.cpp
+@@ -10,6 +10,8 @@
+ #include "RCCore/RCReel.h"
+ #include "RCCore/RCRig.h"
+ #include "RCCore/RCScript.h"
++#include "RCCore/RCTumble.h"
++#include <chrono>
+ #include "mundo.h"
+ 
+ static int Checks = 0, Bad = 0;
+@@ -147,10 +149,80 @@ static void Counts()
+ 	Series T; T.Begin(3); for (int W : {1, 1, 2, 2, 2, 9, -1}) T.Add(W); Must(T.Rounds == 5 && T.Wins[1] == 2 && T.Wins[2] == 3 && T.Streak == 3 && T.Last == 2, "tanda");
+ }
+ 
++// El queso que se escapa: nunca acaba dentro de algo sólido ni flotando
++static void Cheeses(const std::string& Levels)
++{
++	for (const char* Id : {"cueva", "paris", "cielo1", "cielo2", "cielo3", "relojero", "puerto", "japon", "china", "abuela"})
++	{
++		World W = LoadWorld(Levels + "/" + Id + ".txt"); std::mt19937 Gen(5); std::uniform_real_distribution<double> U(0, 1); int Total = 0, Stuck = 0, Float = 0, Bumps = 0; double Far = 0;
++		for (int Try = 0; Try < 200; ++Try)
++		{
++			const Respawn& At = W.Checks[Gen() % W.Checks.size()]; Sim S(W, EWheel::Queso, true); S.T = U(Gen) * 40; S.Spawn(At); S.Yaw = At.Yaw + (U(Gen) - 0.5) * 2; S.V = 2.3 + U(Gen) * 7; S.Side = Gen() % 2 ? 1 : -1; if (Try % 4 == 0) { S.bGround = false; S.VY = U(Gen) * 6 - 2; S.Y += 1; }
++			Runaway R; R.Start(S); const double Dt = Try % 3 ? 1 / 60.0 : 1 / 20.0; double V = R.V, Last = R.Y, Air = 0;
++			while (R.bOn) { S.T += Dt; S.MoveWorldTo(S.T); const double X = R.X, Z = R.Z; R.Step(W, Dt, false); if (!R.bOn) break; ++Total; Bumps += Sign(R.V) != Sign(V); V = R.V; Stuck += Blocked(W, R.X, R.Y, R.Z); const double G = GroundAt(W, R.X, R.Z, R.Yaw, R.Y + StepHeight); Air = std::fabs(R.Y - Last) < 1e-9 && std::fabs(R.Y - G) > 0.05 ? Air + 1 : 0; Float += Air > 2; Last = R.Y; Far = std::max(Far, Hypot(R.X - X, R.Z - Z) / Dt); Must(std::isfinite(R.X + R.Y + R.Z + R.Spin), std::string(Id) + ": queso, números"); }
++			Must(R.Life <= 0 || R.Y < W.Floor - 6, std::string(Id) + ": el queso se va");
++		}
++		Must(Float == 0 && Far < 11, std::string(Id) + ": el queso no flota ni salta de lugar"); Must(Stuck * 200 < Total, std::string(Id) + ": el queso no atraviesa nada");
++		std::printf("%-9s queso: %d cuadros, %d dentro de algo, %d rebotes\n", Id, Total, Stuck, Bumps);
++	}
++	World W; W.Finish.bValid = true; W.Finish.Z = -5; W.Finish.R = 2; Collider C; C.X0 = C.Z0 = -50; C.X1 = C.Z1 = 50; C.Bot = -1; W.Cols.push_back(C); Sim S(W, EWheel::Queso, true); S.V = S.VX = 5; S.Yaw = 0; Runaway R; R.Start(S); R.Wobble = 0; int Home = 0; while (R.bOn) { R.Step(W, 1 / 60.0, true); Home += R.bHome; } Must(Home == 1, "el queso llega solo a la meta, y se avisa una vez");
++	PlayerRig Rig; S.State = EState::Fall; S.Phi = 1.5708; Rig.OnEvent({EEvent::Fall}, S); Must(!Rig.bWheelGone && !Rig.Loose.bOn, "entre amigos no se escapa"); Rig.bEscapes = true; Rig.OnEvent({EEvent::Fall}, S); Must(Rig.bWheelGone && Rig.Loose.bOn, "se escapa"); for (int I = 0; I < 180; ++I) Rig.Update(S, EWheel::Queso, 1 / 60.0); Must(std::fabs(Rig.Frame.MousePos.Y) < 0.02, "sin queso debajo, el ratón cae al suelo"); Rig.OnEvent({EEvent::GetUp}, S); Must(!Rig.bWheelGone && Rig.Loose.bOn, "al levantarse vuelve su queso y el otro sigue");
++	Must(PaceFor("cueva", 3, 50 * 0.444) == 2 && PaceFor("cueva", 3, 90 * 0.444) == 0 && PaceFor("cueva", 0, 5) == 3 && PaceFor("cueva", 8, 1) == 0 && PaceFor("cueva", -1, 1) == 0 && PaceFor("madrid", 0, 1) == 0, "ritmo de medalla");
++	for (const MedalTimes& M : AllMedals()) { World P = LoadWorld(Levels + "/" + M.Id + ".txt"); const int N = static_cast<int>(P.Checks.size()); Must(PaceFor(M.Id, N - 1, 1) == 3 && PaceFor(M.Id, N, 1) == 0, std::string(M.Id) + ": un ritmo por control"); }
++}
++
++// Las caídas a la vez: todas en el mismo instante, sin nadie flotando, y todo vuelve a su sitio
++static void Films(const std::string& Levels)
++{
++	for (const char* Id : {"cueva", "paris", "cielo1", "cielo2", "cielo3", "relojero", "puerto", "japon", "china", "abuela"})
++	{
++		int Near = 0, Wanted = 0, Kept = 0, Films = 0, Floats = 0, Poses = 0, Out = 0, Hidden = 0, Edges = 0, Empty = 0; double Slow = 0; const int Runs = 40;
++		for (int G = 0; G < Runs; ++G)
++		{
++			World W = LoadWorld(Levels + "/" + Id + ".txt"); std::mt19937 Gen(static_cast<unsigned>(G * 31 + 7)); std::uniform_real_distribution<double> U(0, 1);
++			Sim S(W, EWheel::Queso, true); S.T = U(Gen) * 20; Tumble Film; Film.Begin(); const int Hard = static_cast<int>(Gen() % W.Checks.size()), Falls = 1 + G % 14; double Steer = 0, Until = 0; Input In;
++			for (int F = 0; F < Falls + 1 && S.T < 900;)
++			{
++				const int Where = F < Falls ? Hard : (Hard + 1) % static_cast<int>(W.Checks.size()); // una caída en otro tramo
++				S.CheckIndex = Where; S.CP = W.Checks[static_cast<size_t>(Where)]; S.Spawn(S.CP); Film.Cut(); S.Events.clear(); const double T0 = S.T; const size_t Had = Film.Falls();
++				while (Film.Falls() == Had && S.T - T0 < 25)
++				{
++					if (S.T > Until) { Until = S.T + 0.25 + U(Gen) * 0.6; Steer = (U(Gen) - 0.5) * 1.4; In.bJump = U(Gen) < 0.45; In.Bal = U(Gen) < 0.25 ? (U(Gen) < 0.5 ? -1 : 1) : 0; }
++					In.bGo = true; In.Steer = Steer; const size_t First = S.Events.size(); S.Step(FixedDt, In); Film.Step(S, First); if (S.CheckIndex != Where) S.CheckIndex = Where;
++				}
++				const int Rest = static_cast<int>(120 * (0.35 + U(Gen))); for (int I = 0; I < Rest; ++I) { const size_t First = S.Events.size(); S.Step(FixedDt, Input()); Film.Step(S, First); }
++				++F;
++			}
++			const World Then = W; const Sim Was = S; const auto T0 = std::chrono::steady_clock::now(); Film.Pick(S); Slow = std::max(Slow, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - T0).count());
++			Wanted += std::min(Falls, static_cast<int>(Tumble::Most)); Kept += Film.Count(); Empty += Film.Count() == 0; Must(Film.Count() <= static_cast<int>(Tumble::Most) && Film.Count() <= Falls, std::string(Id) + ": cuenta");
++			if (Film.Count() == 0) continue;
++			++Films; Film.Open(S); std::vector<PlayerRig> Rigs(Film.Actors.size()); for (PlayerRig& R : Rigs) R.bEscapes = true; std::vector<int> Loose(Film.Actors.size(), 0); std::vector<double> Fell(Film.Actors.size(), -1), Y0(Film.Actors.size(), 0); double Last = 0;
++			for (double At = 0; At <= Tumble::Long(); At += 1 / 60.0)
++			{
++				Film.See(At);
++				for (size_t I = 0; I < Film.Actors.size(); ++I)
++				{
++					Tumble::Actor& A = Film.Actors[I]; if (!A.bShown) continue; Sim& D = *A.Doll;
++					for (const Tape::Cue& Q : A.Cues) { Rigs[I].OnEvent(Q.What, D); if (Fell[I] < 0 && (Q.What.Type == EEvent::Fall || Q.What.Type == EEvent::Void)) Fell[I] = At; }
++					Rigs[I].Update(D, EWheel::Queso, At - Last); ++Poses;
++					Must(std::isfinite(D.X + D.Y + D.Z + D.Phi + Rigs[I].Frame.MousePos.Y), std::string(Id) + ": pose");
++					if (D.State != EState::Void && D.bGround && std::fabs(GroundAt(W, D.X, D.Z, D.Yaw, D.Y + StepHeight) - D.Y) > 0.4) { if (++Loose[I] > 2) { ++Floats; if (std::getenv("VER")) std::printf("    %s vuelta %d, ratón %zu de %zu, a %.2f s: estado %d, falta %.2f\n", Id, G, I, Film.Actors.size(), At, static_cast<int>(D.State), D.Y - GroundAt(W, D.X, D.Z, D.Yaw, D.Y + StepHeight)); } } else Loose[I] = 0;
++					if (At > Tumble::Lead - 0.03 && At < Tumble::Lead + 0.03 && Y0[I] == 0) { Y0[I] = 1; ++Edges; const Vec3 &P = Film.View.Pos, &L = Film.View.Look; double FX = L.X - P.X, FY = L.Y - P.Y, FZ = L.Z - P.Z; const double N = std::sqrt(FX * FX + FY * FY + FZ * FZ); FX /= N; FY /= N; FZ /= N; const double H = Hypot(FX, FZ), RX = -FZ / H, RZ = FX / H, DX = D.X - P.X, DY = D.Y + 0.7 - P.Y, DZ = D.Z - P.Z, Deep = DX * FX + DY * FY + DZ * FZ, Side = std::fabs(DX * RX + DZ * RZ); if (Deep <= 0.5 || Side > Deep * 0.4663 * 9 / 16) { ++Out; Near += Hypot(D.X - L.X, D.Z - L.Z) < 3; if (std::getenv("VER")) std::printf("    %s vuelta %d fuera: a %.1f m del centro, cámara a %.1f, lado %.1f de %.1f\n", Id, G, Hypot(D.X - L.X, D.Z - L.Z), N, Side, Deep * 0.4663 * 9 / 16); } else { bool bSee = true; for (int K = 1; K < 40; ++K) bSee = bSee && !Blocked(W, P.X + DX * K / 40, P.Y + DY * K / 40 - Radius, P.Z + DZ * K / 40); Hidden += !bSee; } }
++				}
++				Last = At;
++			}
++			Film.Close(); double Off = 0; for (size_t I = 0; I < W.Cols.size(); ++I) Off = std::max({Off, std::fabs(W.Cols[I].X0 - Then.Cols[I].X0), std::fabs(W.Cols[I].Y0 - Then.Cols[I].Y0), std::fabs(W.Cols[I].Z0 - Then.Cols[I].Z0), std::fabs(W.Cols[I].CX - Then.Cols[I].CX)});
++			Must(Off < 1e-6 && S.X == Was.X && S.T == Was.T && S.Time == Was.Time && S.Falls == Was.Falls, std::string(Id) + ": al cerrar todo vuelve a su sitio");
++		}
++		std::printf("%-9s caídas a la vez: %d de %d vueltas, %d de %d ratones; %d flotan de %d poses; fuera del centro %d (%d cerca), tapados %d de %d; elegir tarda hasta %.0f ms\n", Id, Films, Runs, Kept, Wanted, Floats, Poses, Out, Near, Hidden, Edges, Slow);
++		Must(Floats == 0, std::string(Id) + ": nadie flota");
++	}
++}
++
+ int main(int Argc, char** Argv)
+ {
+ 	if (Argc < 3) return 2;
+-	Counts(); Ghosts(Argv[1], Argv[2]); Reels(Argv[1], Argv[2], Argc > 3 ? std::atoi(Argv[3]) : 12);
++	Counts(); Cheeses(Argv[1]); Films(Argv[1]); Ghosts(Argv[1], Argv[2]); Reels(Argv[1], Argv[2], Argc > 3 ? std::atoi(Argv[3]) : 12);
+ 	std::printf("%d comprobaciones, %d malas\n", Checks, Bad);
+ 	return Bad ? 1 : 0;
+ }
+diff --git a/Tests/guiones_interfaz/caidas.txt b/Tests/guiones_interfaz/caidas.txt
+new file mode 100644
+index 0000000..bc0d436
+--- /dev/null
++++ b/Tests/guiones_interfaz/caidas.txt
+@@ -0,0 +1,38 @@
++# Queso que se escapa, ritmo de medalla y todas las caídas a la vez. Con -RCSaveSlot=pruebacaidas, y borrar esa partida antes
++espera 1
++tecla Enter
++espera 2.5
++baja W
++espera 1.3
++cae
++espera 0.5
++foto queso_se_escapa
++espera 1.4
++cae
++espera 1.6
++cae
++espera 1.6
++sube W
++llegada
++baja W
++espera 3
++sube W
++espera 0.8
++foto caidas_antes
++espera 0.9
++foto caidas_a_la_vez
++espera 0.8
++foto caidas_despues
++espera 2.5
++estado final
++foto final_con_boton
++tecla Up
++tecla Enter
++espera 1
++estado viendo_otra_vez
++tecla SpaceBar
++espera 0.5
++estado saltada
++tecla Enter
++espera 2
++estado sigue

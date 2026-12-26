@@ -1,4 +1,0 @@
-nivel nubes
-foto 2 a
-t 1 2.5 rodar
-fin 2.4
